@@ -52,7 +52,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             addView(buttonRow(libraryButton, newButton))
             addView(padded(searchBox("Rechercher une setlist…") { q -> query = q; actionMode?.finish(); refresh() }))
-            addView(smallHint("Appui : ouvrir  •  appui long : sélection multiple (supprimer, renommer, dupliquer, partager)"))
+            addView(smallHint("Appui : ouvrir  •  ▶ : lire directement  •  appui long : sélection multiple (supprimer, renommer, dupliquer, partager)"))
             addView(empty, LinearLayout.LayoutParams(-1, -2))
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         }
@@ -71,6 +71,15 @@ class MainActivity : Activity() {
         adapter.notifyDataSetChanged()
     }
 
+    /** ▶ : lance directement la lecture de la setlist (comme « Lire » dans le détail). */
+    private fun play(s: Setlist) {
+        val ids = s.songIds.filter { Store.song(it) != null }
+        if (ids.isEmpty()) { toast("Cette setlist est vide."); return }
+        startActivity(Intent(this, ViewerActivity::class.java)
+            .putExtra(ViewerActivity.EXTRA_IDS, ids.toTypedArray())
+            .putExtra(ViewerActivity.EXTRA_TITLE, s.name))
+    }
+
     private fun row(convert: View?, s: Setlist): View {
         val shell = (convert as? FrameLayout) ?: run {
             val texts = LinearLayout(this).apply {
@@ -82,8 +91,14 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 setGravity(Gravity.CENTER_VERTICAL)
                 setPadding(dp(14), dp(14), dp(10), dp(14))
-                addView(ImageView(context).apply { setImageDrawable(CalendarDrawable(context)) },
-                    LinearLayout.LayoutParams(dp(30), dp(30)).apply { rightMargin = dp(16) })
+                val bs = if (isPhone) 46 else 54
+                addView(TextView(context).apply {                  // 0 : ▶ lire directement
+                    text = "▶"; gravity = Gravity.CENTER; setTextColor(0xFFFFFFFF.toInt())
+                    setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (isPhone) 20f else 24f)
+                    background = roundRect(0xFFD32F2F.toInt(), RED_DARK, bs / 2, 1)
+                    isFocusable = false
+                    helpTip("Lire la setlist")
+                }, LinearLayout.LayoutParams(dp(bs), dp(bs)).apply { rightMargin = dp(14) })
                 addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(thumbStrip()) // début du premier titre / fin du dernier
                 addView(TextView(context).apply {
@@ -96,6 +111,7 @@ class MainActivity : Activity() {
         (texts.getChildAt(0) as TextView).text = s.name
         val songs = s.songIds.mapNotNull { Store.song(it) }
         fillThumbStrip((shell.getChildAt(0) as LinearLayout).getChildAt(2) as LinearLayout, songs.firstOrNull(), songs.lastOrNull())
+        (shell.getChildAt(0) as LinearLayout).getChildAt(0).setOnClickListener { play(s) }
         (texts.getChildAt(1) as TextView).text = pagesLabel(s.songIds.size) + "  •  " + kindsSummary(s.songIds) + "  •  " + setlistSize(s.songIds)
         return shell
     }
