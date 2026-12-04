@@ -41,7 +41,7 @@ class HomeActivity : Activity() {
             addView(module("👥", "Contacts", "Organisateurs, salles, techniciens : coordonnées, notes, concerts faits", contactsInfo) {
                 startActivity(Intent(this@HomeActivity, ContactsActivity::class.java))
             })
-            addView(module("📅", "Agenda", "Concerts à venir et passés : dates, lieux, setlists, cachets", agendaInfo) {
+            addView(module("📅", "Concerts", "Agenda : chercher, filtrer et ajouter des concerts (lieu, groupe, cachet…)", agendaInfo) {
                 startActivity(Intent(this@HomeActivity, AgendaActivity::class.java))
             })
             addView(module("🎸", "Groupes", "Mes groupes : photo, logo, membres, concerts joués", bandsInfo) {

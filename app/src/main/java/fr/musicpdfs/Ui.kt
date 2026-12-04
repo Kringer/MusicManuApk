@@ -621,3 +621,23 @@ fun darkFilter() = android.graphics.ColorMatrixColorFilter(floatArrayOf(
     -0.426f, -1.430f, 0.856f, 0f, 255f,
     0f, 0f, 0f, 1f, 0f
 ))
+
+/**
+ * Fenêtre de saisie avec ses boutons sur une seule ligne en bas : [🗑 Supprimer] [Annuler] [Enregistrer].
+ * [onOk] renvoie false pour garder la fenêtre ouverte (saisie incomplète).
+ */
+fun android.app.Activity.formDialog(title: String, content: View, okLabel: String = "Enregistrer",
+                                    deleteLabel: String? = null, onDelete: (() -> Unit)? = null, onOk: () -> Boolean) {
+    var dlg: android.app.AlertDialog? = null
+    val buttons = ArrayList<View>()
+    if (onDelete != null) buttons.add(actionButton(deleteLabel ?: if (isPhone) "🗑" else "🗑 Supprimer") { dlg?.dismiss(); onDelete() }.apply { helpTip("Supprimer") })
+    buttons.add(actionButton("Annuler") { dlg?.dismiss() })
+    buttons.add(actionButton(okLabel, primary = true) { if (onOk()) dlg?.dismiss() })
+    val box = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(android.widget.ScrollView(context).apply { addView(content) }, LinearLayout.LayoutParams(-1, -2, 1f))
+        addView(buttonRow(*buttons.toTypedArray()).apply { setPadding(dp(12), dp(8), dp(12), dp(12)) })
+    }
+    dlg = android.app.AlertDialog.Builder(this).setTitle(title).setView(box).create()
+    dlg.show()
+}

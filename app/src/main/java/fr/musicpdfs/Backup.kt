@@ -227,7 +227,7 @@ object Backup {
             ?: (ALL - BANDS + (if (data.has("bands")) setOf(BANDS) else emptySet()))
 
     fun partLabel(p: String) = when (p) {
-        LIBRARY -> "📚 Bibliothèque et setlists"; CONTACTS -> "👥 Contacts"; AGENDA -> "📅 Agenda"; BANDS -> "🎸 Groupes"; else -> "⚙ Réglages et fonds d'écran"
+        LIBRARY -> "📚 Bibliothèque et setlists"; CONTACTS -> "👥 Contacts"; AGENDA -> "📅 Concerts (agenda)"; BANDS -> "🎸 Groupes"; else -> "⚙ Réglages et fonds d'écran"
     }
 
     /** Fenêtre « Que voulez-vous exporter ? » (cases à cocher, tout coché par défaut). */

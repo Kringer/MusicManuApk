@@ -159,23 +159,17 @@ object Concerts {
             }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(6) })
             add(notes)
         }
-        val b = AlertDialog.Builder(a)
-            .setTitle(if (e == null) "Nouveau concert" else "Concert")
-            .setView(ScrollView(a).apply { addView(box) })
-            .setPositiveButton("Enregistrer") { _, _ ->
-                val ev = e ?: ContactEvent(Store.newId(), cId, date, "", "")
-                ev.contactId = cId; ev.date = date; ev.time = time; ev.setlistId = slId; ev.payment = payment
-                ev.bandIds = bIds.filter { Store.band(it) != null }.toMutableList()
-                ev.place = place.text.toString().trim(); ev.notes = notes.text.toString().trim()
-                ev.fee = fee.text.toString().trim().replace(',', '.').replace(" ", "").replace("€", "").toDoubleOrNull()
-                Store.saveEvent(ev)
-                onDone()
-            }
-            .setNegativeButton("Annuler", null)
-        if (e != null) b.setNeutralButton("Supprimer") { _, _ ->
-            a.confirm("Supprimer ce concert ?", "Supprimer") { Store.deleteEvent(e.id); onDone() }
+        a.formDialog(if (e == null) "Nouveau concert" else "Concert", box,
+            onDelete = if (e == null) null else ({ a.confirm("Supprimer ce concert ?", "Supprimer") { Store.deleteEvent(e.id); onDone() } })) {
+            val ev = e ?: ContactEvent(Store.newId(), cId, date, "", "")
+            ev.contactId = cId; ev.date = date; ev.time = time; ev.setlistId = slId; ev.payment = payment
+            ev.bandIds = bIds.filter { Store.band(it) != null }.toMutableList()
+            ev.place = place.text.toString().trim(); ev.notes = notes.text.toString().trim()
+            ev.fee = fee.text.toString().trim().replace(',', '.').replace(" ", "").replace("€", "").toDoubleOrNull()
+            Store.saveEvent(ev)
+            onDone()
+            true
         }
-        b.show()
     }
 
     private fun field(a: Activity, hintText: String, value: String, type: Int) = EditText(a).apply {

@@ -23,11 +23,20 @@ class AgendaActivity : Activity() {
     private var rows: List<Row> = emptyList()
     private var query = ""
     private lateinit var summary: TextView
+    private var period = 0          // 0 tous, 1 à venir, 2 passés, 3+ = années
+    private var years: List<String> = emptyList()
+    private var bandFilter = ""     // "" tous, "-" sans groupe, sinon id
+    private var payFilter = ""      // "" tous, "-" non précisé, sinon mode
+    private var feeFilter = 0       // 0 tous, 1 avec cachet, 2 sans cachet
+    private lateinit var periodBox: LinearLayout
+    private lateinit var bandBtn: android.widget.Button
+    private lateinit var payBtn: android.widget.Button
+    private lateinit var feeBtn: android.widget.Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Store.init(this)
-        title = "Agenda des concerts"
+        title = "Concerts"
         setupActionBar(true)
         adapter = SimpleAdapter({ rows }) { convert, r, _ -> if (r.header != null) header(r.header) else row(convert, r.event!!) }
         list = styledList()
@@ -39,9 +48,15 @@ class AgendaActivity : Activity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(buttonRow(actionButton("＋ Nouveau concert", primary = true) { Concerts.edit(this@AgendaActivity, null, null) { refresh() } }))
-            addView(padded(searchBox("Rechercher (lieu, contact, setlist, remarques…)") { q -> query = q; refresh() }))
+            addView(padded(searchBox("Rechercher (lieu, contact, groupe, setlist, paiement, remarques, date…)") { q -> query = q; refresh() }))
+            periodBox = LinearLayout(context)
+            addView(android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(periodBox) })
+            bandBtn = actionButton("") { chooseBand() }
+            payBtn = actionButton("") { choosePayment() }
+            feeBtn = actionButton("") { feeFilter = (feeFilter + 1) % 3; refresh() }
+            for (b in listOf(bandBtn, payBtn, feeBtn)) { b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f); b.minHeight = dp(38) }
+            addView(buttonRow(bandBtn, payBtn, feeBtn).apply { setPadding(dp(10), dp(2), dp(10), dp(2)) })
             addView(summary)
-            addView(smallHint("Appui : modifier  •  📅 : ajouter à Google Agenda"))
             addView(empty, LinearLayout.LayoutParams(-1, -2))
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         })
@@ -53,11 +68,54 @@ class AgendaActivity : Activity() {
         refresh()
     }
 
+    private fun buildPeriods() {
+        val ys = Store.contactEvents.map { it.date.take(4) }.filter { it.length == 4 }.distinct().sortedDescending()
+        if (ys != years || periodBox.childCount == 0) {
+            val old = if (period >= 3) years.getOrNull(period - 3) else null
+            years = ys
+            if (old != null) period = (years.indexOf(old).takeIf { it >= 0 } ?: -3) + 3
+            periodBox.removeAllViews()
+            periodBox.addView(chips(listOf("Tous", "À venir", "Passés") + years, period) { period = it; refresh() })
+        }
+    }
+
+    private fun chooseBand() {
+        val bands = Store.bands.sortedBy { it.name.lowercase() }
+        val labels = listOf("Tous les groupes") + bands.map { "🎸 " + it.name } + "Sans groupe"
+        android.app.AlertDialog.Builder(this).setTitle("Groupe")
+            .setItems(labels.toTypedArray()) { _, i ->
+                bandFilter = when (i) { 0 -> ""; labels.size - 1 -> "-"; else -> bands[i - 1].id }; refresh()
+            }.show()
+    }
+
+    private fun choosePayment() {
+        val modes = (Concerts.PAYMENTS.filter { it != "Autre" } + Store.contactEvents.map { it.payment }.filter { it.isNotBlank() }).distinct()
+        val labels = listOf("Tous les paiements") + modes + "Non précisé"
+        android.app.AlertDialog.Builder(this).setTitle("Mode de paiement")
+            .setItems(labels.toTypedArray()) { _, i ->
+                payFilter = when (i) { 0 -> ""; labels.size - 1 -> "-"; else -> modes[i - 1] }; refresh()
+            }.show()
+    }
+
     private fun refresh() {
+        buildPeriods()
         val t = Concerts.today()
+        if (bandFilter.isNotEmpty() && bandFilter != "-" && Store.band(bandFilter) == null) bandFilter = ""
+        bandBtn.text = when (bandFilter) { "" -> "🎸 Groupe ▾"; "-" -> "🎸 Sans groupe"; else -> "🎸 " + Store.band(bandFilter)!!.name }
+        payBtn.text = when (payFilter) { "" -> "💳 Paiement ▾"; "-" -> "💳 Non précisé"; else -> "💳 $payFilter" }
+        feeBtn.text = when (feeFilter) { 1 -> "💶 Avec cachet"; 2 -> "💶 Sans cachet"; else -> "💶 Cachet ▾" }
         val all = Store.contactEvents.filter {
             matches(listOf(it.place, it.notes, it.payment, Concerts.title(it), Store.setlist(it.setlistId)?.name ?: "",
-                ContactsActivity.displayDate(it.date)).joinToString(" "), query)
+                Store.contact(it.contactId)?.organisation ?: "", Concerts.bandNames(it),
+                ContactsActivity.displayDate(it.date), it.date).joinToString(" "), query)
+        }.filter {
+            when (period) { 0 -> true; 1 -> it.date >= t; 2 -> it.date < t; else -> it.date.startsWith(years.getOrElse(period - 3) { "" }) }
+        }.filter {
+            when (bandFilter) { "" -> true; "-" -> it.bandIds.none { b -> Store.band(b) != null }; else -> bandFilter in it.bandIds }
+        }.filter {
+            when (payFilter) { "" -> true; "-" -> it.payment.isBlank(); else -> it.payment == payFilter }
+        }.filter {
+            when (feeFilter) { 1 -> it.fee != null; 2 -> it.fee == null; else -> true }
         }
         val upcoming = all.filter { it.date >= t }.sortedWith(compareBy({ it.date }, { it.time }))
         val past = all.filter { it.date < t }.sortedWith(compareByDescending<ContactEvent> { it.date }.thenByDescending { it.time })
@@ -65,11 +123,12 @@ class AgendaActivity : Activity() {
         if (upcoming.isNotEmpty()) { out.add(Row(null, "À venir  (${upcoming.size})")); upcoming.forEach { out.add(Row(it)) } }
         if (past.isNotEmpty()) { out.add(Row(null, "Passés  (${past.size})")); past.forEach { out.add(Row(it)) } }
         rows = out
-        val year = t.substring(0, 4)
-        val thisYear = Store.contactEvents.filter { it.date.startsWith(year) && it.date <= t }
-        val fees = thisYear.mapNotNull { it.fee }
-        summary.text = "$year : ${thisYear.size} concert(s) joué(s)" + if (fees.isNotEmpty()) "  •  cachets : ${Concerts.money(fees.sum())}" else ""
-        title = "Agenda (${Store.contactEvents.size})"
+        val fees = all.mapNotNull { it.fee }
+        val filtered = all.size != Store.contactEvents.size
+        summary.text = (if (filtered) "🔎 ${all.size} concert(s) trouvé(s)" else "${all.size} concert(s)") +
+            (if (fees.isNotEmpty()) "  •  cachets : ${Concerts.money(fees.sum())}  •  moyenne : ${Concerts.money(fees.average())}" else "") +
+            "\nAppui : modifier  •  📅 : ajouter à Google Agenda"
+        title = "Concerts (${Store.contactEvents.size})"
         adapter.notifyDataSetChanged()
     }
 

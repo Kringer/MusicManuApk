@@ -223,20 +223,16 @@ class BandEditActivity : Activity() {
         val ins = field("Instrument (guitare, chant, batterie…)", m?.instrument ?: "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
         val ph = field("Téléphone", m?.phone ?: "", InputType.TYPE_CLASS_PHONE)
         for (f in listOf(n, ins, ph)) box.addView(f, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        val b = AlertDialog.Builder(this).setTitle(if (m == null) "Nouveau membre" else "Membre")
-            .setView(ScrollView(this).apply { addView(box) })
-            .setPositiveButton("Enregistrer") { _, _ ->
-                val nn = n.text.toString().trim()
-                if (nn.isEmpty()) { toast("Le nom du membre est obligatoire."); return@setPositiveButton }
+        formDialog(if (m == null) "Nouveau membre" else "Membre", box, deleteLabel = "Retirer",
+            onDelete = if (m == null) null else ({ confirm("Retirer « ${m.name} » du groupe ?", "Retirer") { band.members.remove(m); save(); refreshMembers() } })) {
+            val nn = n.text.toString().trim()
+            if (nn.isEmpty()) { toast("Le nom du membre est obligatoire."); false }
+            else {
                 val mm = m ?: BandMember(nn).also { band.members.add(it) }
                 mm.name = nn; mm.instrument = ins.text.toString().trim(); mm.phone = ph.text.toString().trim()
-                save(); refreshMembers()
+                save(); refreshMembers(); true
             }
-            .setNegativeButton("Annuler", null)
-        if (m != null) b.setNeutralButton("Retirer") { _, _ ->
-            confirm("Retirer « ${m.name} » du groupe ?", "Retirer") { band.members.remove(m); save(); refreshMembers() }
         }
-        b.show()
     }
 
     // ---------- Concerts ----------

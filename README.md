@@ -109,6 +109,19 @@ remarques). Boutons Appeler / SMS / E-mail / Plan : ouvrent les applications d'A
 nécessaire). Enregistrement automatique. Tables `contacts` et `contact_events` (base v6), incluses dans la
 sauvegarde, le transfert Bluetooth et la vérification.
 
+## Module Concerts / agenda (`AgendaActivity.kt`)
+
+- Recherche plein texte (lieu, contact, organisation, groupe, setlist, paiement, remarques, date).
+- Filtres : Tous / À venir / Passés / année, groupe (ou sans groupe), mode de paiement, avec / sans cachet ; total et moyenne des cachets du résultat.
+- Les concerts sont les mêmes que ceux des fiches contacts et groupes (table `contact_events`, partie « 📅 Concerts » de la sauvegarde).
+- Fiches (concert, membre) : boutons Supprimer / Annuler / Enregistrer sur une seule ligne (`formDialog` dans `Ui.kt`).
+
+## Mises à jour automatiques
+
+- À chaque push sur `main`, GitHub Actions (`.github/workflows/release.yml`) compile l'APK ; si la version est nouvelle, il le signe (secret `SIGNING_KEYSTORE_B64`) et publie une Release `vX.Y`.
+- Sur le téléphone : Obtainium, source `https://github.com/Kringer/MusicManuApk`.
+- La clé de signature est sur le PC dans `apk\signing\` (hors Git) : à garder précieusement.
+
 ## Agenda, cachets et relances (`Concerts.kt`, `AgendaActivity.kt`)
 
 Un concert (table `contact_events`, base v8) : date, heure, lieu, contact (facultatif), setlist jouée, cachet
