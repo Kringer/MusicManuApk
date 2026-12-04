@@ -105,7 +105,7 @@ class SettingsActivity : Activity() {
             actionButton("📶 Recevoir") { BtTransfer.receive(this) { doRestore(it) } }
         ))
         content.addView(section("À propos"))
-        content.addView(smallHint("MusicManu — version ${appVersion()}\nApplication 100 % hors ligne. Lecture du texte des PDF : PdfBox-Android (licence Apache 2.0).").apply {
+        content.addView(smallHint("MusicManu — version ${appVersion()}\nApplication 100 % hors ligne. Lecture du texte des PDF : PdfBox-Android (licence Apache 2.0).\nMises à jour : github.com/Kringer/MusicManuApk (Releases), à suivre avec Obtainium.").apply {
             textSize = 14f; setTextColor(TEXT_COLOR)
         })
         val scroll = ScrollView(this).apply { addView(content) }

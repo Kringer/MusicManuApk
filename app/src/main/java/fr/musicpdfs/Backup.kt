@@ -235,8 +235,8 @@ object Backup {
         Store.init(a)
         val detail = mapOf(
             LIBRARY to "${Store.librarySongs().size} documents, ${Store.setlists.size} setlists, ${Store.tags.size} tags",
-            CONTACTS to "${Store.contacts.size} contacts, avec photos et logos",
-            AGENDA to "${Store.contactEvents.size} concerts, cachets",
+            CONTACTS to "${Store.contacts.size} contacts : photos, logos, statuts, badges, relances",
+            AGENDA to "${Store.contactEvents.size} concerts : cachets, paiements, groupes, setlists",
             BANDS to "${Store.bands.size} groupes, membres, photos",
             SETTINGS to "fond d'écran, lecteur, relances…"
         )

@@ -34,14 +34,7 @@ class HomeActivity : Activity() {
         statsInfo = smallHint("")
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(24), dp(16), dp(24))
-            addView(TextView(context).apply {
-                text = "Choisissez un module"
-                setTextColor(SUB_COLOR)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-                gravity = Gravity.CENTER
-                setPadding(0, 0, 0, dp(12))
-            })
+            if (isPhone) setPadding(dp(10), dp(10), dp(10), dp(10)) else setPadding(dp(16), dp(24), dp(16), dp(24))
             addView(module("🎵", "Setlists", "Bibliothèque de PDF et d'images, setlists, lecture sur scène", setlistsInfo) {
                 startActivity(Intent(this@HomeActivity, MainActivity::class.java))
             })
@@ -83,29 +76,31 @@ class HomeActivity : Activity() {
         LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setGravity(Gravity.CENTER_VERTICAL)
-            setPadding(dp(18), dp(22), dp(18), dp(22))
+            if (isPhone) setPadding(dp(14), dp(12), dp(10), dp(12)) else setPadding(dp(18), dp(22), dp(18), dp(22))
             background = cardBackground()
             isClickable = true
             setOnClickListener { onClick() }
             addView(TextView(context).apply {
                 text = icon
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 38f else 48f)
-                setPadding(0, 0, dp(18), 0)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 30f else 48f)
+                setPadding(0, 0, dp(if (isPhone) 12 else 18), 0)
             })
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(titleText(if (isPhone) 22f else 26f).apply { text = name })
+                addView(titleText(if (isPhone) 19f else 26f).apply { text = name })
                 addView(TextView(context).apply {
                     text = desc
                     setTextColor(0xFFBDBDBD.toInt())
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-                    setPadding(0, dp(4), 0, 0)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 13f else 14f)
+                    setPadding(0, dp(if (isPhone) 2 else 4), 0, 0)
+                    if (isPhone) { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
                 })
-                addView(info.apply { gravity = Gravity.START; setPadding(0, dp(6), 0, 0); setTextColor(RED) })
+                addView(info.apply { gravity = Gravity.START; setPadding(0, dp(if (isPhone) 3 else 6), 0, 0); setTextColor(RED)
+                    if (isPhone) { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END } })
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(TextView(context).apply { text = "›"; setTextColor(SUB_COLOR); setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f) })
+            addView(TextView(context).apply { text = "›"; setTextColor(SUB_COLOR); setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 26f else 34f) })
         }.also {
-            it.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) }
+            it.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(if (isPhone) 8 else 14) }
         }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
