@@ -15,9 +15,23 @@ android {
         versionName = "5.5"
     }
 
+    // Signature stable (indispensable pour que les mises à jour s'installent par-dessus) :
+    // la clé n'est jamais dans Git ; elle est fournie par variables d'environnement
+    // (GitHub Actions : secret SIGNING_KEYSTORE_B64 ; sur le PC : apk\signing\musicmanu-signing.keystore).
+    val ks = System.getenv("MUSICMANU_KEYSTORE")
+    signingConfigs {
+        if (ks != null) create("musicmanu") {
+            storeFile = file(ks)
+            storePassword = System.getenv("MUSICMANU_KEYSTORE_PASSWORD") ?: "android"
+            keyAlias = System.getenv("MUSICMANU_KEY_ALIAS") ?: "androiddebugkey"
+            keyPassword = System.getenv("MUSICMANU_KEYSTORE_PASSWORD") ?: "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (ks != null) signingConfig = signingConfigs.getByName("musicmanu")
         }
     }
     compileOptions {

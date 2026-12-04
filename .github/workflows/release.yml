@@ -1,0 +1,76 @@
+# Publie automatiquement l'APK signé dans les Releases GitHub à chaque nouvelle version.
+# Déclenché par un push sur main : si la version (versionName de app/build.gradle.kts)
+# n'a pas encore de Release « vX.Y », l'APK est compilé, signé avec la clé de MusicManu
+# (secret SIGNING_KEYSTORE_B64) et publié. Obtainium sur le téléphone détecte la nouvelle Release.
+name: Release APK
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version et Release existante ?
+        id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_KEY: ${{ secrets.SIGNING_KEYSTORE_B64 != '' }}
+        run: |
+          NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' app/build.gradle.kts)
+          CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' app/build.gradle.kts)
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "Version $NAME (code $CODE)"
+          if gh release view "v$NAME" >/dev/null 2>&1; then
+            echo "La Release v$NAME existe déjà : rien à publier."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          elif [ "$HAS_KEY" != "true" ]; then
+            echo "::warning::Secret SIGNING_KEYSTORE_B64 absent : impossible de signer, aucune Release publiée."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@v4
+        if: steps.v.outputs.go == 'true'
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        if: steps.v.outputs.go == 'true'
+
+      - name: Compiler et signer l'APK
+        if: steps.v.outputs.go == 'true'
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+          MUSICMANU_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_KEYSTORE_PASSWORD || 'android' }}
+          MUSICMANU_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS || 'androiddebugkey' }}
+        run: |
+          echo "$SIGNING_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/musicmanu.keystore"
+          export MUSICMANU_KEYSTORE="$RUNNER_TEMP/musicmanu.keystore"
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+          rm -f "$RUNNER_TEMP/musicmanu.keystore"
+          cp app/build/outputs/apk/release/app-release.apk "MusicManu-v${{ steps.v.outputs.name }}.apk"
+
+      - name: Publier la Release
+        if: steps.v.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NAME=${{ steps.v.outputs.name }}
+          git log -1 --pretty=%B > notes.txt
+          gh release create "v$NAME" "MusicManu-v$NAME.apk" --title "MusicManu $NAME" --notes-file notes.txt --target "$GITHUB_SHA"
