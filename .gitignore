@@ -1,0 +1,36 @@
+# --- Builds Android / Gradle ---
+.gradle/
+build/
+*/build/
+.cxx/
+.externalNativeBuild/
+captures/
+local.properties
+
+# --- APK et paquets générés (le dossier apk\ reste en local, les APK vont dans les Releases) ---
+apk/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.idsig
+output-metadata.json
+
+# --- Signature : jamais dans Git ---
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+
+# --- IDE ---
+.idea/
+*.iml
+.vscode/
+.kotlin/
+
+# --- Système ---
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+*.tmp

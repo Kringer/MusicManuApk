@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Transfert de sauvegarde en Bluetooth entre deux appareils (aucun accès Internet) -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:largeHeap="true"
+        android:theme="@style/AppTheme">
+
+        <!-- Accueil MusicManu : choix du module -->
+        <activity
+            android:name=".HomeActivity"
+            android:exported="true"
+            android:configChanges="keyboard|keyboardHidden|navigation">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Module Setlists -->
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation" />
+
+        <!-- Module Contacts -->
+        <!-- Module Agenda -->
+        <activity
+            android:name=".AgendaActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity
+            android:name=".ContactsActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity
+            android:name=".ContactEditActivity"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="keyboard|keyboardHidden|navigation" />
+
+        <!-- Module Statistiques -->
+        <activity
+            android:name=".StatsActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation" />
+        <!-- Module Groupes -->
+        <activity
+            android:name=".BandsActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation" />
+        <activity
+            android:name=".BandEditActivity"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="keyboard|keyboardHidden|navigation" />
+
+        <activity
+            android:name=".LibraryActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation" />
+
+        <activity
+            android:name=".PageEditorActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />
+
+        <activity
+            android:name=".PageDesignerActivity"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />
+
+        <activity
+            android:name=".SettingsActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation" />
+
+        <activity
+            android:name=".SetlistActivity"
+            android:configChanges="keyboard|keyboardHidden|navigation" />
+
+        <!-- configChanges : la connexion de la pédale Bluetooth (vue comme un clavier)
+             ou une rotation ne doivent pas redémarrer le lecteur. -->
+        <activity
+            android:name=".ViewerActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation"
+            android:theme="@style/ViewerTheme" />
+        <!-- Partage des documents et setlists (lecture seule, autorisation temporaire) -->
+        <provider
+            android:name=".ShareProvider"
+            android:authorities="fr.musicpdfs.share"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

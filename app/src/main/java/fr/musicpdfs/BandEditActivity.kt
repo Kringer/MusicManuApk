@@ -1,0 +1,299 @@
+package fr.musicpdfs
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.os.Bundle
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+/** Fiche d'un groupe : photo, logo, nom, membres, remarques, concerts joués. Enregistrement automatique. */
+class BandEditActivity : Activity() {
+    private lateinit var band: Band
+    private lateinit var name: EditText
+    private lateinit var notes: EditText
+    private lateinit var membersBox: LinearLayout
+    private lateinit var eventsBox: LinearLayout
+    private lateinit var photoSlot: LinearLayout
+    private lateinit var logoSlot: LinearLayout
+    private var pendingKind = "photo"
+
+    /** Case d'image : appui = choisir une image ; si déjà présente, choix Changer / Retirer. */
+    private fun imageSlot(kind: String, icon: String, label: String) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setGravity(Gravity.CENTER_HORIZONTAL)
+        setPadding(dp(8), dp(10), dp(8), dp(10))
+        background = cardBackground()
+        isClickable = true
+        val size = if (isPhone) 96 else 120
+        addView(FrameLayout(context).apply {
+            addView(TextView(context).apply {
+                text = icon; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f)
+                background = roundRect(0xFF2A2A2A.toInt(), 0xFF3A3A3A.toInt(), 12, 1)
+            }, FrameLayout.LayoutParams(-1, -1))
+            addView(android.widget.ImageView(context).apply {
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                background = roundRect(0xFF2A2A2A.toInt(), 0, 12, 0); clipToOutline = true
+            }, FrameLayout.LayoutParams(-1, -1))
+        }, LinearLayout.LayoutParams(dp(size), dp(size)))
+        addView(subText().apply { text = label; gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0); textSize = 13f })
+        setOnClickListener {
+            if (!Store.bandImage(band.id, kind).exists()) pickImage(kind)
+            else AlertDialog.Builder(this@BandEditActivity).setTitle(label)
+                .setItems(arrayOf("🖼  Changer l'image", "🗑  Retirer l'image")) { _, w ->
+                    if (w == 0) pickImage(kind) else { Store.bandImage(band.id, kind).delete(); refreshImages() }
+                }.show()
+        }
+    }
+
+    private fun refreshImages() {
+        for ((slot, kind) in listOf(photoSlot to "photo", logoSlot to "logo")) {
+            val frame = slot.getChildAt(0) as FrameLayout
+            val bmp = ContactImages.thumb(this, Store.bandImage(band.id, kind), if (isPhone) 96 else 120)
+            (frame.getChildAt(1) as android.widget.ImageView).apply { setImageBitmap(bmp); visibility = if (bmp == null) View.GONE else View.VISIBLE }
+            frame.getChildAt(0).visibility = if (bmp == null) View.VISIBLE else View.INVISIBLE
+        }
+    }
+
+    private fun pickImage(kind: String) {
+        pendingKind = kind
+        val i = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("image/*").showAllStorage()
+        try { startActivityForResult(i, REQ_IMAGE) } catch (e: Exception) { toast("Aucune application pour choisir une image.") }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode != REQ_IMAGE || resultCode != RESULT_OK || uri == null) return
+        val kind = pendingKind
+        Thread {
+            val ok = ContactImages.save(this, uri, Store.bandImage(band.id, kind))
+            runOnUiThread { if (ok) refreshImages() else toast("Image illisible.") }
+        }.start()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // groupe jamais enregistré (pas de nom) : on ne garde pas ses images
+        if (isFinishing && Store.band(band.id) == null) {
+            Store.bandImage(band.id, "photo").delete(); Store.bandImage(band.id, "logo").delete()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Store.init(this)
+        setupActionBar(true)
+        val existing = Store.band(intent.getStringExtra(EXTRA_ID))
+        band = existing ?: Band(Store.newId(), "")
+        title = if (existing == null) "Nouveau groupe" else band.name
+
+        name = field("Nom du groupe *", band.name, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
+        notes = field("Remarques (style, répertoire, matériel, fiche technique…)", band.notes,
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE).apply { minLines = 3; setSingleLine(false) }
+        membersBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        eventsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, dp(40))
+            addView(section("Photos"))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(dp(12), dp(4), dp(12), 0)
+                photoSlot = imageSlot("photo", "📷", "Photo du groupe")
+                logoSlot = imageSlot("logo", "🎸", "Logo du groupe")
+                addView(photoSlot, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(logoSlot, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10) })
+            })
+            addView(section("Nom"))
+            addView(name, lp())
+            addView(section("Membres"))
+            addView(membersBox)
+            addView(buttonRow(actionButton("＋ Ajouter un membre") { if (ensureNamed()) editMember(null) }))
+            addView(section("Remarques"))
+            addView(notes, lp())
+            addView(section("Concerts joués"))
+            addView(eventsBox)
+            addView(buttonRow(actionButton("＋ Ajouter un concert", primary = true) { if (ensureNamed()) editEvent(null) }))
+        }
+        setContentView(ScrollView(this).apply { addView(content) })
+        refreshMembers()
+        refreshEvents()
+        refreshImages()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyBackground(R.drawable.logo_poultries_rooster)
+        if (::eventsBox.isInitialized) refreshEvents()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        save()
+    }
+
+    private fun lp() = LinearLayout.LayoutParams(-1, -2).apply { leftMargin = dp(12); rightMargin = dp(12); topMargin = dp(6) }
+
+    private fun section(t: String) = titleText(18f).apply { text = t; setTextColor(RED); setPadding(dp(16), dp(18), dp(16), dp(4)) }
+
+    private fun field(hintText: String, value: String, type: Int) = EditText(this).apply {
+        hint = hintText
+        setText(value)
+        inputType = type
+        setTextColor(TEXT_COLOR)
+        setHintTextColor(0xFF8A8A8A.toInt())
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+        background = roundRect(0xFF1E1E1E.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+    }
+
+    private fun ensureNamed(): Boolean {
+        if (name.text.toString().isNotBlank()) { save(); return true }
+        toast("Saisissez d'abord le nom du groupe."); name.requestFocus(); return false
+    }
+
+    /** Enregistre (dès que le nom est rempli). */
+    private fun save() {
+        val n = name.text.toString().trim()
+        if (n.isEmpty()) return
+        band.name = n
+        band.notes = notes.text.toString().trim()
+        Store.saveBand(band)
+        title = n
+    }
+
+    // ---------- Membres ----------
+
+    private fun refreshMembers() {
+        membersBox.removeAllViews()
+        if (band.members.isEmpty()) membersBox.addView(smallHint("Aucun membre pour l'instant.").apply { gravity = Gravity.START; setPadding(dp(16), dp(4), dp(16), dp(4)) })
+        for (m in band.members) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setGravity(Gravity.CENTER_VERTICAL)
+                setPadding(dp(14), dp(8), dp(8), dp(8))
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(titleText(16f).apply { text = "👤 " + m.name })
+                    val sub = listOf(m.instrument.ifBlank { "" }.let { if (it.isNotBlank()) "🎵 $it" else "" }, if (m.phone.isNotBlank()) "📞 ${m.phone}" else "")
+                        .filter { it.isNotBlank() }.joinToString("   ")
+                    if (sub.isNotBlank()) addView(subText().apply { text = sub; setPadding(0, dp(2), 0, 0) })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                if (m.phone.isNotBlank()) {
+                    val bs = if (isPhone) 44 else 50
+                    addView(TextView(context).apply {
+                        text = "📞"; gravity = Gravity.CENTER
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 19f else 22f)
+                        background = roundRect(0xFF262626.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+                        helpTip("Appeler")
+                        setOnClickListener { ContactsActivity.dial(this@BandEditActivity, m.phone) }
+                    }, LinearLayout.LayoutParams(dp(bs), dp(bs)).apply { leftMargin = dp(6) })
+                    addView(TextView(context).apply {
+                        text = "💬"; gravity = Gravity.CENTER
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 19f else 22f)
+                        background = roundRect(0xFF262626.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+                        helpTip("SMS")
+                        setOnClickListener { ContactsActivity.sms(this@BandEditActivity, m.phone) }
+                    }, LinearLayout.LayoutParams(dp(bs), dp(bs)).apply { leftMargin = dp(6) })
+                }
+                isClickable = true
+                setOnClickListener { editMember(m) }
+            }
+            membersBox.addView(cardShell(card, 3))
+        }
+    }
+
+    private fun editMember(m: BandMember?) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val n = field("Nom *", m?.name ?: "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
+        val ins = field("Instrument (guitare, chant, batterie…)", m?.instrument ?: "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        val ph = field("Téléphone", m?.phone ?: "", InputType.TYPE_CLASS_PHONE)
+        for (f in listOf(n, ins, ph)) box.addView(f, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        val b = AlertDialog.Builder(this).setTitle(if (m == null) "Nouveau membre" else "Membre")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Enregistrer") { _, _ ->
+                val nn = n.text.toString().trim()
+                if (nn.isEmpty()) { toast("Le nom du membre est obligatoire."); return@setPositiveButton }
+                val mm = m ?: BandMember(nn).also { band.members.add(it) }
+                mm.name = nn; mm.instrument = ins.text.toString().trim(); mm.phone = ph.text.toString().trim()
+                save(); refreshMembers()
+            }
+            .setNegativeButton("Annuler", null)
+        if (m != null) b.setNeutralButton("Retirer") { _, _ ->
+            confirm("Retirer « ${m.name} » du groupe ?", "Retirer") { band.members.remove(m); save(); refreshMembers() }
+        }
+        b.show()
+    }
+
+    // ---------- Concerts ----------
+
+    private fun refreshEvents() {
+        eventsBox.removeAllViews()
+        val ev = Store.eventsOfBand(band.id)
+        val fees = ev.mapNotNull { it.fee }
+        if (ev.isNotEmpty()) eventsBox.addView(titleText(16f).apply {
+            text = "🎤 ${ev.size} concert" + (if (ev.size > 1) "s" else "") +
+                if (fees.isNotEmpty()) "   •   💶 total ${Concerts.money(fees.sum())}   •   moyenne ${Concerts.money(fees.average())}" else ""
+            setTextColor(0xFFFFC107.toInt()); setPadding(dp(16), dp(2), dp(16), dp(6))
+        })
+        if (ev.isEmpty()) eventsBox.addView(smallHint("Aucun concert pour ce groupe. Dans un concert (Agenda ou Contacts), choisissez « 🎸 Groupe(s) », ou ajoutez-en un ici.").apply { gravity = Gravity.START; setPadding(dp(16), dp(4), dp(16), dp(4)) })
+        for (e in ev) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                addView(titleText(16f).apply {
+                    text = (if (e.date > Concerts.today()) "📅 " else "🎤 ") + ContactsActivity.displayDate(e.date) +
+                        (if (e.time.isNotBlank()) " à ${e.time}" else "") + " — " + Concerts.title(e)
+                })
+                Concerts.details(e).takeIf { it.isNotBlank() }?.let { d -> addView(subText().apply { text = d; setPadding(0, dp(3), 0, 0) }) }
+                Concerts.feeLine(e).takeIf { it.isNotBlank() }?.let { f -> addView(subText().apply { text = f; setTextColor(0xFFFFC107.toInt()); setPadding(0, dp(3), 0, 0) }) }
+                if (e.notes.isNotBlank()) addView(subText().apply { text = e.notes; setPadding(0, dp(4), 0, 0) })
+                isClickable = true
+                setOnClickListener { editEvent(e) }
+            }
+            eventsBox.addView(cardShell(card, 3))
+        }
+    }
+
+    private fun editEvent(e: ContactEvent?) = Concerts.edit(this, e, null, band.id) { refreshEvents() }
+
+    // ---------- Menu ----------
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menu.add(0, 1, 0, "🗑").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        when (item.itemId) {
+            android.R.id.home -> { finish(); return true }
+            1 -> {
+                if (Store.band(band.id) == null) { name.setText(""); finish(); return true }
+                confirm("Supprimer le groupe « ${band.name} » ? Ses concerts restent dans l'Agenda.", "Supprimer") {
+                    Store.deleteBand(band.id); name.setText(""); finish()
+                }
+                return true
+            }
+        }
+        return super.onOptionsItemSelected(item)
+    }
+
+    companion object {
+        const val EXTRA_ID = "band_id"
+        private const val REQ_IMAGE = 52
+    }
+}

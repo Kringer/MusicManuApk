@@ -1,0 +1,362 @@
+package fr.musicpdfs
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import java.io.File
+
+/** Réglages : choix du fond d'écran (logos fournis ou images importées), taille et intensité. */
+class SettingsActivity : Activity() {
+    private lateinit var choices: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Store.init(this)
+        title = "Réglages et sauvegarde"
+        setupActionBar(true)
+
+        choices = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(8), 0, dp(40))
+            addView(section("Fond d'écran"))
+            addView(smallHint("Le fond s'applique à l'accueil, à la bibliothèque et aux setlists. Appui long sur une image importée pour la supprimer."))
+            addView(choices)
+            addView(buttonRow(actionButton("＋ Importer une image", primary = true) { pickImage() }))
+            addView(section("Taille"))
+            addView(chips(Backgrounds.SIZE_LABELS, Backgrounds.size(this@SettingsActivity)) {
+                Backgrounds.setSize(this@SettingsActivity, it); preview()
+            })
+            addView(section("Intensité"))
+            addView(SeekBar(context).apply {
+                max = 155
+                progress = Backgrounds.intensity(this@SettingsActivity) - 5
+                setPadding(dp(24), dp(12), dp(24), dp(12))
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
+                        if (fromUser) { Backgrounds.setIntensity(this@SettingsActivity, p + 5); preview() }
+                    }
+                    override fun onStartTrackingTouch(sb: SeekBar) {}
+                    override fun onStopTrackingTouch(sb: SeekBar) {}
+                })
+            })
+        }
+        tagList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(section("Tags"))
+        content.addView(smallHint("Les tags servent à classer et filtrer la bibliothèque. Chaque tag a une icône et/ou un texte. Appui : modifier."))
+        content.addView(tagList)
+        content.addView(buttonRow(actionButton("＋ Nouveau tag", primary = true) { Tags.edit(this, null) { refreshTags() } }))
+        content.addView(section("Lecteur"))
+        content.addView(android.widget.CheckBox(this).apply {
+            text = "PDF en mode sombre par défaut : fond noir, texte blanc (couleurs inversées)"
+            setTextColor(TEXT_COLOR)
+            isChecked = readerDark(context)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setOnCheckedChangeListener { _, c -> setReaderDark(context, c) }
+        })
+        content.addView(smallHint("Mode utilisé à chaque ouverture du lecteur. Pendant la lecture, appui long › « mode clair / mode sombre » pour basculer le temps de la lecture.").apply { gravity = android.view.Gravity.START })
+        content.addView(section("Contacts : relances"))
+        val months = listOf(0, 3, 6, 9, 12, 18, 24)
+        fun monthsLabel(m: Int) = if (m == 0) "Jamais (seulement les relances programmées)" else "Après $m mois sans concert ni échange"
+        val relBtn = actionButton("🔔 " + monthsLabel(Concerts.followupMonths(this))) {}
+        relBtn.setOnClickListener {
+            AlertDialog.Builder(this).setTitle("Proposer de relancer un contact…")
+                .setItems(months.map { monthsLabel(it) }.toTypedArray()) { _, i ->
+                    Concerts.setFollowupMonths(this, months[i]); relBtn.text = "🔔 " + monthsLabel(months[i])
+                }.show()
+        }
+        relBtn.setMaxLines(2); relBtn.ellipsize = null
+        content.addView(smallHint("Un contact passe « 🔔 À relancer » quand il n'y a eu ni concert ni échange depuis ce délai (et aucun concert prévu), ou à la date de relance programmée sur sa fiche.").apply { gravity = android.view.Gravity.START })
+        content.addView(buttonRow(relBtn))
+        content.addView(section("Compression des documents"))
+        content.addView(smallHint("Réduit la taille des PDF (images réduites à 150 ppp, le texte reste net et cherchable) et des grosses images. L'original est gardé s'il n'y a rien à gagner."))
+        content.addView(android.widget.CheckBox(this).apply {
+            text = "Compresser automatiquement à l'import"
+            setTextColor(TEXT_COLOR)
+            isChecked = Compressor.importEnabled(context)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setOnCheckedChangeListener { _, c -> Compressor.setImportEnabled(context, c) }
+        })
+        content.addView(buttonRow(actionButton("🗜 Tout compresser") {
+            confirm("Compresser les ${Store.songs.size} document(s) (bibliothèque et versions de setlist) ? Cela peut prendre quelques minutes.", "Compresser") {
+                compressSongs(Store.songs.toList())
+            }
+        }))
+        val backupSection = section("Sauvegarde")
+        content.addView(backupSection)
+        content.addView(smallHint("Exporte TOUT (documents, setlists et leur ordre, tags, contacts et leurs concerts, fonds d'écran, réglages) dans un seul fichier .zip, à réimporter sur une autre tablette ou un téléphone pour retrouver exactement la même chose."))
+        content.addView(buttonRow(
+            actionButton("📤 Exporter tout") { pickExport() },
+            actionButton("📥 Importer") { pickRestore() }
+        ))
+        content.addView(smallHint("En Bluetooth, d'un appareil à l'autre sans fichier ni Internet : sur l'un « 📶 Recevoir », sur l'autre « 📲 Envoyer ». Les deux appareils doivent être associés en Bluetooth (une seule fois, dans les paramètres d'Android)."))
+        content.addView(buttonRow(
+            actionButton("📲 Envoyer") { BtTransfer.send(this) },
+            actionButton("📶 Recevoir") { BtTransfer.receive(this) { doRestore(it) } }
+        ))
+        content.addView(section("À propos"))
+        content.addView(smallHint("MusicManu — version ${appVersion()}\nApplication 100 % hors ligne. Lecture du texte des PDF : PdfBox-Android (licence Apache 2.0).").apply {
+            textSize = 14f; setTextColor(TEXT_COLOR)
+        })
+        val scroll = ScrollView(this).apply { addView(content) }
+        setContentView(scroll)
+        if (intent.getBooleanExtra(EXTRA_BACKUP, false)) {
+            title = "Sauvegarde"
+            scroll.post { scroll.scrollTo(0, backupSection.top) }
+        }
+        refreshTags()
+        refreshChoices()
+        preview()
+    }
+
+    override fun onNavigateUp(): Boolean { finish(); return true }
+
+    /** Aperçu en direct : le fond de cet écran suit les réglages. */
+    private fun preview() = applyBackground(R.drawable.logo_poultries_hand)
+
+    private fun section(t: String) = titleText(18f).apply {
+        text = t
+        setTextColor(RED)
+        setPadding(dp(16), dp(18), dp(16), dp(4))
+    }
+
+    private lateinit var tagList: LinearLayout
+
+    private fun refreshTags() {
+        tagList.removeAllViews()
+        if (Store.tags.isEmpty()) tagList.addView(smallHint("Aucun tag pour l'instant."))
+        for (t in Store.tags) {
+            val count = Store.librarySongs().count { t.id in Store.tagIdsOf(it.id) }
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setGravity(Gravity.CENTER_VERTICAL)
+                setPadding(dp(16), dp(10), dp(6), dp(10))
+                addView(titleText(18f).apply { text = Tags.text(context, t, 18f) }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(subText().apply { text = if (count == 1) "1 document" else "$count documents"; setPadding(0, 0, dp(10), 0) })
+                addView(TextView(context).apply {
+                    text = "✕"; textSize = 20f; setTextColor(0xFFBDBDBD.toInt())
+                    gravity = Gravity.CENTER
+                    setOnClickListener {
+                        confirm("Supprimer le tag « ${t.display} » ?\n(Les documents ne sont pas supprimés.)", "Supprimer") {
+                            Store.deleteTag(t.id); refreshTags()
+                        }
+                    }
+                }, LinearLayout.LayoutParams(dp(48), dp(48)))
+            }
+            val shell = cardShell(card, 3)
+            shell.setOnClickListener { Tags.edit(this, t) { refreshTags() } }
+            tagList.addView(shell)
+        }
+    }
+
+    private fun refreshChoices() {
+        choices.removeAllViews()
+        val current = Backgrounds.choice(this)
+        fun add(key: String, label: String, thumb: Bitmap?, onLong: (() -> Unit)? = null) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setGravity(Gravity.CENTER_VERTICAL)
+                setPadding(dp(10), dp(8), dp(12), dp(8))
+                addView(ImageView(context).apply {
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    setBackgroundColor(0xFF0D0D0D.toInt())
+                    if (thumb != null) setImageBitmap(thumb)
+                }, LinearLayout.LayoutParams(dp(64), dp(64)).apply { rightMargin = dp(14) })
+                addView(titleText(16f).apply { text = label }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(TextView(context).apply {
+                    text = if (key == current) "✓" else ""
+                    textSize = 22f; setTextColor(RED)
+                })
+            }
+            val shell = cardShell(card, 3)
+            shell.isActivated = key == current
+            shell.setOnClickListener {
+                Backgrounds.setChoice(this, key); refreshChoices(); preview()
+            }
+            if (onLong != null) shell.setOnLongClickListener { onLong(); true }
+            choices.addView(shell)
+        }
+        add("default", "Logos par défaut (un par écran)", Backgrounds.bitmapFor(this, "res:poultries_hand"))
+        add("none", "Aucun (fond noir)", null)
+        for (b in Backgrounds.builtins) add("res:" + b.key, b.label, Backgrounds.bitmapFor(this, "res:" + b.key))
+        for (f in Backgrounds.customFiles(this)) {
+            val key = "file:" + f.name
+            add(key, "Image importée", Backgrounds.bitmapFor(this, key)) {
+                confirm("Supprimer cette image ?", "Supprimer") {
+                    f.delete(); Backgrounds.forget(key)
+                    if (Backgrounds.choice(this) == key) Backgrounds.setChoice(this, "default")
+                    refreshChoices(); preview()
+                }
+            }
+        }
+    }
+
+    // ---------- Sauvegarde ----------
+
+    private var exportParts: Set<String> = Backup.ALL
+
+    private fun pickExport() = Backup.chooseParts(this, "Que voulez-vous exporter ?") { parts ->
+        exportParts = parts
+        val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.FRENCH).format(java.util.Date())
+        val what = if (parts == Backup.ALL) "sauvegarde" else parts.joinToString("-") {
+            when (it) { Backup.LIBRARY -> "bibliotheque"; Backup.CONTACTS -> "contacts"; Backup.AGENDA -> "agenda"; Backup.BANDS -> "groupes"; else -> "reglages" }
+        }
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("application/zip")
+            .putExtra(Intent.EXTRA_TITLE, "MusicManu-$what-$date.zip")
+            .showAllStorage()
+        startActivityForResult(i, REQ_EXPORT)
+    }
+
+    private fun pickRestore() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+            .showAllStorage()
+        startActivityForResult(i, REQ_RESTORE)
+    }
+
+    private fun doExport(uri: android.net.Uri) {
+        val progress = android.app.ProgressDialog(this).apply {
+            setTitle("Export en cours…"); setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL)
+            setCancelable(false); show()
+        }
+        Thread {
+            val msg = try {
+                val parts = exportParts
+                val r = Backup.export(this, uri, parts) { done, total -> runOnUiThread { progress.max = total; progress.progress = done } }
+                val problems = r.problems
+                val mo = String.format(java.util.Locale.FRANCE, "%.1f Mo", r.bytes / 1048576.0)
+                val counts = parts.joinToString("\n") { "• " + Backup.partLabel(it) + when (it) {
+                    Backup.LIBRARY -> " : ${Store.librarySongs().size} document(s), ${Store.setlists.size} setlist(s), ${Store.tags.size} tag(s)"
+                    Backup.CONTACTS -> " : ${Store.contacts.size} contact(s)"
+                    Backup.AGENDA -> " : ${Store.contactEvents.size} concert(s)"
+                    Backup.BANDS -> " : ${Store.bands.size} groupe(s)"
+                    else -> ""
+                } } + "\nTaille du fichier : $mo"
+                if (problems.isEmpty()) "✅ Sauvegarde créée et vérifiée (relue et comparée à l'application) :\n$counts"
+                else "⚠️ Sauvegarde créée mais la vérification a trouvé des problèmes :\n• " + problems.take(10).joinToString("\n• ")
+            } catch (e: Throwable) { "❌ Échec de l'export : ${e.message ?: e.javaClass.simpleName}\n\nAucune sauvegarde valide n'a été créée. Essayez un autre dossier (par ex. Téléchargements, sur la mémoire de la tablette)." }
+            runOnUiThread {
+                progress.dismiss()
+                AlertDialog.Builder(this).setMessage(msg).setPositiveButton("OK", null).show()
+            }
+        }.start()
+    }
+
+    private fun doRestore(uri: android.net.Uri) {
+        val progress = android.app.ProgressDialog(this).apply { setMessage("Lecture de la sauvegarde…"); setCancelable(false); show() }
+        Thread {
+            val content = try { Backup.unpack(this, uri) } catch (e: Throwable) { null }
+            runOnUiThread {
+                progress.dismiss()
+                if (content == null) { toast("Ce fichier n'est pas une sauvegarde MusicManu lisible."); return@runOnUiThread }
+                val parts = content.parts
+                val summary = parts.joinToString("\n") { "• " + Backup.partLabel(it) + when (it) {
+                    Backup.LIBRARY -> " : ${content.songs} document(s), ${content.setlists} setlist(s), ${content.tags} tag(s)"
+                    Backup.CONTACTS -> " : ${content.contacts} contact(s)"
+                    Backup.AGENDA -> " : ${content.events} concert(s)"
+                    Backup.BANDS -> " : ${content.bands} groupe(s)"
+                    else -> ""
+                } }
+                val empty = Store.songs.isEmpty() && Store.setlists.isEmpty() && Store.tags.isEmpty() && Store.contacts.isEmpty()
+                val b = AlertDialog.Builder(this).setTitle("Importer la sauvegarde ?")
+                if (parts != Backup.ALL) {
+                    // export partiel : seules ces parties sont touchées, le reste de l'application ne change pas
+                    val names = parts.joinToString(", ") { Backup.partLabel(it).substringAfter(" ") }
+                    b.setTitle("Importer : $names ?")
+                        .setMessage("Ce fichier contient seulement :\n$summary\n\nLe reste de l'application ne sera pas modifié.\n\n• Ajouter : ajoute et met à jour (rien n'est effacé).\n• Remplacer : remplace uniquement $names par le contenu reçu.")
+                        .setPositiveButton("Ajouter") { _, _ -> applyRestore(content, false) }
+                        .setNeutralButton("Remplacer") { _, _ ->
+                            confirm("Remplacer $names par le contenu reçu ? (Le reste ne change pas.)", "Remplacer") { applyRestore(content, true) }
+                        }
+                } else if (empty) {
+                    b.setMessage("Contenu :\n$summary")
+                        .setPositiveButton("Importer") { _, _ -> applyRestore(content, true) }
+                } else {
+                    b.setMessage("Contenu :\n$summary\n\n• Tout remplacer : l'application devient identique à la sauvegarde (le contenu actuel est effacé).\n• Fusionner : ajoute la sauvegarde au contenu actuel (les éléments identiques sont mis à jour).")
+                        .setPositiveButton("Tout remplacer") { _, _ ->
+                            confirm("Effacer tout le contenu actuel et le remplacer par la sauvegarde ?", "Tout remplacer") { applyRestore(content, true) }
+                        }
+                        .setNeutralButton("Fusionner") { _, _ -> applyRestore(content, false) }
+                }
+                b.setNegativeButton("Annuler") { _, _ -> content.dir.deleteRecursively() }.setCancelable(false).show()
+            }
+        }.start()
+    }
+
+    private fun applyRestore(content: Backup.Content, replace: Boolean) {
+        val progress = android.app.ProgressDialog(this).apply { setMessage("Import en cours…"); setCancelable(false); show() }
+        Thread {
+            val expected = content.data
+            val error = try { Backup.apply(this, content, replace); null } catch (e: Throwable) { e.message ?: e.toString() }
+            runOnUiThread {
+                progress.dismiss()
+                Store.reload()
+                Backgrounds.clearCache()
+                TextIndex.indexMissing(this)
+                val problems = if (error != null) listOf(error) else Backup.checkImported(this, expected, replace)
+                val msg = if (problems.isEmpty())
+                    "✅ Sauvegarde importée et vérifiée : ${Store.librarySongs().size} document(s), ${Store.setlists.size} setlist(s), ${Store.tags.size} tag(s), ${Store.contacts.size} contact(s), ${Store.bands.size} groupe(s)." +
+                        if (replace && content.parts == Backup.ALL) "\nL'application est identique à la sauvegarde." else ""
+                else "⚠️ Import terminé avec des différences :\n• " + problems.take(10).joinToString("\n• ")
+                AlertDialog.Builder(this).setMessage(msg).setPositiveButton("OK") { _, _ -> recreate() }.setCancelable(false).show()
+            }
+        }.start()
+    }
+
+    private fun pickImage() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("image/*")
+            .showAllStorage()
+        startActivityForResult(i, REQ_IMAGE)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == BtTransfer.REQ_PERMISSION)
+            BtTransfer.onPermission(this, grantResults.isNotEmpty() && grantResults.all { it == android.content.pm.PackageManager.PERMISSION_GRANTED })
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == BtTransfer.REQ_ENABLE) { BtTransfer.onEnable(this, resultCode == RESULT_OK); return }
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) return
+        if (requestCode == REQ_EXPORT) { doExport(uri); return }
+        if (requestCode == REQ_RESTORE) { doRestore(uri); return }
+        if (requestCode != REQ_IMAGE) return
+        try {
+            val dest = File(Backgrounds.dir(this), "bg_${System.currentTimeMillis()}.img")
+            contentResolver.openInputStream(uri)!!.use { input -> dest.outputStream().use { input.copyTo(it) } }
+            if (!Docs.isValidImage(dest)) { dest.delete(); toast("Image illisible."); return }
+            val key = "file:" + dest.name
+            Backgrounds.setChoice(this, key)
+            // Une photo rend mieux en plein écran
+            if (Backgrounds.size(this) == 0) Backgrounds.setSize(this, 2)
+            recreate()
+        } catch (e: Exception) {
+            toast("Import impossible : ${e.message}")
+        }
+    }
+
+    companion object {
+        private const val REQ_IMAGE = 3
+        const val EXTRA_BACKUP = "backup"
+        private const val REQ_EXPORT = 6
+        private const val REQ_RESTORE = 7
+    }
+}

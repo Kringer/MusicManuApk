@@ -1,0 +1,120 @@
+package fr.musicpdfs
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.Menu
+import android.view.MenuItem
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+/** Écran de démarrage de MusicManu : un grand bouton par module (Setlists, Contacts, Agenda, Groupes, Statistiques). */
+class HomeActivity : Activity() {
+    private lateinit var setlistsInfo: TextView
+    private lateinit var contactsInfo: TextView
+    private lateinit var agendaInfo: TextView
+    private lateinit var bandsInfo: TextView
+    private lateinit var statsInfo: TextView
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Store.init(this)
+        TextIndex.indexMissing(this)
+        title = "MusicManu"
+        actionBar?.subtitle = "version " + appVersion().substringBefore(" ")
+        setupActionBar(false)
+
+        setlistsInfo = smallHint("")
+        contactsInfo = smallHint("")
+        agendaInfo = smallHint("")
+        bandsInfo = smallHint("")
+        statsInfo = smallHint("")
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(24), dp(16), dp(24))
+            addView(TextView(context).apply {
+                text = "Choisissez un module"
+                setTextColor(SUB_COLOR)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, dp(12))
+            })
+            addView(module("🎵", "Setlists", "Bibliothèque de PDF et d'images, setlists, lecture sur scène", setlistsInfo) {
+                startActivity(Intent(this@HomeActivity, MainActivity::class.java))
+            })
+            addView(module("👥", "Contacts", "Organisateurs, salles, techniciens : coordonnées, notes, concerts faits", contactsInfo) {
+                startActivity(Intent(this@HomeActivity, ContactsActivity::class.java))
+            })
+            addView(module("📅", "Agenda", "Concerts à venir et passés : dates, lieux, setlists, cachets", agendaInfo) {
+                startActivity(Intent(this@HomeActivity, AgendaActivity::class.java))
+            })
+            addView(module("🎸", "Groupes", "Mes groupes : photo, logo, membres, concerts joués", bandsInfo) {
+                startActivity(Intent(this@HomeActivity, BandsActivity::class.java))
+            })
+            addView(module("📊", "Statistiques", "Concerts et cachets par groupe, par lieu, par année ; titres les plus joués", statsInfo) {
+                startActivity(Intent(this@HomeActivity, StatsActivity::class.java))
+            })
+        }
+        setContentView(ScrollView(this).apply { addView(content) })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyBackground(R.drawable.logo_poultries_hand)
+        setlistsInfo.text = "${Store.setlists.size} setlist(s) • ${Store.librarySongs().size} document(s)"
+        val due = Concerts.dueCount(this)
+        contactsInfo.text = "${Store.contacts.size} contact(s)" + if (due > 0) " • 🔔 $due à relancer" else ""
+        val t = Concerts.today()
+        val next = Store.contactEvents.filter { it.date >= t }.minWithOrNull(compareBy({ it.date }, { it.time }))
+        val upcoming = Store.contactEvents.count { it.date >= t }
+        agendaInfo.text = if (next == null) "${Store.contactEvents.size} concert(s) noté(s) • aucun à venir"
+            else "$upcoming à venir • prochain : ${ContactsActivity.displayDate(next.date)} (${Concerts.title(next)})"
+        val y = Concerts.today().take(4)
+        val ofYear = Store.contactEvents.filter { it.date.startsWith(y) }
+        statsInfo.text = "$y : ${ofYear.size} concert(s)" + ofYear.mapNotNull { it.fee }.takeIf { it.isNotEmpty() }?.let { " • 💶 " + Concerts.money(it.sum()) }.orEmpty()
+        bandsInfo.text = if (Store.bands.isEmpty()) "Aucun groupe pour l'instant"
+            else Store.bands.sortedBy { it.name.lowercase() }.joinToString(" • ") { b -> b.name + " (" + Store.eventsOfBand(b.id).size + ")" }
+    }
+
+    private fun module(icon: String, name: String, desc: String, info: TextView, onClick: () -> Unit): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setGravity(Gravity.CENTER_VERTICAL)
+            setPadding(dp(18), dp(22), dp(18), dp(22))
+            background = cardBackground()
+            isClickable = true
+            setOnClickListener { onClick() }
+            addView(TextView(context).apply {
+                text = icon
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 38f else 48f)
+                setPadding(0, 0, dp(18), 0)
+            })
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(titleText(if (isPhone) 22f else 26f).apply { text = name })
+                addView(TextView(context).apply {
+                    text = desc
+                    setTextColor(0xFFBDBDBD.toInt())
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setPadding(0, dp(4), 0, 0)
+                })
+                addView(info.apply { gravity = Gravity.START; setPadding(0, dp(6), 0, 0); setTextColor(RED) })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(TextView(context).apply { text = "›"; setTextColor(SUB_COLOR); setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f) })
+        }.also {
+            it.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) }
+        }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        addSettingsMenu(menu)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (handleSettingsMenu(item)) return true
+        return super.onOptionsItemSelected(item)
+    }
+}

@@ -1,0 +1,188 @@
+# MusicManu
+
+Application Android (Kotlin) pour musiciens, en modules (écran d'accueil `HomeActivity`) :
+- **Setlists** : ranger ses PDF de paroles, préparer des setlists et les lire en plein écran avec une pédale Bluetooth ;
+- **Contacts** : carnet d'organisateurs, salles, techniciens… avec photo et logo, note en étoiles, remarques,
+  concerts (cachet, mode de paiement), cachet moyen et relances ;
+- **Agenda** : tous les concerts à venir et passés (date, heure, lieu, contact, setlist, cachet), ajout à
+  Google Agenda par l'application d'agenda du téléphone (aucune autorisation ni connexion requise).
+
+(Anciennement « MusicPdfs » : identifiant `fr.musicpdfs` inchangé, la mise à jour garde toutes les données
+et les anciennes sauvegardes s'importent toujours.)
+Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PDF.
+
+- 100 % hors ligne : aucune permission Internet, que du gratuit. Seule bibliothèque ajoutée :
+  PdfBox-Android (licence Apache 2.0) pour lire le texte des PDF.
+- Android 5.0 (API 21) minimum.
+
+## Fonctions
+
+1. **Bibliothèque** : « Importer » propose de choisir des fichiers ou **tout un dossier**
+   (ex : Download/paroles, sous-dossiers compris). Pour les fichiers, on peut en cocher plusieurs. Chaque ligne affiche un badge du type : PDF en rouge, PNG / JPG en bleu. Les fichiers sont copiés dans l'application, donc ils
+   restent disponibles même si l'original est supprimé. Si un document du même nom et du même
+   type existe déjà, l'app demande : écraser (l'ancienne version est remplacée partout), garder les deux
+   (avec un nouveau nom à saisir) ou ignorer, avec « faire pareil pour les suivants ».
+2. **Setlists** : « Nouvelle setlist » (nom proposé « Setlist du <date> », modifiable), puis « Ajouter » pour cocher des
+   titres. On réordonne en faisant glisser la poignée ≡, on retire avec ✕.
+   
+3. **▶ Lire** : tous les documents de la setlist s'enchaînent comme un seul document, en plein écran.
+   Appuyer sur un titre de la liste lance la lecture à partir de ce titre.
+   Dans le lecteur : appui court ou glissement = page suivante / précédente ;
+   **appui long = menu de navigation** (début, fin, curseur rapide sur toutes les pages,
+   recherche d'un mot : 3 lettres minimum, jusqu'à 20 miniatures des pages trouvées,
+   on touche une miniature pour y aller). Le texte des PDF est lu une fois en arrière-plan
+   (à l'import) et rangé dans la base ; les images ne sont trouvées que par leur titre.
+4. **Modifier le PDF** (⋮ dans la bibliothèque, ou appui long sur un titre d'une setlist) :
+   les pages en miniatures ; ✕ pour supprimer une page, appui long puis glisser pour la déplacer,
+   « Ajouter des pages » depuis la bibliothèque ou la tablette (PDF ou image).
+   « Enregistrer » remplace le PDF (le texte des pages est conservé) ; le menu propose aussi
+   « Enregistrer une copie ».
+5. **Exporter PDF** : crée un vrai fichier PDF fusionné, enregistré où vous voulez.
+
+## Recherche, filtres et sélection multiple
+
+- Bibliothèque : champ de recherche (sans tenir compte des accents) + filtre Tous / PDF / Images.
+- Setlists : champ de recherche par nom.
+- Fenêtre « Ajouter » d'une setlist : recherche + filtre par type, on touche les documents à ajouter.
+- Appui long sur une ligne (bibliothèque ou setlists) : mode sélection multiple,
+  avec « Tout » et « Supprimer » (et « Renommer » / « Dupliquer » quand une seule ligne est cochée).
+
+## Pédale Bluetooth
+
+| Page suivante | Page précédente |
+|---|---|
+| Page Down, flèche droite / bas, Espace, Entrée, piste suivante, volume − | Page Up, flèche gauche / haut, Retour arrière, piste précédente, volume + |
+
+Toucher la moitié droite / gauche de l'écran fait la même chose.
+
+## Données
+
+- PDF : dossier privé de l'application (`files/pdfs/`).
+- Titres et setlists : base SQLite locale `musicpdfs.db` (intégrée à Android).
+
+## Créer une page
+
+Bibliothèque → « ✎ Créer une page » : page A4 avec fond blanc ou noir, image de fond (logos,
+fonds importés ou nouvelle image) avec transparence et taille, gros texte centré (taille, couleur,
+gras). « Créer le PDF » → nom → le PDF est ajouté à la bibliothèque (`PageDesignerActivity.kt`).
+
+## Tags
+
+- Réglages → section « Tags » : créer, modifier, supprimer des tags (une icône parmi une liste,
+  dont des icônes dessinées PDF / Paroles / Accordage / Désaccordage, et/ou un texte).
+- Bibliothèque : ⋮ → « Tags… » pour un document, ou sélection multiple → « 🏷 Tags » pour en
+  ajouter / retirer sur plusieurs documents. Les tags s'affichent sous le titre.
+- Filtres : « 🏷 Tags ▾ » (plusieurs tags + « Sans tag ») et bascule « ☰ Liste » / « ▤ Par tag »
+  (lignes regroupées sous chaque tag). La recherche trouve aussi le texte des tags.
+
+## Miniatures
+
+Chaque ligne de document (bibliothèque, setlist, fenêtre « Ajouter ») montre à droite une miniature :
+l'image elle-même, ou la première et la dernière page du PDF. Dans « Mes setlists », la première page
+du premier titre et la dernière page du dernier titre. Les miniatures sont gardées en cache (`Thumbs.kt`).
+
+## Versions propres à une setlist
+
+Une setlist pointe vers les documents de la bibliothèque. Appui long sur un titre de la setlist :
+- « Modifier pour cette setlist seulement » : crée une copie utilisée uniquement par cette setlist
+  (marquée « ✎ modifié pour cette setlist »), absente de la bibliothèque ;
+- « Modifier l'original » : modifie le document de la bibliothèque (visible partout où il est lié) ;
+- « Revenir à la version de la bibliothèque » : supprime la copie et reprend l'original.
+Supprimer un document de la bibliothèque conserve ses copies de setlist ; supprimer une setlist ou en
+retirer le titre supprime sa copie ; dupliquer une setlist duplique ses copies. Champs `owner` / `origin`
+de la table `songs` (base v5), inclus dans la sauvegarde.
+
+## Compression (`Compressor.kt`)
+
+Réduit la taille des documents, hors ligne : dans les PDF, les images sont réduites à ~150 ppp et
+réenregistrées en JPEG (qualité 75) ; texte, polices et dessins vectoriels intacts ; objets inutilisés retirés.
+Images : 2400 px maximum. L'original est gardé si le gain est inférieur à 5 % (ou 20 Ko), ou si le résultat
+ne s'ouvre pas. Accès : ⋮ › « Compresser » (un document ou une sélection), Réglages › « Compresser tous les
+documents », et automatiquement à l'import (case à cocher dans les Réglages, activée par défaut).
+
+## Module Contacts (`ContactsActivity`, `ContactEditActivity`)
+
+Liste avec recherche (nom, organisation, adresse, remarques, lieux des concerts), tri par nom, note ou
+dernier concert, bouton 📞 sur chaque ligne, sélection multiple pour supprimer. Fiche : nom, organisation /
+salle, téléphone, e-mail, adresse, note 1 à 5 étoiles, remarques, et liste des concerts faits (date, lieu,
+remarques). Boutons Appeler / SMS / E-mail / Plan : ouvrent les applications d'Android (aucune autorisation
+nécessaire). Enregistrement automatique. Tables `contacts` et `contact_events` (base v6), incluses dans la
+sauvegarde, le transfert Bluetooth et la vérification.
+
+## Agenda, cachets et relances (`Concerts.kt`, `AgendaActivity.kt`)
+
+Un concert (table `contact_events`, base v8) : date, heure, lieu, contact (facultatif), setlist jouée, cachet
+en euros, mode de paiement (main à la main, GUSO, facture, chèque, virement, chapeau, bénévole, autre),
+remarques. La fiche contact affiche le cachet moyen et le total. « 📅 » ouvre l'agenda du téléphone
+(Google Agenda) avec le concert pré-rempli. Relances : un contact est « 🔔 À relancer » à sa date de relance
+programmée, ou après N mois (réglable, 6 par défaut) sans concert ni échange et sans concert prévu.
+Les titres de la bibliothèque peuvent être notés de 1 à 5 étoiles (appréciation du public).
+
+## Module Groupes (`BandsActivity`, `BandEditActivity`)
+
+- Un groupe : nom, photo, logo (vignettes dans la liste), membres (nom, instrument, téléphone, boutons 📞/💬), remarques.
+- Dans chaque concert, bouton « 🎸 Groupe(s) » : un ou plusieurs groupes par concert (`contact_events.band_ids`).
+- La fiche du groupe liste ses concerts (nombre, total et moyenne des cachets) et permet d'en ajouter.
+- Table `bands` (DB v10), images dans `files/bands/`. Partie « 🎸 Groupes » dans la sauvegarde, l'export partiel et le Bluetooth.
+
+## Module Statistiques (`StatsActivity`)
+
+- Filtres : année, groupe (ou « sans groupe »).
+- Résumé (concerts joués / à venir, cachets encaissés, moyenne, plus gros cachet), par groupe, par lieu / organisateur,
+  par année ou par mois, jours de la semaine, modes de paiement, titres les plus joués (via la setlist de chaque concert),
+  répartition des contacts (actifs / inactifs, chances d'être programmé).
+
+## Contacts : statut et chances
+
+- « ⛔ Clôturer » un contact (lieu fermé, plus de concerts…) avec une raison : il reste visible mais grisé, barré, en bas de liste, sans relance.
+- Badge « Sûr / Possible / Difficile / Jamais pris » choisi sur la fiche, affiché sur la ligne, filtre « Voir : » dans la liste.
+- Colonnes `inactive`, `inactive_reason`, `chance` (DB v11), incluses dans la sauvegarde.
+
+## Sauvegarde (⚙ Réglages / sauvegarde)
+
+- « Exporter tout » : un seul fichier `.zip` avec tous les documents, les setlists (et leur ordre),
+  les tags (icônes comprises) et leurs attributions, les pages créées, les fonds d'écran importés
+  et tous les réglages : fond choisi, taille, intensité, affichage Liste/Par tag, groupes repliés (`Backup.kt`).
+  Après l'export, le fichier est relu et comparé à l'application (« Sauvegarde créée et vérifiée »).
+- « Importer une sauvegarde » : sur un autre appareil, « Tout remplacer » (identique à la sauvegarde)
+  ou « Fusionner » (ajoute ; les éléments de même identifiant sont mis à jour).
+  Le texte des PDF pour la recherche est relu automatiquement après l'import.
+  Après l'import, l'application est comparée à la sauvegarde et le résultat est affiché.
+  Les filtres temporaires (Tous/PDF/Images, filtre de tags, texte recherché) ne sont pas sauvegardés.
+- « Envoyer en Bluetooth » / « Recevoir en Bluetooth » (`BtTransfer.kt`) : la même sauvegarde passe directement
+  d'un appareil à l'autre (Bluetooth classique RFCOMM, sans Internet), avec avancement, débit et temps restant,
+  contrôle CRC32, puis le même choix « Tout remplacer / Fusionner » et la même vérification que l'import par fichier.
+  Les appareils doivent être associés une fois dans les paramètres Bluetooth d'Android.
+  Autorisation demandée : « Appareils à proximité » (Android 12+) ; Bluetooth simple avant Android 12.
+
+## Réglages (⚙ sur l'accueil)
+
+Choix du fond d'écran : logos par défaut (un par écran), aucun, un des logos fournis ou une
+image importée depuis la tablette. Taille (petit en bas, grand au centre, plein écran) et intensité.
+
+## Apparence
+
+Design sombre et rouge d'après la maquette (cartes arrondies, boutons rouges, icônes PDF / image
+et calendrier dessinées en code), icône d'application fournie par Manu. Thème sombre, logos des groupes (The Poultries, Headless Cross) en filigrane très léger en bas de chaque écran (`res/drawable-nodpi/logo_*.png`).
+
+## Compiler
+
+Ouvrir le dossier dans Android Studio (Gradle 8.10, AGP 8.7, Kotlin 2.0), puis
+*Build > Build APK(s)*. Ou en ligne de commande : `gradlew assembleDebug`.
+
+## Code
+
+| Fichier | Rôle |
+|---|---|
+| `Store.kt` | Base SQLite + fichiers PDF |
+| `MainActivity.kt` | Liste des setlists |
+| `LibraryActivity.kt` | Bibliothèque et import |
+| `SetlistActivity.kt` | Édition d'une setlist, glisser-déposer, export |
+| `DragListView.kt` | Liste réordonnable au doigt |
+| `ViewerActivity.kt` | Lecteur plein écran + pédale + menu de navigation |
+| `PdfExport.kt` | Fusion en un seul PDF |
+| `TextIndex.kt` | Lecture et indexation du texte des PDF |
+| `Backgrounds.kt` / `SettingsActivity.kt` | Fonds d'écran personnalisables |
+| `PageEditorActivity.kt` / `DragGridView.kt` | Éditeur de pages d'un PDF |
+| `Tags.kt` | Création et attribution des tags |
+| `Docs.kt` | Types de documents, chargement des images |

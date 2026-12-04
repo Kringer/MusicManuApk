@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Thème sombre / rouge d'après la maquette -->
+    <style name="AppTheme" parent="android:Theme.Material">
+        <item name="android:colorPrimary">#121212</item>
+        <item name="android:colorPrimaryDark">#000000</item>
+        <item name="android:colorAccent">#E53935</item>
+        <item name="android:colorControlActivated">#E53935</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:actionModeBackground">@color/action_mode</item>
+        <item name="android:alertDialogTheme">@style/DialogTheme</item>
+    </style>
+    <style name="DialogTheme" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#FF5252</item>
+        <item name="android:colorBackground">#161616</item>
+    </style>
+    <style name="ViewerTheme" parent="android:Theme.Black.NoTitleBar.Fullscreen">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>
