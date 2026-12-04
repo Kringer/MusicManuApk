@@ -109,6 +109,11 @@ remarques). Boutons Appeler / SMS / E-mail / Plan : ouvrent les applications d'A
 nécessaire). Enregistrement automatique. Tables `contacts` et `contact_events` (base v6), incluses dans la
 sauvegarde, le transfert Bluetooth et la vérification.
 
+## Affichages d'une setlist (`SetlistActivity.kt`)
+
+- Bouton ▦ en haut : Détaillé (miniatures), Grille compacte (3 cases par ligne sur téléphone, 5 sur tablette), Lignes (une ligne fine par titre). Choix mémorisé (`setlist_view`).
+- Partout : ≡ pour glisser, ✕ pour retirer ; appui long : déplacer à la position N, mettre en premier / en dernier, aperçu, modifier…
+
 ## Module Concerts / agenda (`AgendaActivity.kt`)
 
 - Recherche plein texte (lieu, contact, organisation, groupe, setlist, paiement, remarques, date).

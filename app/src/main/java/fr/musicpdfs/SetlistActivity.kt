@@ -23,6 +23,19 @@ class SetlistActivity : Activity() {
     private lateinit var setlist: Setlist
     private lateinit var list: DragListView
     private lateinit var adapter: SimpleAdapter<String>
+    private lateinit var grid: DragGridView
+    private lateinit var gridAdapter: SimpleAdapter<String>
+    private lateinit var hintText: TextView
+    private lateinit var lines: DragListView
+    private lateinit var linesAdapter: SimpleAdapter<String>
+    private var mode = 0   // 0 détaillé, 1 grille compacte, 2 lignes
+
+    /** Rafraîchit les deux affichages (liste et grille compacte). */
+    private fun changed() {
+        adapter.notifyDataSetChanged()
+        if (::gridAdapter.isInitialized) gridAdapter.notifyDataSetChanged()
+        if (::linesAdapter.isInitialized) linesAdapter.notifyDataSetChanged()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,9 +49,42 @@ class SetlistActivity : Activity() {
         list.onMove = { from, to ->
             val id = setlist.songIds.removeAt(from)
             setlist.songIds.add(to, id)
-            adapter.notifyDataSetChanged()
+            changed()
         }
         list.onDrop = { Store.saveSetlist(setlist) }
+
+        // Affichage compact : petites cases (numéro, type, nom), ≡ pour déplacer, ✕ pour retirer
+        grid = DragGridView(this).apply {
+            numColumns = if (isPhone) 3 else 5
+            horizontalSpacing = dp(6); verticalSpacing = dp(6)
+            setPadding(dp(8), dp(4), dp(8), dp(8)); clipToPadding = false
+            stretchMode = android.widget.GridView.STRETCH_COLUMN_WIDTH
+            selector = android.graphics.drawable.ColorDrawable(0)
+            cacheColorHint = 0
+        }
+        gridAdapter = SimpleAdapter({ setlist.songIds }) { convert, songId, pos -> cell(convert, songId, pos) }
+        grid.adapter = gridAdapter
+        grid.onMove = { from, to ->
+            val id = setlist.songIds.removeAt(from)
+            setlist.songIds.add(to, id)
+            changed()
+        }
+        grid.onDrop = { Store.saveSetlist(setlist); changed() }
+        grid.setOnItemClickListener { _, _, pos, _ -> play(pos) }
+        grid.setOnItemLongClickListener { _, _, pos, _ -> rowMenu(pos); true }
+        // Affichage en lignes : une ligne fine par titre (numéro, nom), ≡ et ✕
+        lines = DragListView(this).apply { styleList(this); dividerHeight = 0 }
+        linesAdapter = SimpleAdapter({ setlist.songIds }) { convert, songId, pos -> line(convert, songId, pos) }
+        lines.adapter = linesAdapter
+        lines.onMove = { from, to ->
+            val id = setlist.songIds.removeAt(from)
+            setlist.songIds.add(to, id)
+            changed()
+        }
+        lines.onDrop = { Store.saveSetlist(setlist); changed() }
+        lines.setOnItemClickListener { _, _, pos, _ -> play(pos) }
+        lines.setOnItemLongClickListener { _, _, pos, _ -> rowMenu(pos); true }
+        mode = getSharedPreferences("settings", MODE_PRIVATE).getInt("setlist_view", 0).coerceIn(0, 2)
 
         val empty = hint("Aucun titre.\n\nAppuyez sur « Ajouter » pour choisir des PDF ou des images de la bibliothèque.")
         list.emptyView = empty
@@ -50,21 +96,142 @@ class SetlistActivity : Activity() {
                 actionButton("▶ Lire") { play(0) },
                 actionButton("📄 Exporter PDF", primary = true) { pickExport() }
             ))
-            addView(smallHint("⇅  Glissez ≡ pour changer l'ordre  •  appui : lire à partir de ce titre  •  appui long : aperçu / modifier le PDF"))
+            hintText = smallHint("⇅  Glissez ≡ pour changer l'ordre  •  appui : lire à partir de ce titre  •  appui long : aperçu / modifier le PDF")
+            addView(hintText)
             addView(empty, LinearLayout.LayoutParams(-1, -2))
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(lines, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         setContentView(root)
         list.setOnItemClickListener { _, _, pos, _ -> play(pos) }
         list.setOnItemLongClickListener { _, _, pos, _ -> rowMenu(pos); true }
         refreshTitle()
+        applyMode()
+    }
+
+    private fun applyMode() {
+        val views = listOf(list, grid, lines)
+        val empty = (list.parent as LinearLayout).getChildAt(2)
+        views.forEachIndexed { i, v -> v.emptyView = null; v.visibility = if (i == mode) View.VISIBLE else View.GONE }
+        views[mode].emptyView = empty
+        hintText.text = if (mode == 0) "⇅  Glissez ≡ pour changer l'ordre  •  appui : lire à partir de ce titre  •  appui long : aperçu / modifier / déplacer"
+            else "⇅  Glissez ≡ pour changer l'ordre  •  ✕ retirer  •  appui : lire d'ici  •  appui long : déplacer à la position…, aperçu…"
+    }
+
+    private fun chooseMode() {
+        val labels = arrayOf("🖼  Détaillé (miniatures)", "▦  Grille compacte (cases)", "☰  Lignes (une ligne par titre)")
+        AlertDialog.Builder(this).setTitle("Affichage de la setlist")
+            .setSingleChoiceItems(labels, mode) { d, i ->
+                mode = i
+                getSharedPreferences("settings", MODE_PRIVATE).edit().putInt("setlist_view", i).apply()
+                changed(); applyMode(); d.dismiss()
+            }.show()
+    }
+
+    /** Déplace le titre [from] à la position [to] (0 = en premier). */
+    private fun moveTo(from: Int, to: Int) {
+        if (from !in setlist.songIds.indices) return
+        val t = to.coerceIn(0, setlist.songIds.size - 1)
+        if (t == from) return
+        val id = setlist.songIds.removeAt(from)
+        setlist.songIds.add(t, id)
+        Store.saveSetlist(setlist); changed()
+        toast("Déplacé en position ${t + 1}.")
+    }
+
+    /** Ligne fine : « 12. » + type + nom (une ligne), ✕ et ≡. */
+    private fun line(convert: View?, songId: String, pos: Int): View {
+        val row = (convert as? LinearLayout) ?: LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setGravity(Gravity.CENTER_VERTICAL)
+            background = cardBackground()
+            setPadding(dp(8), 0, 0, 0)
+            layoutParams = android.widget.AbsListView.LayoutParams(-1, dp(42))
+            addView(TextView(context).apply {                  // 0 : numéro
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setTypeface(Typeface.DEFAULT_BOLD); setTextColor(RED)
+            }, LinearLayout.LayoutParams(dp(38), -2))
+            addView(ImageView(context), LinearLayout.LayoutParams(dp(12), dp(16)).apply { rightMargin = dp(8) }) // 1 : type
+            addView(TextView(context).apply {                  // 2 : nom
+                setTextColor(TEXT_COLOR); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(TextView(context).apply {                  // 3 : retirer
+                text = "✕"; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setTextColor(0xFFBDBDBD.toInt())
+            }, LinearLayout.LayoutParams(dp(40), -1))
+            addView(TextView(context).apply {                  // 4 : poignée
+                text = "≡"; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f); setTextColor(0xFFD0D0D0.toInt())
+            }, LinearLayout.LayoutParams(dp(48), -1))
+        }
+        val song = Store.song(songId)
+        (row.getChildAt(0) as TextView).text = "${pos + 1}."
+        (row.getChildAt(1) as ImageView).setImageDrawable(song?.let { DocIconDrawable(this, it.kind) })
+        (row.getChildAt(2) as TextView).text = (song?.title ?: "(document supprimé)") + if (song?.owner == setlist.id) "  ✎" else ""
+        row.getChildAt(3).setOnClickListener {
+            if (pos < setlist.songIds.size) { Store.removeFromSetlist(setlist, pos); changed(); refreshTitle() }
+        }
+        row.getChildAt(4).setOnTouchListener { _, ev ->
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) lines.startDrag(pos)
+            true
+        }
+        row.isActivated = pos == lines.dragPosition
+        return row
+    }
+
+    /** Case compacte : « 12. » + type, nom du fichier, puis ≡ (déplacer) et ✕ (retirer). */
+    private fun cell(convert: View?, songId: String, pos: Int): View {
+        val shell = (convert as? LinearLayout) ?: LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = cardBackground()
+            setPadding(dp(8), dp(6), dp(4), dp(2))
+            addView(LinearLayout(context).apply {               // 0 : numéro + type
+                orientation = LinearLayout.HORIZONTAL
+                setGravity(Gravity.CENTER_VERTICAL)
+                addView(TextView(context).apply {
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setTypeface(Typeface.DEFAULT_BOLD); setTextColor(RED)
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(ImageView(context), LinearLayout.LayoutParams(dp(14), dp(18)).apply { rightMargin = dp(4) })
+            })
+            addView(TextView(context).apply {                  // 1 : nom
+                setTextColor(TEXT_COLOR); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+                minLines = 2; setPadding(0, dp(2), 0, dp(2))
+            })
+            addView(LinearLayout(context).apply {               // 2 : ≡ et ✕
+                orientation = LinearLayout.HORIZONTAL
+                setGravity(Gravity.CENTER_VERTICAL)
+                addView(TextView(context).apply {
+                    text = "≡"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f); setTextColor(0xFFD0D0D0.toInt())
+                    gravity = Gravity.CENTER; setPadding(dp(4), 0, dp(4), dp(2))
+                }, LinearLayout.LayoutParams(0, dp(36), 1f))
+                addView(TextView(context).apply {
+                    text = "✕"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); setTextColor(0xFFBDBDBD.toInt())
+                    gravity = Gravity.CENTER
+                }, LinearLayout.LayoutParams(dp(36), dp(36)))
+            })
+        }
+        val song = Store.song(songId)
+        val head = shell.getChildAt(0) as LinearLayout
+        (head.getChildAt(0) as TextView).text = "${pos + 1}." + if (song?.owner == setlist.id) " ✎" else ""
+        (head.getChildAt(1) as ImageView).setImageDrawable(song?.let { DocIconDrawable(this, it.kind) })
+        (shell.getChildAt(1) as TextView).text = song?.title ?: "(document supprimé)"
+        val tools = shell.getChildAt(2) as LinearLayout
+        tools.getChildAt(0).setOnTouchListener { _, ev ->
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN) grid.startDrag(pos)
+            true
+        }
+        tools.getChildAt(1).setOnClickListener {
+            if (pos < setlist.songIds.size) { Store.removeFromSetlist(setlist, pos); changed(); refreshTitle() }
+        }
+        shell.isActivated = pos == grid.dragPosition
+        return shell
     }
 
     override fun onResume() {
         super.onResume()
         applyBackground(R.drawable.logo_headless_cross)
         // Un titre a pu être supprimé de la bibliothèque entre-temps
-        adapter.notifyDataSetChanged()
+        changed()
         refreshTitle()
     }
 
@@ -125,7 +292,7 @@ class SetlistActivity : Activity() {
         card.getChildAt(4).setOnClickListener {
             if (pos < setlist.songIds.size) {
                 Store.removeFromSetlist(setlist, pos)
-                adapter.notifyDataSetChanged()
+                changed()
                 refreshTitle()
             }
         }
@@ -151,6 +318,12 @@ class SetlistActivity : Activity() {
             if (local) labels.add(EDIT_LOCAL) else { labels.add(EDIT_HERE); labels.add(EDIT_ALL) }
         }
         if (local && origin != null) labels.add(REVERT)
+        val MOVE = "↕  Déplacer à la position…"
+        val FIRST = "⤒  Mettre en premier"
+        val LAST = "⤓  Mettre en dernier"
+        labels.add(MOVE)
+        if (pos > 0) labels.add(FIRST)
+        if (pos < setlist.songIds.size - 1) labels.add(LAST)
         val SHARE = "🔗  Partager ce titre"
         labels.add(SHARE)
         labels.add("✕  Retirer de la setlist")
@@ -162,20 +335,32 @@ class SetlistActivity : Activity() {
                         .putExtra(ViewerActivity.EXTRA_IDS, arrayOf(song.id)).putExtra(ViewerActivity.EXTRA_TITLE, song.title))
                     labels[1] -> play(pos)
                     SHARE -> Sharing.shareSongs(this, listOf(song))
+                    FIRST -> moveTo(pos, 0)
+                    LAST -> moveTo(pos, setlist.songIds.size - 1)
+                    MOVE -> {
+                        val f = android.widget.EditText(this).apply {
+                            inputType = android.text.InputType.TYPE_CLASS_NUMBER; setText("${pos + 1}"); selectAll()
+                            setTextColor(TEXT_COLOR)
+                        }
+                        AlertDialog.Builder(this).setTitle("Position (1 à ${setlist.songIds.size})")
+                            .setView(FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(f) })
+                            .setPositiveButton("Déplacer") { _, _ -> f.text.toString().toIntOrNull()?.let { moveTo(pos, it - 1) } }
+                            .setNegativeButton("Annuler", null).show()
+                    }
                     EDIT_LOCAL -> editPages(this, song)
-                    EDIT_HERE -> Store.detach(setlist, pos)?.let { adapter.notifyDataSetChanged(); editPages(this, it) }
+                    EDIT_HERE -> Store.detach(setlist, pos)?.let { changed(); editPages(this, it) }
                     EDIT_ALL -> {
                         val others = Store.setlistsLinkedTo(song.id).filter { it.id != setlist.id }.map { it.name }
                         if (others.isEmpty()) editPages(this, song)
                         else confirm("La modification se verra aussi dans la bibliothèque et dans : " + others.joinToString(", ") + ".", "Modifier l'original") { editPages(this, song) }
                     }
                     REVERT -> confirm("Abandonner la version modifiée pour cette setlist et reprendre « ${origin?.title} » de la bibliothèque ?", "Revenir") {
-                        Store.reattach(setlist, pos); adapter.notifyDataSetChanged()
+                        Store.reattach(setlist, pos); changed()
                     }
                     else -> {
                         if (local) confirm("Retirer ce titre ? Sa version modifiée pour cette setlist sera supprimée.", "Retirer") {
-                            Store.removeFromSetlist(setlist, pos); adapter.notifyDataSetChanged(); refreshTitle()
-                        } else { Store.removeFromSetlist(setlist, pos); adapter.notifyDataSetChanged(); refreshTitle() }
+                            Store.removeFromSetlist(setlist, pos); changed(); refreshTitle()
+                        } else { Store.removeFromSetlist(setlist, pos); changed(); refreshTitle() }
                     }
                 }
             }
@@ -228,7 +413,7 @@ class SetlistActivity : Activity() {
                 // Dans l'ordre alphabétique de la bibliothèque
                 available.filter { it.id in chosen }.forEach { setlist.songIds.add(it.id) }
                 Store.saveSetlist(setlist)
-                adapter.notifyDataSetChanged()
+                changed()
                 refreshTitle()
             }
             .setNegativeButton("Annuler", null)
@@ -286,6 +471,7 @@ class SetlistActivity : Activity() {
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menu.add(0, 2, 0, "Partager").setIcon(ShareIconDrawable(this)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add(0, 3, 0, "▦").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, 1, 0, "✎ Renommer").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
         return true
     }
@@ -294,6 +480,7 @@ class SetlistActivity : Activity() {
         when (item.itemId) {
             android.R.id.home -> { finish(); return true }
             2 -> { Sharing.shareSetlist(this, setlist); return true }
+            3 -> { chooseMode(); return true }
             1 -> { askText("Renommer", setlist.name, "OK") { setlist.name = it; Store.saveSetlist(setlist); refreshTitle() }; return true }
         }
         return super.onOptionsItemSelected(item)
