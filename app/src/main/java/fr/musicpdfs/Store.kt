@@ -62,16 +62,30 @@ class ContactEvent(
     var bandIds: MutableList<String> = mutableListOf()
 )
 
+/** Une formule de tarif d'un groupe (montant null = « sur devis »). */
+class BandRate(var label: String, var amount: Double? = null)
+
 /** Un membre d'un groupe. */
 class BandMember(var name: String, var instrument: String = "", var phone: String = "")
 
 /** Un groupe de musique (module Groupes) : nom, membres, remarques ; photo et logo en fichiers. */
 class Band(val id: String, var name: String, var notes: String = "", val members: MutableList<BandMember> = mutableListOf(),
-           var created: Long = System.currentTimeMillis()) {
+           var created: Long = System.currentTimeMillis(),
+           /** Note en étoiles (0 = aucune), groupe inactif (séparé, en pause…) et pourquoi. */
+           var rating: Int = 0, var inactive: Boolean = false, var inactiveReason: String = "",
+           /** Tarifs demandés par le groupe : formules « libellé + montant » (set 1 h, avec sono…). */
+           val rates: MutableList<BandRate> = mutableListOf()) {
+    fun ratesJson(): String = org.json.JSONArray().apply {
+        rates.forEach { put(org.json.JSONObject().put("label", it.label).apply { it.amount?.let { a -> put("amount", a) } }) }
+    }.toString()
     fun membersJson(): String = org.json.JSONArray().apply {
         members.forEach { put(org.json.JSONObject().put("name", it.name).put("instrument", it.instrument).put("phone", it.phone)) }
     }.toString()
     companion object {
+        fun parseRates(s: String): MutableList<BandRate> = try {
+            val a = org.json.JSONArray(s)
+            (0 until a.length()).map { a.getJSONObject(it).let { j -> BandRate(j.optString("label"), if (j.has("amount") && !j.isNull("amount")) j.getDouble("amount") else null) } }.toMutableList()
+        } catch (e: Exception) { mutableListOf() }
         fun parseMembers(s: String): MutableList<BandMember> = try {
             val a = org.json.JSONArray(s)
             (0 until a.length()).map { a.getJSONObject(it).let { j -> BandMember(j.optString("name"), j.optString("instrument"), j.optString("phone")) } }.toMutableList()
@@ -100,7 +114,7 @@ object Store {
     private val songTags = HashMap<String, MutableSet<String>>()
     private var loaded = false
 
-    private class Helper(ctx: Context) : SQLiteOpenHelper(ctx, "musicpdfs.db", null, 11) {
+    private class Helper(ctx: Context) : SQLiteOpenHelper(ctx, "musicpdfs.db", null, 12) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE songs (id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'pdf', owner TEXT, origin TEXT, rating INTEGER NOT NULL DEFAULT 0)")
             db.execSQL("CREATE TABLE setlists (id TEXT PRIMARY KEY, name TEXT NOT NULL, created INTEGER NOT NULL)")
@@ -127,7 +141,8 @@ object Store {
 
         private fun createBandTables(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE IF NOT EXISTS bands (id TEXT PRIMARY KEY, name TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', " +
-                "members TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL)")
+                "members TEXT NOT NULL DEFAULT '[]', created INTEGER NOT NULL, rating INTEGER NOT NULL DEFAULT 0, " +
+                "inactive INTEGER NOT NULL DEFAULT 0, inactive_reason TEXT NOT NULL DEFAULT '', rates TEXT NOT NULL DEFAULT '[]')")
         }
 
         private fun createTagTables(db: SQLiteDatabase) {
@@ -160,6 +175,13 @@ object Store {
             // v9 -> v10 : module Groupes, groupes d'un concert
             if (oldVersion in 6..9) db.execSQL("ALTER TABLE contact_events ADD COLUMN band_ids TEXT NOT NULL DEFAULT ''")
             if (oldVersion < 10) createBandTables(db)
+            // v11 -> v12 : note et statut des groupes
+            if (oldVersion in 10..11) {
+                db.execSQL("ALTER TABLE bands ADD COLUMN rating INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE bands ADD COLUMN inactive INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE bands ADD COLUMN inactive_reason TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE bands ADD COLUMN rates TEXT NOT NULL DEFAULT '[]'")
+            }
             // v10 -> v11 : contact actif / inactif, chance d'être programmé
             if (oldVersion in 6..10) {
                 db.execSQL("ALTER TABLE contacts ADD COLUMN inactive INTEGER NOT NULL DEFAULT 0")
@@ -226,8 +248,9 @@ object Store {
                 c.getString(5), if (c.isNull(6)) null else c.getDouble(6), c.getString(7), c.getString(8),
                 c.getString(9).split(",").filter { it.isNotBlank() }.toMutableList()))
         }
-        db.rawQuery("SELECT id, name, notes, members, created FROM bands", null).use { c ->
-            while (c.moveToNext()) bands.add(Band(c.getString(0), c.getString(1), c.getString(2), Band.parseMembers(c.getString(3)), c.getLong(4)))
+        db.rawQuery("SELECT id, name, notes, members, created, rating, inactive, inactive_reason, rates FROM bands", null).use { c ->
+            while (c.moveToNext()) bands.add(Band(c.getString(0), c.getString(1), c.getString(2), Band.parseMembers(c.getString(3)), c.getLong(4),
+                c.getInt(5), c.getInt(6) != 0, c.getString(7), Band.parseRates(c.getString(8))))
         }
         for (s in setlists) {
             db.rawQuery(
@@ -293,9 +316,10 @@ object Store {
             }
         })
         o.put("bands", org.json.JSONArray().apply {
-            db.rawQuery("SELECT id, name, notes, members, created FROM bands", null).use { c ->
+            db.rawQuery("SELECT id, name, notes, members, created, rating, inactive, inactive_reason, rates FROM bands", null).use { c ->
                 while (c.moveToNext()) put(org.json.JSONObject().put("id", c.getString(0)).put("name", c.getString(1))
-                    .put("notes", c.getString(2)).put("members", c.getString(3)).put("created", c.getLong(4)))
+                    .put("notes", c.getString(2)).put("members", c.getString(3)).put("created", c.getLong(4))
+                    .put("rating", c.getInt(5)).put("inactive", c.getInt(6) != 0).put("inactive_reason", c.getString(7)).put("rates", c.getString(8)))
             }
         })
         o.put("song_tags", org.json.JSONArray().apply {
@@ -379,6 +403,7 @@ object Store {
                 db.insertWithOnConflict("bands", null, ContentValues().apply {
                     put("id", j.getString("id")); put("name", j.optString("name")); put("notes", j.optString("notes"))
                     put("members", j.optString("members", "[]")); put("created", j.optLong("created", System.currentTimeMillis()))
+                    put("rating", j.optInt("rating")); put("inactive", if (j.optBoolean("inactive")) 1 else 0); put("inactive_reason", j.optString("inactive_reason")); put("rates", j.optString("rates", "[]"))
                 }, SQLiteDatabase.CONFLICT_REPLACE)
             }
             val stA = o.optJSONArray("song_tags") ?: org.json.JSONArray()
@@ -478,6 +503,7 @@ object Store {
         if (bands.none { it.id == b.id }) bands.add(b)
         db.insertWithOnConflict("bands", null, ContentValues().apply {
             put("id", b.id); put("name", b.name); put("notes", b.notes); put("members", b.membersJson()); put("created", b.created)
+            put("rating", b.rating); put("inactive", if (b.inactive) 1 else 0); put("inactive_reason", b.inactiveReason); put("rates", b.ratesJson())
         }, SQLiteDatabase.CONFLICT_REPLACE)
     }
 

@@ -11,8 +11,8 @@ android {
         applicationId = "fr.musicpdfs"
         minSdk = 21          // Android 5.0 Lollipop
         targetSdk = 34
-        versionCode = 44
-        versionName = "6.0"
+        versionCode = 45
+        versionName = "6.1"
     }
 
     // Signature stable (indispensable pour que les mises à jour s'installent par-dessus) :

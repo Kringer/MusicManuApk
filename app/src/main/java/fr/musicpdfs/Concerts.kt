@@ -120,16 +120,29 @@ object Concerts {
             AlertDialog.Builder(a).setTitle("Setlist jouée")
                 .setItems((listOf("— Aucune —") + list.map { it.name }).toTypedArray()) { _, i -> slId = if (i == 0) "" else list[i - 1].id; refresh() }.show()
         }
+        /** Propose un cachet d'après les tarifs des groupes choisis. */
+        fun proposeRate() {
+            val rates = bIds.mapNotNull { Store.band(it) }.flatMap { b -> b.rates.filter { it.amount != null }.map { b to it } }
+            if (rates.isEmpty()) return
+            val multi = bIds.size > 1
+            AlertDialog.Builder(a).setTitle("Cachet : reprendre un tarif ?")
+                .setItems(rates.map { (b, r) -> (if (multi) b.name + " – " else "") + r.label + " : " + money(r.amount!!) }.toTypedArray()) { _, i ->
+                    val v = rates[i].second.amount!!
+                    fee.setText(if (v == Math.floor(v)) v.toLong().toString() else v.toString())
+                }.setNegativeButton("Non merci", null).show()
+        }
+        fee.setOnLongClickListener { proposeRate(); true }
         bandBtn.setOnClickListener {
-            val list = Store.bands.sortedBy { it.name.lowercase() }
+            val list = Store.bands.sortedWith(compareBy<Band> { it.inactive }.thenBy { it.name.lowercase() })
             if (list.isEmpty()) { a.toast("Aucun groupe : créez-en un dans le module 🎸 Groupes."); return@setOnClickListener }
             val checked = BooleanArray(list.size) { list[it].id in bIds }
             AlertDialog.Builder(a).setTitle("Quel(s) groupe(s) a joué ?")
-                .setMultiChoiceItems(list.map { it.name }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
+                .setMultiChoiceItems(list.map { it.name + if (it.inactive) "  (inactif)" else "" }.toTypedArray(), checked) { _, i, on -> checked[i] = on }
                 .setPositiveButton("OK") { _, _ ->
                     bIds.removeAll { id -> list.any { it.id == id } }
                     list.forEachIndexed { i, b -> if (checked[i]) bIds.add(b.id) }
                     refresh()
+                    if (fee.text.isBlank()) proposeRate()
                 }.setNegativeButton("Annuler", null).show()
         }
         payBtn.setOnClickListener {

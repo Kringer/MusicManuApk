@@ -25,6 +25,10 @@ class BandEditActivity : Activity() {
     private lateinit var photoSlot: LinearLayout
     private lateinit var logoSlot: LinearLayout
     private var pendingKind = "photo"
+    private lateinit var starRow: LinearLayout
+    private lateinit var statusBox: LinearLayout
+    private lateinit var statusBanner: TextView
+    private lateinit var ratesBox: LinearLayout
 
     /** Case d'image : appui = choisir une image ; si déjà présente, choix Changer / Retirer. */
     private fun imageSlot(kind: String, icon: String, label: String) = LinearLayout(this).apply {
@@ -103,9 +107,26 @@ class BandEditActivity : Activity() {
         membersBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         eventsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
+        starRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), 0, dp(12), 0) }
+        for (i in 1..5) starRow.addView(TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f)
+            setPadding(dp(4), 0, dp(4), 0)
+            setOnClickListener { if (ensureNamed()) { band.rating = if (band.rating == i) 0 else i; drawStars(); save() } }
+        })
+        drawStars()
+        statusBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        ratesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(4), 0, dp(40))
+            statusBanner = TextView(context).apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f); setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+                setTextColor(0xFFFFFFFF.toInt()); gravity = Gravity.CENTER
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = roundRect(0xFF616161.toInt(), 0, 10, 0)
+            }
+            addView(statusBanner, lp())
             addView(section("Photos"))
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -117,6 +138,14 @@ class BandEditActivity : Activity() {
             })
             addView(section("Nom"))
             addView(name, lp())
+            addView(section("Note"))
+            addView(starRow)
+            addView(section("Statut"))
+            addView(statusBox)
+            addView(section("Tarifs demandés"))
+            addView(ratesBox)
+            addView(buttonRow(actionButton("＋ Ajouter une formule") { if (ensureNamed()) editRate(-1) }))
+            addView(smallHint("Ex. : « Set 1 h » 200 €, « Set 2 h » 350 €, « Avec sono » +100 €. Elles sont proposées pour le cachet quand ce groupe joue un concert.").apply { gravity = Gravity.START; setPadding(dp(16), 0, dp(16), 0) })
             addView(section("Membres"))
             addView(membersBox)
             addView(buttonRow(actionButton("＋ Ajouter un membre") { if (ensureNamed()) editMember(null) }))
@@ -130,6 +159,8 @@ class BandEditActivity : Activity() {
         refreshMembers()
         refreshEvents()
         refreshImages()
+        refreshStatus()
+        refreshRates()
     }
 
     override fun onResume() {
@@ -171,6 +202,91 @@ class BandEditActivity : Activity() {
         band.notes = notes.text.toString().trim()
         Store.saveBand(band)
         title = n
+    }
+
+    private fun drawStars() {
+        for (i in 0 until 5) (starRow.getChildAt(i) as TextView).apply {
+            text = if (i < band.rating) "★" else "☆"
+            setTextColor(if (i < band.rating) 0xFFFFC107.toInt() else 0xFF777777.toInt())
+        }
+    }
+
+    // ---------- Statut ----------
+
+    private fun refreshStatus() {
+        statusBanner.visibility = if (band.inactive) View.VISIBLE else View.GONE
+        statusBanner.text = "⛔ GROUPE INACTIF" + if (band.inactiveReason.isNotBlank()) "\n" + band.inactiveReason else ""
+        statusBox.removeAllViews()
+        statusBox.addView(chips(listOf("✅ Actif", "⛔ Inactif"), if (band.inactive) 1 else 0) { i ->
+            if (i == 0 && band.inactive) { band.inactive = false; band.inactiveReason = ""; save(); refreshStatus() }
+            else if (i == 1 && !band.inactive) askInactive() else refreshStatus()
+        })
+        statusBox.addView(subText().apply {
+            setPadding(dp(16), dp(2), dp(16), dp(2)); textSize = 14f
+            if (band.inactive) {
+                text = "Motif : " + band.inactiveReason.ifBlank { "non précisé" } + "   ✏ modifier"
+                setOnClickListener { askInactive() }
+            } else text = "Groupe actif. Choisissez « Inactif » s'il est en pause ou séparé (il reste dans les anciens concerts)."
+        })
+    }
+
+    private fun askInactive() {
+        if (!ensureNamed()) { refreshStatus(); return }
+        val reasons = arrayOf("En pause", "Séparé", "Je n'en fais plus partie", "Autre raison…", "Sans préciser")
+        AlertDialog.Builder(this).setTitle("Pourquoi ce groupe est inactif ?")
+            .setItems(reasons) { _, i ->
+                fun close(r: String) { band.inactive = true; band.inactiveReason = r; save(); refreshStatus() }
+                when (i) {
+                    3 -> askText("Raison", band.inactiveReason, "OK") { close(it.trim()) }
+                    4 -> close("")
+                    else -> close(reasons[i])
+                }
+            }.setNegativeButton("Annuler", null)
+            .setOnDismissListener { refreshStatus() }
+            .show()
+    }
+
+    // ---------- Tarifs ----------
+
+    private fun refreshRates() {
+        ratesBox.removeAllViews()
+        if (band.rates.isEmpty()) ratesBox.addView(smallHint("Aucun tarif noté.").apply { gravity = Gravity.START; setPadding(dp(16), dp(4), dp(16), dp(4)) })
+        band.rates.forEachIndexed { i, rt ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setGravity(Gravity.CENTER_VERTICAL)
+                setPadding(dp(14), dp(8), dp(6), dp(8))
+                addView(titleText(16f).apply { text = "💶 " + rt.label.ifBlank { "Formule" } }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(titleText(16f).apply { text = rt.amount?.let { Concerts.money(it) } ?: "sur devis"; setTextColor(0xFFFFC107.toInt()); setPadding(dp(8), 0, dp(8), 0) })
+                if (i > 0) addView(TextView(context).apply {
+                    text = "↑"; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f); setTextColor(0xFFBDBDBD.toInt())
+                    helpTip("Monter")
+                    setOnClickListener { band.rates.add(i - 1, band.rates.removeAt(i)); save(); refreshRates() }
+                }, LinearLayout.LayoutParams(dp(40), dp(40)))
+                isClickable = true
+                setOnClickListener { editRate(i) }
+            }
+            ratesBox.addView(cardShell(card, 3))
+        }
+    }
+
+    private fun editRate(index: Int) {
+        val rt = band.rates.getOrNull(index)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        val l = field("Formule (ex : Set 1 h, Set 2 h, Avec sono…)", rt?.label ?: "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        val a = field("Montant en € (vide = sur devis)", rt?.amount?.let { if (it == Math.floor(it)) it.toLong().toString() else it.toString() } ?: "",
+            InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        for (f in listOf(l, a)) box.addView(f, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        formDialog(if (rt == null) "Nouveau tarif" else "Tarif", box,
+            onDelete = if (rt == null) null else ({ band.rates.remove(rt); save(); refreshRates() })) {
+            val label = l.text.toString().trim()
+            if (label.isEmpty()) { toast("Donnez un nom à la formule."); false }
+            else {
+                val amount = a.text.toString().trim().replace(',', '.').replace(" ", "").replace("€", "").replace("+", "").toDoubleOrNull()
+                if (rt == null) band.rates.add(BandRate(label, amount)) else { rt.label = label; rt.amount = amount }
+                save(); refreshRates(); true
+            }
+        }
     }
 
     // ---------- Membres ----------

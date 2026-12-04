@@ -24,6 +24,7 @@ class BandsActivity : Activity() {
     private var shown: List<Band> = emptyList()
     private var query = ""
     private var actionMode: ActionMode? = null
+    private var filter = 0 // 0 tous, 1 actifs, 2 inactifs
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,6 +44,7 @@ class BandsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             addView(buttonRow(actionButton("＋ Nouveau groupe", primary = true) { open(null) }))
             addView(padded(searchBox("Rechercher (nom, membre, instrument…)") { q -> query = q; actionMode?.finish(); refresh() }))
+            addView(chips(listOf("Tous", "✅ Actifs", "⛔ Inactifs"), filter) { filter = it; refresh() })
             addView(smallHint("Appui : ouvrir la fiche du groupe  •  appui long : sélection multiple (supprimer)"))
             addView(empty, LinearLayout.LayoutParams(-1, -2))
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -58,7 +60,8 @@ class BandsActivity : Activity() {
     private fun refresh() {
         shown = Store.bands.filter {
             matches(it.name + " " + it.notes + " " + it.members.joinToString(" ") { m -> m.name + " " + m.instrument }, query)
-        }.sortedBy { it.name.lowercase() }
+        }.filter { when (filter) { 1 -> !it.inactive; 2 -> it.inactive; else -> true } }
+            .sortedWith(compareBy<Band> { it.inactive }.thenBy { it.name.lowercase() })
         title = "Groupes (${Store.bands.size})"
         adapter.notifyDataSetChanged()
     }
@@ -114,10 +117,16 @@ class BandsActivity : Activity() {
         }
         val texts = card.getChildAt(1) as LinearLayout
         (texts.getChildAt(0) as TextView).text = "🎸 " + b.name
+        val l2 = android.text.SpannableStringBuilder()
+        if (b.inactive) l2.append(Concerts.inactiveBadge()).append(if (b.inactiveReason.isNotBlank()) " " + b.inactiveReason + "   " else "   ")
+        if (b.rating > 0) l2.append(ContactsActivity.stars(b.rating)).append("   ")
+        rateRange(b)?.let { l2.append("💶 ").append(it).append("   ") }
+        l2.append(membersSummary(b))
         (texts.getChildAt(1) as TextView).apply {
-            text = membersSummary(b)
-            visibility = if (text.isEmpty()) View.GONE else View.VISIBLE
+            text = l2
+            visibility = if (l2.isBlank()) View.GONE else View.VISIBLE
         }
+        card.alpha = if (b.inactive) 0.5f else 1f
         val ev = Store.eventsOfBand(b.id)
         val total = ev.mapNotNull { it.fee }.sum()
         val line3 = android.text.SpannableStringBuilder(
@@ -182,6 +191,14 @@ class BandsActivity : Activity() {
     }
 
     companion object {
+        /** « 200 – 450 € » d'après les tarifs du groupe. */
+        fun rateRange(b: Band): String? {
+            val a = b.rates.mapNotNull { it.amount }
+            if (a.isEmpty()) return null
+            val lo = a.minOrNull()!!; val hi = a.maxOrNull()!!
+            return if (lo == hi) Concerts.money(lo) else Concerts.money(lo).removeSuffix(" €") + " – " + Concerts.money(hi)
+        }
+
         /** « 4 membres : Manu (guitare), Julie (chant)… » */
         fun membersSummary(b: Band): String {
             if (b.members.isEmpty()) return ""

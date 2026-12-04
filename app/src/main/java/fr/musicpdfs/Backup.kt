@@ -237,7 +237,7 @@ object Backup {
             LIBRARY to "${Store.librarySongs().size} documents, ${Store.setlists.size} setlists, ${Store.tags.size} tags",
             CONTACTS to "${Store.contacts.size} contacts : photos, logos, statuts, badges, relances",
             AGENDA to "${Store.contactEvents.size} concerts : cachets, paiements, groupes, setlists",
-            BANDS to "${Store.bands.size} groupes, membres, photos",
+            BANDS to "${Store.bands.size} groupes : membres, photos, notes, statuts, tarifs",
             SETTINGS to "fond d'écran, lecteur, relances…"
         )
         val labels = PART_ORDER.map { "${partLabel(it)}  (${detail[it]})" }.toTypedArray()
