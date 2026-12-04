@@ -37,7 +37,7 @@ class ContactEditActivity : Activity() {
     private lateinit var photoSlot: LinearLayout
     private lateinit var logoSlot: LinearLayout
     private lateinit var statusBanner: TextView
-    private lateinit var statusBtn: TextView
+    private lateinit var statusBox: LinearLayout
 
     /** Case d'image : appui = choisir une image ; si déjà présente, choix Changer / Retirer. */
     private fun imageSlot(kind: String, icon: String, label: String) = LinearLayout(this).apply {
@@ -183,8 +183,8 @@ class ContactEditActivity : Activity() {
             addView(section("Remarques"))
             addView(notes, lp())
             addView(section("Statut"))
-            statusBtn = actionButton("") { toggleActive() }
-            addView(buttonRow(statusBtn))
+            statusBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            addView(statusBox)
             addView(section("Relance"))
             followupText = subText().apply { setPadding(dp(16), dp(2), dp(16), dp(2)); textSize = 15f }
             addView(followupText)
@@ -205,27 +205,42 @@ class ContactEditActivity : Activity() {
     private fun refreshStatus() {
         statusBanner.visibility = if (contact.inactive) View.VISIBLE else View.GONE
         statusBanner.text = "⛔ CONTACT INACTIF" + if (contact.inactiveReason.isNotBlank()) "\n" + contact.inactiveReason else ""
-        statusBtn.text = if (contact.inactive) "✅ Réactiver ce contact" else "⛔ Clôturer (lieu fermé, plus de concerts…)"
+        // sélecteur : état actuel (Actif par défaut) ; Clôturé demande le motif
+        statusBox.removeAllViews()
+        statusBox.addView(chips(listOf("✅ Actif", "⛔ Clôturé"), if (contact.inactive) 1 else 0) { i ->
+            if (i == 0 && contact.inactive) setActive()
+            else if (i == 1 && !contact.inactive) askClose() else refreshStatus()
+        })
+        statusBox.addView(subText().apply {
+            setPadding(dp(16), dp(2), dp(16), dp(2)); textSize = 14f
+            if (contact.inactive) {
+                text = "Motif : " + contact.inactiveReason.ifBlank { "non précisé" } + "   ✏ modifier"
+                setOnClickListener { askClose() }
+            } else text = "Contact actif. Choisissez « Clôturé » si le lieu a fermé ou n'organise plus de concerts."
+        })
         if (::followupText.isInitialized) refreshFollowup()
     }
 
     /** Clôturer / réactiver : un contact inactif reste visible (grisé, en bas de liste) mais n'est plus relancé. */
-    private fun toggleActive() {
-        if (!ensureNamed()) return
-        if (contact.inactive) {
-            contact.inactive = false; contact.inactiveReason = ""; save(); refreshStatus(); toast("Contact réactivé.")
-            return
-        }
+    private fun setActive() {
+        contact.inactive = false; contact.inactiveReason = ""; save(); refreshStatus()
+    }
+
+    private fun askClose() {
+        if (!ensureNamed()) { refreshStatus(); return }
         val reasons = arrayOf("Lieu / entreprise fermé(e)", "Ne fait plus de concerts", "Plus de contact avec cette personne", "Autre raison…", "Sans préciser")
         AlertDialog.Builder(this).setTitle("Pourquoi clôturer ce contact ?")
             .setItems(reasons) { _, i ->
                 fun close(r: String) { contact.inactive = true; contact.inactiveReason = r; contact.followup = ""; save(); refreshStatus() }
                 when (i) {
-                    3 -> askText("Raison", "", "Clôturer") { close(it.trim()) }
+                    3 -> askText("Raison", contact.inactiveReason, "Clôturer") { close(it.trim()) }
                     4 -> close("")
                     else -> close(reasons[i])
                 }
-            }.setNegativeButton("Annuler", null).show()
+            }.setNegativeButton("Annuler", null)
+            .setOnCancelListener { refreshStatus() }
+            .setOnDismissListener { refreshStatus() }
+            .show()
     }
 
     override fun onResume() {
