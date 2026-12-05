@@ -157,9 +157,19 @@ class ContactsActivity : Activity() {
                     helpTip("Partager le contact")
                 }, LinearLayout.LayoutParams(dp(bs), dp(bs)).apply { leftMargin = dp(6); rightMargin = dp(4) })
             }
-            cardShell(card, 4)
+            // titre (organisation) et prochain / dernier concert sur toute la largeur, au-dessus et en dessous
+            card.setPadding(dp(12), dp(2), dp(8), dp(2))
+            (card.getChildAt(1) as LinearLayout).getChildAt(0).visibility = View.GONE
+            val outer = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(titleText(17f).apply { setPadding(dp(12), dp(8), dp(12), dp(2)); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+                addView(card)
+                addView(subText().apply { setPadding(dp(12), dp(2), dp(12), dp(8)); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+            }
+            cardShell(outer, 4)
         }
-        val card = shell.getChildAt(0) as LinearLayout
+        val outer = shell.getChildAt(0) as LinearLayout
+        val card = outer.getChildAt(1) as LinearLayout
         val avatar = card.getChildAt(0) as FrameLayout
         (avatar.getChildAt(0) as TextView).text = initials(c.name)
         val photo = ContactImages.thumb(this, Store.contactImage(c.id, "photo"), 52)
@@ -172,7 +182,8 @@ class ContactsActivity : Activity() {
             setImageBitmap(logo); visibility = if (logo == null) View.GONE else View.VISIBLE
         }
         val texts = card.getChildAt(1) as LinearLayout
-        (texts.getChildAt(0) as TextView).text = headline(c)
+        val titleView = outer.getChildAt(0) as TextView
+        titleView.text = headline(c)
         val due = Concerts.followupReason(this, c) != null
         val line2 = android.text.SpannableStringBuilder()
         if (c.inactive) line2.append(Concerts.inactiveBadge()).append(if (c.inactiveReason.isNotBlank()) " " + c.inactiveReason else "")
@@ -194,25 +205,26 @@ class ContactsActivity : Activity() {
         val line3 = android.text.SpannableStringBuilder(count).apply {
             setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, length, 0)
             if (ev.isNotEmpty()) setSpan(android.text.style.ForegroundColorSpan(TEXT_COLOR), 0, length, 0)
-            if (ev.isNotEmpty()) {
-                val t = Concerts.today()
-                val next = ev.filter { it.date >= t }.minByOrNull { it.date }
-                val last = ev.firstOrNull { it.date < t }
-                val e2 = next ?: last!!
-                append((if (next != null) " • prochain : " else " • dernier : ") + displayDate(e2.date) + if (e2.place.isNotBlank()) " (${e2.place})" else "")
-            }
         }
         (texts.getChildAt(2) as TextView).apply { text = line3; visibility = View.VISIBLE }
+        val nextLine = outer.getChildAt(2) as TextView
+        if (ev.isEmpty()) nextLine.visibility = View.GONE
+        else {
+            val t = Concerts.today()
+            val next = ev.filter { it.date >= t }.minByOrNull { it.date }
+            val e2 = next ?: ev.first { it.date < t }
+            nextLine.visibility = View.VISIBLE
+            nextLine.text = (if (next != null) "📅 Prochain : " else "🎤 Dernier : ") + displayDate(e2.date) + if (e2.place.isNotBlank()) " — ${e2.place}" else ""
+        }
         val call = card.getChildAt(3)
         if (c.phone.isBlank()) call.visibility = View.GONE
         else { call.visibility = View.VISIBLE; call.setOnClickListener { dial(this, c.phone) } }
         card.getChildAt(4).setOnClickListener { share(this, listOf(c)) }
         // contact clôturé : grisé
-        card.alpha = if (c.inactive) 0.5f else 1f
-        (texts.getChildAt(0) as TextView).paintFlags = (texts.getChildAt(0) as TextView).paintFlags.let {
+        outer.alpha = if (c.inactive) 0.5f else 1f
+        titleView.paintFlags = titleView.paintFlags.let {
             if (c.inactive) it or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG else it and android.graphics.Paint.STRIKE_THRU_TEXT_FLAG.inv()
         }
-        (texts.getChildAt(0) as TextView).text = headline(c)
         return shell
     }
 
