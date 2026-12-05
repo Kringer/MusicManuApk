@@ -86,6 +86,8 @@ class Band(val id: String, var name: String, var notes: String = "", val members
     }.toString()
     companion object {
         val LINKS = listOf("facebook" to "Facebook", "instagram" to "Instagram", "youtube" to "YouTube", "site" to "Site web")
+        /** Coordonnées de contact du groupe (rangées avec les liens). */
+        val CONTACT = listOf("phone" to "Téléphone", "email" to "E-mail")
         fun parseLinks(s: String): MutableMap<String, String> = try {
             val o = org.json.JSONObject(s); val m = linkedMapOf<String, String>()
             o.keys().forEach { k -> m[k] = o.optString(k) }; m

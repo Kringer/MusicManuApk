@@ -11,7 +11,7 @@ import android.net.Uri
  * (avec la photo et le logo en pièces jointes), par SMS ou par une autre application.
  */
 object BandSend {
-    private val PARTS = listOf("Présentation (remarques)", "Membres et instruments", "Téléphones des membres", "Tarifs", "Derniers concerts", "Photo et logo (e-mail)", "Liens (Facebook, site…)")
+    private val PARTS = listOf("Présentation (remarques)", "Membres et instruments", "Téléphones des membres", "Tarifs", "Derniers concerts", "Photo et logo (e-mail)", "Contact et liens (téléphone, e-mail, Facebook…)")
 
     /** Depuis la fiche d'un groupe : choisir éventuellement le destinataire parmi les contacts. */
     fun fromBand(a: Activity, b: Band) {
@@ -85,6 +85,12 @@ object BandSend {
             if (venues.isNotEmpty()) append("\n🎤 Derniers concerts joués : ").append(venues.joinToString(", ")).append("…\n")
         }
         if (PARTS[6] in parts) {
+            val ph = b.links["phone"]?.trim().orEmpty(); val em = b.links["email"]?.trim().orEmpty()
+            if (ph.isNotEmpty() || em.isNotEmpty()) {
+                append("\n📇 Contact du groupe\n")
+                if (ph.isNotEmpty()) append("• Téléphone : ").append(ph).append("\n")
+                if (em.isNotEmpty()) append("• E-mail : ").append(em).append("\n")
+            }
             val l = Band.LINKS.mapNotNull { (k, label) -> b.links[k]?.takeIf { it.isNotBlank() }?.let { label to it.trim() } }
             if (l.isNotEmpty()) {
                 append("\n🌐 Retrouvez-nous\n")

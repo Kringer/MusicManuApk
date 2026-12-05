@@ -153,6 +153,27 @@ class BandEditActivity : Activity() {
             addView(buttonRow(actionButton("＋ Ajouter un membre") { if (ensureNamed()) editMember(null) }))
             addView(section("Remarques"))
             addView(notes, lp())
+            addView(section("Contact du groupe"))
+            for ((k, label) in Band.CONTACT) {
+                val f = field(if (k == "phone") "Téléphone de contact du groupe" else "E-mail de contact du groupe", band.links[k] ?: "",
+                    if (k == "phone") InputType.TYPE_CLASS_PHONE else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+                linkFields[k] = f
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setGravity(Gravity.CENTER_VERTICAL)
+                    addView(f, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(TextView(context).apply {
+                        text = if (k == "phone") "📞" else "✉"; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f); setTextColor(TEXT_COLOR)
+                        background = roundRect(0xFF262626.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+                        helpTip(if (k == "phone") "Appeler" else "Écrire")
+                        setOnClickListener {
+                            val v = f.text.toString().trim()
+                            if (v.isEmpty()) toast("Saisissez d'abord le $label.".lowercase().replaceFirstChar { it.uppercase() })
+                            else if (k == "phone") ContactsActivity.dial(this@BandEditActivity, v) else ContactsActivity.mail(this@BandEditActivity, v)
+                        }
+                    }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { leftMargin = dp(6) })
+                }, lp())
+            }
             addView(section("Liens"))
             for ((k, label) in Band.LINKS) {
                 val f = field("$label (adresse de la page)", band.links[k] ?: "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
