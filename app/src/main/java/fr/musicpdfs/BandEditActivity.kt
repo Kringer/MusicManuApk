@@ -30,6 +30,7 @@ class BandEditActivity : Activity() {
     private lateinit var statusBanner: TextView
     private lateinit var ratesBox: LinearLayout
     private val linkFields = LinkedHashMap<String, EditText>()
+    private lateinit var pitch: EditText
 
     /** Case d'image : appui = choisir une image ; si déjà présente, choix Changer / Retirer. */
     private fun imageSlot(kind: String, icon: String, label: String) = LinearLayout(this).apply {
@@ -151,7 +152,12 @@ class BandEditActivity : Activity() {
             addView(section("Membres"))
             addView(membersBox)
             addView(buttonRow(actionButton("＋ Ajouter un membre") { if (ensureNamed()) editMember(null) }))
-            addView(section("Remarques"))
+            addView(section("Texte de présentation"))
+            pitch = field("Quelques lignes pour présenter le groupe aux organisateurs (style, répertoire, ambiance…)", band.links["pitch"] ?: "",
+                InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_MULTI_LINE).apply { minLines = 3; setSingleLine(false) }
+            addView(pitch, lp())
+            addView(smallHint("C'est ce texte qui est envoyé avec « Envoyer les infos du groupe ». Les remarques ci-dessous restent privées.").apply { gravity = Gravity.START; setPadding(dp(16), dp(2), dp(16), 0) })
+            addView(section("Remarques (privées)"))
             addView(notes, lp())
             addView(section("Contact du groupe"))
             for ((k, label) in Band.CONTACT) {
@@ -240,6 +246,7 @@ class BandEditActivity : Activity() {
         band.name = n
         band.notes = notes.text.toString().trim()
         for ((k, f) in linkFields) band.links[k] = f.text.toString().trim()
+        band.links["pitch"] = pitch.text.toString().trim()
         Store.saveBand(band)
         title = n
     }
