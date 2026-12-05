@@ -37,7 +37,6 @@ class MainActivity : Activity() {
         setupActionBar(true)
 
         libraryButton = actionButton("📚 Bibliothèque") { startActivity(Intent(this, LibraryActivity::class.java)) }
-        val newButton = actionButton("＋ Nouvelle setlist", primary = true) { createSetlist() }
 
         adapter = SimpleAdapter({ shown }) { convert, s, _ -> row(convert, s) }
         list = styledList()
@@ -45,14 +44,13 @@ class MainActivity : Activity() {
         list.setOnItemClickListener { _, _, pos, _ -> open(shown[pos]) }
         setupMultiSelect()
 
-        val empty = hint("Aucune setlist.\n\nAjoutez d'abord vos PDF et images dans la Bibliothèque, puis créez une setlist avec « Nouvelle setlist ».")
+        val empty = hint("Aucune setlist.\n\nAjoutez d'abord vos PDF et images dans la Bibliothèque, puis créez une setlist avec « ＋ Nouvelle » en haut.")
         list.emptyView = empty
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(buttonRow(libraryButton, newButton))
+            addView(buttonRow(libraryButton))
             addView(padded(searchBox("Rechercher une setlist…") { q -> query = q; actionMode?.finish(); refresh() }))
-            addView(smallHint("Appui : ouvrir  •  ▶ : lire directement  •  appui long : sélection multiple (supprimer, renommer, dupliquer, partager)"))
             addView(empty, LinearLayout.LayoutParams(-1, -2))
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         }
@@ -117,12 +115,20 @@ class MainActivity : Activity() {
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        addNewAndHelpMenu(menu, if (isPhone) "＋ Nouvelle" else "＋ Nouvelle setlist")
         addSettingsMenu(menu)
         return true
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (handleSettingsMenu(item)) return true
+        if (item.itemId == MENU_NEW) { createSetlist(); return true }
+        if (item.itemId == MENU_HELP) { showHelp("Setlists", listOf(
+            "« ＋ Nouvelle » en haut : créer une setlist, puis y ajouter des titres de la bibliothèque.",
+            "« 📚 Bibliothèque » : tous vos PDF et images (import, tags, pages, compression…).",
+            "▶ au début d'une ligne : lancer directement la lecture de la setlist.",
+            "Appui sur une setlist : ouvrir le détail (ordre, 3 affichages ▦, export PDF, lecture).",
+            "Appui long : sélection multiple pour renommer, dupliquer, partager ou supprimer.")); return true }
         if (item.itemId == android.R.id.home) { finish(); return true }
         return super.onOptionsItemSelected(item)
     }

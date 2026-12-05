@@ -37,15 +37,13 @@ class BandsActivity : Activity() {
         list.adapter = adapter
         list.setOnItemClickListener { _, _, pos, _ -> open(shown[pos]) }
         setupMultiSelect()
-        val empty = hint("Aucun groupe.\n\nAppuyez sur « Nouveau groupe » pour ajouter un groupe dans lequel vous jouez : nom, photo, logo, membres…")
+        val empty = hint("Aucun groupe.\n\nAppuyez sur « ＋ Nouveau » en haut pour ajouter un groupe dans lequel vous jouez : nom, photo, logo, membres…")
         list.emptyView = empty
 
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(buttonRow(actionButton("＋ Nouveau groupe", primary = true) { open(null) }))
             addView(padded(searchBox("Rechercher (nom, membre, instrument…)") { q -> query = q; actionMode?.finish(); refresh() }))
             addView(chips(listOf("Tous", "✅ Actifs", "⛔ Inactifs"), filter) { filter = it; refresh() })
-            addView(smallHint("Appui : ouvrir la fiche du groupe  •  appui long : sélection multiple (supprimer)"))
             addView(empty, LinearLayout.LayoutParams(-1, -2))
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         })
@@ -185,7 +183,19 @@ class BandsActivity : Activity() {
         })
     }
 
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        addNewAndHelpMenu(menu, if (isPhone) "＋ Nouveau" else "＋ Nouveau groupe")
+        return true
+    }
+
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == MENU_NEW) { open(null); return true }
+        if (item.itemId == MENU_HELP) { showHelp("Groupes", listOf(
+            "« ＋ Nouveau » en haut : ajouter un groupe dans lequel vous jouez.",
+            "Appui sur un groupe : sa fiche (photo, logo, note, statut, tarifs demandés, membres, concerts joués).",
+            "Dans un concert, « 🎸 Groupe(s) » permet de choisir un ou plusieurs groupes ; leurs tarifs sont proposés pour le cachet.",
+            "Les groupes inactifs restent visibles, grisés et en bas ; filtre Tous / Actifs / Inactifs.",
+            "Appui long : sélection multiple pour supprimer.")); return true }
         if (item.itemId == android.R.id.home) { finish(); return true }
         return super.onOptionsItemSelected(item)
     }

@@ -243,7 +243,17 @@ class StatsActivity : Activity() {
         })
     }
 
+    override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
+        addNewAndHelpMenu(menu, null)
+        return true
+    }
+
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == MENU_HELP) { showHelp("Statistiques", listOf(
+            "Tout est calculé à partir des concerts (module Concerts, fiches contacts et groupes).",
+            "Filtres en haut : une année, un groupe ou « sans groupe ».",
+            "Cachets encaissés = concerts passés ; les cachets prévus des concerts à venir sont indiqués à part.",
+            "Titres les plus joués : choisissez la setlist jouée dans chaque concert.")); return true }
         if (item.itemId == android.R.id.home) { finish(); return true }
         return super.onOptionsItemSelected(item)
     }

@@ -42,7 +42,7 @@ class ContactsActivity : Activity() {
         list.adapter = adapter
         list.setOnItemClickListener { _, _, pos, _ -> open(shown[pos]) }
         setupMultiSelect()
-        val empty = hint("Aucun contact.\n\nAppuyez sur « Nouveau contact » pour ajouter un organisateur, une salle, un technicien…")
+        val empty = hint("Aucun contact.\n\nAppuyez sur « ＋ Nouveau » en haut pour ajouter un organisateur, une salle, un technicien…")
         list.emptyView = empty
 
         val sortBar = LinearLayout(this).apply {
@@ -54,7 +54,6 @@ class ContactsActivity : Activity() {
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(buttonRow(actionButton("＋ Nouveau contact", primary = true) { open(null) }))
             addView(padded(searchBox("Rechercher (nom, organisation, ville, remarques…)") { q -> query = q; actionMode?.finish(); refresh() }))
             addView(android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(sortBar) })
             val filterBar = LinearLayout(context).apply {
@@ -67,7 +66,6 @@ class ContactsActivity : Activity() {
                 }.apply { setPadding(0, 0, 0, dp(4)) })
             }
             addView(android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(filterBar) })
-            addView(smallHint("Appui : ouvrir la fiche  •  📞 appeler  •  partager  •  appui long : sélection multiple (partager ou supprimer plusieurs contacts)"))
             addView(empty, LinearLayout.LayoutParams(-1, -2))
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         })
@@ -269,7 +267,20 @@ class ContactsActivity : Activity() {
         })
     }
 
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        addNewAndHelpMenu(menu, if (isPhone) "＋ Nouveau" else "＋ Nouveau contact")
+        return true
+    }
+
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == MENU_NEW) { open(null); return true }
+        if (item.itemId == MENU_HELP) { showHelp("Contacts", listOf(
+            "« ＋ Nouveau » en haut : ajouter un organisateur, une salle, un festival, un technicien…",
+            "Appui sur un contact : ouvrir sa fiche (coordonnées, statut, chance d'être programmé, relances, concerts).",
+            "📞 : appeler directement  •  icône partager : envoyer la fiche du contact.",
+            "Appui long : sélection multiple pour partager ou supprimer plusieurs contacts.",
+            "Trier : par nom, note, dernier concert ou contacts à relancer.  Voir : tous, actifs, par chance (Sûr, Possible, Difficile, Jamais pris) ou inactifs.",
+            "Les contacts clôturés (inactifs) restent visibles, grisés et en bas de la liste.")); return true }
         if (item.itemId == android.R.id.home) { finish(); return true }
         return super.onOptionsItemSelected(item)
     }

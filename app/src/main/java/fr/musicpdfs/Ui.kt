@@ -641,3 +641,21 @@ fun android.app.Activity.formDialog(title: String, content: View, okLabel: Strin
     dlg = android.app.AlertDialog.Builder(this).setTitle(title).setView(box).create()
     dlg.show()
 }
+
+// ---------- Barre de titre : « ＋ Nouveau » et « ? » (aide) pour gagner de la place au-dessus des listes ----------
+
+const val MENU_NEW = 9001
+const val MENU_HELP = 9002
+
+fun android.app.Activity.addNewAndHelpMenu(menu: android.view.Menu, newLabel: String?) {
+    if (newLabel != null) menu.add(0, MENU_NEW, 0, newLabel)
+        .setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS or android.view.MenuItem.SHOW_AS_ACTION_WITH_TEXT)
+    menu.add(0, MENU_HELP, 0, "?").setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+}
+
+/** Fenêtre d'aide : une ligne par conseil. */
+fun android.app.Activity.showHelp(title: String, lines: List<String>) {
+    android.app.AlertDialog.Builder(this).setTitle("❓ $title")
+        .setMessage(lines.joinToString("\n\n") { "• $it" })
+        .setPositiveButton("OK", null).show()
+}

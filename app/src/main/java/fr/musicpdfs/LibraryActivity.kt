@@ -85,7 +85,6 @@ class LibraryActivity : Activity() {
                 actionButton("＋ Importer", primary = true) { pickDocs() },
                 actionButton("✎ Créer une page") { startActivity(Intent(this@LibraryActivity, PageDesignerActivity::class.java)) }
             ))
-            addView(smallHint("Appui : aperçu  •  ⋮ : tags, modifier les pages, renommer, supprimer  •  appui long : sélection multiple"))
             addView(padded(searchBox("Rechercher un document…") { q -> query = q; refresh() }, top = 2))
             addView(filterBar())
             addView(empty, LinearLayout.LayoutParams(-1, -2))
@@ -97,6 +96,21 @@ class LibraryActivity : Activity() {
     }
 
     override fun onNavigateUp(): Boolean { finish(); return true }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        addNewAndHelpMenu(menu, null)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == MENU_HELP) { showHelp("Bibliothèque", listOf(
+            "« ＋ Importer » : ajouter des PDF ou des images (plusieurs à la fois).  « ✎ Créer une page » : écrire une page (paroles, grille…).",
+            "Appui sur un document : aperçu.",
+            "⋮ sur une ligne : tags, modifier les pages, compresser, partager, noter, renommer, supprimer.",
+            "Appui long : sélection multiple (tags, renommer, supprimer…).",
+            "Filtres sous la recherche : type (PDF / images), tags, regroupement et affichage.")); return true }
+        return super.onOptionsItemSelected(item)
+    }
 
     override fun onResume() {
         super.onResume()

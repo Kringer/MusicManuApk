@@ -42,12 +42,11 @@ class AgendaActivity : Activity() {
         list = styledList()
         list.adapter = adapter
         list.setOnItemClickListener { _, _, pos, _ -> rows[pos].event?.let { e -> Concerts.edit(this, e, null) { refresh() } } }
-        val empty = hint("Aucun concert.\n\n« Nouveau concert » pour en ajouter un : date, heure, lieu, contact, setlist, cachet…")
+        val empty = hint("Aucun concert.\n\n« ＋ Nouveau » en haut pour en ajouter un : date, heure, lieu, contact, setlist, cachet…")
         list.emptyView = empty
         summary = smallHint("").apply { setTextColor(0xFFFFC107.toInt()) }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(buttonRow(actionButton("＋ Nouveau concert", primary = true) { Concerts.edit(this@AgendaActivity, null, null) { refresh() } }))
             addView(padded(searchBox("Rechercher (lieu, contact, groupe, setlist, paiement, remarques, date…)") { q -> query = q; refresh() }))
             periodBox = LinearLayout(context)
             addView(android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(periodBox) })
@@ -127,7 +126,7 @@ class AgendaActivity : Activity() {
         val filtered = all.size != Store.contactEvents.size
         summary.text = (if (filtered) "🔎 ${all.size} concert(s) trouvé(s)" else "${all.size} concert(s)") +
             (if (fees.isNotEmpty()) "  •  cachets : ${Concerts.money(fees.sum())}  •  moyenne : ${Concerts.money(fees.average())}" else "") +
-            "\nAppui : modifier  •  📅 : ajouter à Google Agenda"
+            ""
         title = "Concerts (${Store.contactEvents.size})"
         adapter.notifyDataSetChanged()
     }
@@ -178,7 +177,19 @@ class AgendaActivity : Activity() {
         return shell
     }
 
+    override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
+        addNewAndHelpMenu(menu, if (isPhone) "＋ Nouveau" else "＋ Nouveau concert")
+        return true
+    }
+
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        if (item.itemId == MENU_NEW) { Concerts.edit(this, null, null) { refresh() }; return true }
+        if (item.itemId == MENU_HELP) { showHelp("Concerts", listOf(
+            "« ＋ Nouveau » en haut : ajouter un concert (date, heure, contact, lieu, groupe(s), setlist, cachet, paiement).",
+            "Appui sur un concert : le modifier ou le supprimer.  📅 : l'ajouter à Google Agenda.",
+            "Recherche : lieu, contact, organisation, groupe, setlist, paiement, remarques, date.",
+            "Filtres : Tous / À venir / Passés / année, 🎸 groupe, 💳 paiement, 💶 avec ou sans cachet.",
+            "La ligne jaune donne le nombre de concerts trouvés, le total et la moyenne des cachets.")); return true }
         if (item.itemId == android.R.id.home) { finish(); return true }
         return super.onOptionsItemSelected(item)
     }
