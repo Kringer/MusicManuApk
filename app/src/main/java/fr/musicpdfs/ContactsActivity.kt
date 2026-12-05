@@ -96,10 +96,10 @@ class ContactsActivity : Activity() {
             }
         }
         val sorted = when (sort) {
-            3 -> f.filter { Concerts.followupReason(this, it) != null }.sortedBy { it.name.lowercase() }
-            1 -> f.sortedWith(compareByDescending<Contact> { it.rating }.thenBy { it.name.lowercase() })
-            2 -> f.sortedWith(compareByDescending<Contact> { lastDate(it) }.thenBy { it.name.lowercase() })
-            else -> f.sortedBy { it.name.lowercase() }
+            3 -> f.filter { Concerts.followupReason(this, it) != null }.sortedBy { headline(it).lowercase() }
+            1 -> f.sortedWith(compareByDescending<Contact> { it.rating }.thenBy { headline(it).lowercase() })
+            2 -> f.sortedWith(compareByDescending<Contact> { lastDate(it) }.thenBy { headline(it).lowercase() })
+            else -> f.sortedBy { headline(it).lowercase() }
         }
         shown = sorted.filter { !it.inactive } + sorted.filter { it.inactive } // les contacts clôturés en bas
         title = "Contacts (${Store.contacts.size})"
@@ -172,7 +172,7 @@ class ContactsActivity : Activity() {
             setImageBitmap(logo); visibility = if (logo == null) View.GONE else View.VISIBLE
         }
         val texts = card.getChildAt(1) as LinearLayout
-        (texts.getChildAt(0) as TextView).text = c.name
+        (texts.getChildAt(0) as TextView).text = headline(c)
         val due = Concerts.followupReason(this, c) != null
         val line2 = android.text.SpannableStringBuilder()
         if (c.inactive) line2.append(Concerts.inactiveBadge()).append(if (c.inactiveReason.isNotBlank()) " " + c.inactiveReason else "")
@@ -184,7 +184,8 @@ class ContactsActivity : Activity() {
             line2.setSpan(android.text.style.ForegroundColorSpan(RED), st, line2.length, 0)
             line2.setSpan(android.text.style.StyleSpan(Typeface.BOLD), st, line2.length, 0)
         }
-        for (part in listOf(stars(c.rating), c.organisation).filter { it.isNotBlank() }) { if (line2.isNotEmpty()) line2.append("   "); line2.append(part) }
+        val who = if (c.organisation.isNotBlank()) "👤 " + c.name else ""
+        for (part in listOf(who, stars(c.rating)).filter { it.isNotBlank() }) { if (line2.isNotEmpty()) line2.append("   "); line2.append(part) }
         (texts.getChildAt(1) as TextView).apply { text = line2; visibility = if (line2.isEmpty()) View.GONE else View.VISIBLE }
         val ev = Store.eventsOf(c.id)
         val count = (if (ev.isEmpty()) "🎤 Aucun concert" else "🎤 ${ev.size} concert" + (if (ev.size > 1) "s" else "")) +
@@ -211,7 +212,7 @@ class ContactsActivity : Activity() {
         (texts.getChildAt(0) as TextView).paintFlags = (texts.getChildAt(0) as TextView).paintFlags.let {
             if (c.inactive) it or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG else it and android.graphics.Paint.STRIKE_THRU_TEXT_FLAG.inv()
         }
-        (texts.getChildAt(0) as TextView).text = c.name
+        (texts.getChildAt(0) as TextView).text = headline(c)
         return shell
     }
 
@@ -262,6 +263,9 @@ class ContactsActivity : Activity() {
     }
 
     companion object {
+        /** Ce qu'on affiche en premier : l'organisation / salle / festival, sinon le nom. */
+        fun headline(c: Contact): String = c.organisation.ifBlank { c.name }
+
         fun initials(name: String): String =
             name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2).joinToString("") { it.substring(0, 1).uppercase() }.ifEmpty { "?" }
 
@@ -274,8 +278,8 @@ class ContactsActivity : Activity() {
 
         /** Fiche texte complète d'un contact (coordonnées, note, remarques, concerts). */
         fun card(c: Contact): String = buildString {
+            if (c.organisation.isNotBlank()) append("🏢 ").append(c.organisation).append("\n")
             append("👤 ").append(c.name)
-            if (c.organisation.isNotBlank()) append("\n🏢 ").append(c.organisation)
             if (c.phone.isNotBlank()) append("\n📞 ").append(c.phone)
             if (c.email.isNotBlank()) append("\n✉ ").append(c.email)
             if (c.address.isNotBlank()) append("\n📍 ").append(c.address)

@@ -112,9 +112,9 @@ class ContactEditActivity : Activity() {
         isNew = existing == null
         contact = existing ?: Contact(Store.newId(), "")
         rating = contact.rating
-        title = if (isNew) "Nouveau contact" else contact.name
+        title = if (isNew) "Nouveau contact" else ContactsActivity.headline(contact)
 
-        name = field("Nom *", contact.name, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
+        name = field("Nom du contact *", contact.name, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
         organisation = field("Organisation, salle, festival…", contact.organisation, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
         phone = field("Téléphone", contact.phone, InputType.TYPE_CLASS_PHONE)
         email = field("E-mail", contact.email, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
@@ -155,7 +155,7 @@ class ContactEditActivity : Activity() {
                 addView(logoSlot, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(10) })
             })
             addView(section("Coordonnées"))
-            addView(name, lp()); addView(organisation, lp()); addView(phone, lp()); addView(email, lp()); addView(messengerField, lp()); addView(address, lp())
+            addView(organisation, lp()); addView(name, lp()); addView(phone, lp()); addView(email, lp()); addView(messengerField, lp()); addView(address, lp())
             val bCall = smallAction("📞", "Appeler") { if (need(phone, "un téléphone")) ContactsActivity.dial(this@ContactEditActivity, phone.text.toString()) }
             val bSms = smallAction("💬", "SMS") { if (need(phone, "un téléphone")) ContactsActivity.sms(this@ContactEditActivity, phone.text.toString()) }
             val bMsg = smallAction("💭", "Messenger") { if (need(messengerField, "le nom Messenger")) ContactsActivity.messenger(this@ContactEditActivity, messengerField.text.toString()) }
@@ -307,7 +307,7 @@ class ContactEditActivity : Activity() {
         contact.rating = rating
         Store.saveContact(contact)
         isNew = false
-        title = n
+        title = ContactsActivity.headline(contact)
     }
 
     // ---------- Concerts ----------

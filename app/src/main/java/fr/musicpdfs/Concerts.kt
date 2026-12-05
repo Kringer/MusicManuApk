@@ -34,13 +34,15 @@ object Concerts {
         Regex("\\d+(?:[.,]\\d+)?").find(text.replace(" ", "").replace("\u00a0", ""))?.value?.replace(',', '.') ?: ""
 
     /** Titre d'un concert : le contact, sinon le lieu. */
+    /** Titre d'un concert : l'organisation / salle du contact, sinon son nom, sinon le lieu. */
     fun title(e: ContactEvent): String =
-        Store.contact(e.contactId)?.name?.takeIf { it.isNotBlank() } ?: e.place.ifBlank { "Concert" }
+        Store.contact(e.contactId)?.let { ContactsActivity.headline(it) }?.takeIf { it.isNotBlank() } ?: e.place.ifBlank { "Concert" }
 
     /** « 21:00 • Captain Pub • Setlist du 5 déc. » */
     fun details(e: ContactEvent): String = listOfNotNull(
         e.time.ifBlank { null },
-        e.place.ifBlank { null }?.takeIf { Store.contact(e.contactId)?.name != it },
+        Store.contact(e.contactId)?.takeIf { it.organisation.isNotBlank() && it.name.isNotBlank() }?.let { "👤 " + it.name },
+        e.place.ifBlank { null }?.takeIf { it != title(e) },
         Store.setlist(e.setlistId)?.let { "🎵 " + it.name },
         bandNames(e).ifBlank { null }?.let { "🎸 " + it }
     ).joinToString("  •  ")
@@ -106,9 +108,9 @@ object Concerts {
             d.show()
         }
         contactBtn.setOnClickListener {
-            val list = Store.contacts.sortedBy { it.name.lowercase() }
+            val list = Store.contacts.sortedBy { ContactsActivity.headline(it).lowercase() }
             AlertDialog.Builder(a).setTitle("Contact / organisateur")
-                .setItems((listOf("— Aucun —") + list.map { it.name + if (it.organisation.isNotBlank()) " (${it.organisation})" else "" }).toTypedArray()) { _, i ->
+                .setItems((listOf("— Aucun —") + list.map { if (it.organisation.isNotBlank()) it.organisation + " — " + it.name else it.name }).toTypedArray()) { _, i ->
                     cId = if (i == 0) "" else list[i - 1].id
                     if (place.text.isBlank()) Store.contact(cId)?.let { place.setText(it.organisation.ifBlank { it.address }) }
                     if (fee.text.isBlank()) Store.contact(cId)?.let { fee.setText(firstAmount(it.usualFee)) }
