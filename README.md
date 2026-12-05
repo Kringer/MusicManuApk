@@ -140,6 +140,7 @@ Les titres de la bibliothèque peuvent être notés de 1 à 5 étoiles (appréci
 
 - Un groupe : nom, photo, logo (vignettes dans la liste), membres (nom, instrument, téléphone, boutons 📞/💬), remarques.
 - Note en étoiles, statut ✅ Actif / ⛔ Inactif (motif ; grisé, en bas de liste, filtre), tarifs demandés (formules « libellé + montant », fourchette sur la ligne ; proposés pour le cachet d'un concert, appui long sur le champ cachet). DB v12.
+- « ✉ Envoyer les infos du groupe » (`BandSend.kt`), depuis la fiche du groupe ou la fiche d'un contact (bouton 🎸 Infos groupe, destinataire pré-rempli) : choix du contenu (présentation, membres, téléphones, tarifs, derniers concerts, photo et logo) puis e-mail (pièces jointes), SMS ou autre application.
 - Dans chaque concert, bouton « 🎸 Groupe(s) » : un ou plusieurs groupes par concert (`contact_events.band_ids`).
 - La fiche du groupe liste ses concerts (nombre, total et moyenne des cachets) et permet d'en ajouter.
 - Table `bands` (DB v10), images dans `files/bands/`. Partie « 🎸 Groupes » dans la sauvegarde, l'export partiel et le Bluetooth.

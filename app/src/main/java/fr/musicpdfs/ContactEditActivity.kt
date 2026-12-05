@@ -161,10 +161,11 @@ class ContactEditActivity : Activity() {
             val bMsg = smallAction("💭", "Messenger") { if (need(messengerField, "le nom Messenger")) ContactsActivity.messenger(this@ContactEditActivity, messengerField.text.toString()) }
             val bMail = smallAction("✉", "E-mail") { if (need(email, "un e-mail")) ContactsActivity.mail(this@ContactEditActivity, email.text.toString()) }
             val bMap = smallAction("📍", "Plan") { if (need(address, "une adresse")) ContactsActivity.map(this@ContactEditActivity, address.text.toString()) }
+            val bBand = smallAction("🎸", "Infos groupe") { if (ensureNamed()) BandSend.fromContact(this@ContactEditActivity, contact) }
             if (isPhone) {
                 addView(buttonRow(bCall, bSms, bMsg))
-                addView(buttonRow(bMail, bMap).apply { setPadding(dp(10), dp(4), dp(10), dp(4)) })
-            } else addView(buttonRow(bCall, bSms, bMsg, bMail, bMap))
+                addView(buttonRow(bMail, bMap, bBand).apply { setPadding(dp(10), dp(4), dp(10), dp(4)) })
+            } else addView(buttonRow(bCall, bSms, bMsg, bMail, bMap, bBand))
             addView(section("Cachet habituel"))
             addView(usualFee, lp())
             addView(smallHint("Ce qu'on est payé en général dans ce lieu, pour avoir une idée. Il pré-remplit le cachet des nouveaux concerts. Le cachet moyen réel est calculé plus bas, avec les concerts.").apply { gravity = Gravity.START; setPadding(dp(16), dp(2), dp(16), 0) })

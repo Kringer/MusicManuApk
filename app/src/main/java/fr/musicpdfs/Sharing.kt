@@ -59,7 +59,15 @@ object Sharing {
 
     private fun safe(name: String) = name.replace(Regex("[\\\\/:*?\"<>|\\n\\r]"), "-").trim().ifEmpty { "document" }.take(80)
 
-    private fun uriFor(f: File): Uri = Uri.parse("content://$AUTHORITY/" + Uri.encode(f.name))
+    fun uriFor(f: File): Uri = Uri.parse("content://$AUTHORITY/" + Uri.encode(f.name))
+
+    /** Copie une image (photo / logo enregistrés en « .img ») dans cache/partage avec la bonne extension. */
+    fun prepareImage(ctx: android.content.Context, src: File, name: String): File? {
+        if (!src.exists()) return null
+        val head = ByteArray(4); src.inputStream().use { it.read(head) }
+        val ext = if (head[0] == 0x89.toByte() && head[1] == 'P'.code.toByte()) "png" else "jpg"
+        return File(dir(ctx), safe(name) + "." + ext).also { src.copyTo(it, overwrite = true) }
+    }
 
     /** Copie les documents sous leur vrai titre (« Hotel California.pdf ») et ouvre le partage. */
     fun shareSongs(a: Activity, songs: List<Song>) {

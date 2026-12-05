@@ -138,6 +138,7 @@ class BandEditActivity : Activity() {
             })
             addView(section("Nom"))
             addView(name, lp())
+            addView(buttonRow(actionButton("✉ Envoyer les infos du groupe", primary = true) { if (ensureNamed()) BandSend.fromBand(this@BandEditActivity, band) }))
             addView(section("Note"))
             addView(starRow)
             addView(section("Statut"))
@@ -386,6 +387,7 @@ class BandEditActivity : Activity() {
     // ---------- Menu ----------
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menu.add(0, 2, 0, "Envoyer les infos").setIcon(ShareIconDrawable(this)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, 1, 0, "🗑").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         return true
     }
@@ -393,6 +395,7 @@ class BandEditActivity : Activity() {
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
             android.R.id.home -> { finish(); return true }
+            2 -> { if (ensureNamed()) BandSend.fromBand(this, band); return true }
             1 -> {
                 if (Store.band(band.id) == null) { name.setText(""); finish(); return true }
                 confirm("Supprimer le groupe « ${band.name} » ? Ses concerts restent dans l'Agenda.", "Supprimer") {
