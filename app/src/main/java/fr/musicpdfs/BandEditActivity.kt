@@ -29,6 +29,7 @@ class BandEditActivity : Activity() {
     private lateinit var statusBox: LinearLayout
     private lateinit var statusBanner: TextView
     private lateinit var ratesBox: LinearLayout
+    private val linkFields = LinkedHashMap<String, EditText>()
 
     /** Case d'image : appui = choisir une image ; si déjà présente, choix Changer / Retirer. */
     private fun imageSlot(kind: String, icon: String, label: String) = LinearLayout(this).apply {
@@ -152,6 +153,22 @@ class BandEditActivity : Activity() {
             addView(buttonRow(actionButton("＋ Ajouter un membre") { if (ensureNamed()) editMember(null) }))
             addView(section("Remarques"))
             addView(notes, lp())
+            addView(section("Liens"))
+            for ((k, label) in Band.LINKS) {
+                val f = field("$label (adresse de la page)", band.links[k] ?: "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+                linkFields[k] = f
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    setGravity(Gravity.CENTER_VERTICAL)
+                    addView(f, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(TextView(context).apply {
+                        text = "↗"; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f); setTextColor(TEXT_COLOR)
+                        background = roundRect(0xFF262626.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+                        helpTip("Ouvrir")
+                        setOnClickListener { openLink(f.text.toString()) }
+                    }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { leftMargin = dp(6) })
+                }, lp())
+            }
             addView(section("Concerts joués"))
             addView(eventsBox)
             addView(buttonRow(actionButton("＋ Ajouter un concert", primary = true) { if (ensureNamed()) editEvent(null) }))
@@ -201,6 +218,7 @@ class BandEditActivity : Activity() {
         if (n.isEmpty()) return
         band.name = n
         band.notes = notes.text.toString().trim()
+        for ((k, f) in linkFields) band.links[k] = f.text.toString().trim()
         Store.saveBand(band)
         title = n
     }
@@ -210,6 +228,14 @@ class BandEditActivity : Activity() {
             text = if (i < band.rating) "★" else "☆"
             setTextColor(if (i < band.rating) 0xFFFFC107.toInt() else 0xFF777777.toInt())
         }
+    }
+
+    private fun openLink(raw: String) {
+        val t = raw.trim()
+        if (t.isEmpty()) { toast("Saisissez d'abord l'adresse."); return }
+        val url = if (t.startsWith("http://") || t.startsWith("https://")) t else "https://$t"
+        try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+        catch (e: Exception) { toast("Aucune application pour ouvrir ce lien.") }
     }
 
     // ---------- Statut ----------

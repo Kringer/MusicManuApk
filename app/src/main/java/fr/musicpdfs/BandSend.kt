@@ -11,7 +11,7 @@ import android.net.Uri
  * (avec la photo et le logo en pièces jointes), par SMS ou par une autre application.
  */
 object BandSend {
-    private val PARTS = listOf("Présentation (remarques)", "Membres et instruments", "Téléphones des membres", "Tarifs", "Derniers concerts", "Photo et logo (e-mail)")
+    private val PARTS = listOf("Présentation (remarques)", "Membres et instruments", "Téléphones des membres", "Tarifs", "Derniers concerts", "Photo et logo (e-mail)", "Liens (Facebook, site…)")
 
     /** Depuis la fiche d'un groupe : choisir éventuellement le destinataire parmi les contacts. */
     fun fromBand(a: Activity, b: Band) {
@@ -80,11 +80,15 @@ object BandSend {
             for (r in b.rates) append("• ").append(r.label).append(" : ").append(r.amount?.let { Concerts.money(it) } ?: "sur devis").append("\n")
         }
         if (PARTS[4] in parts) {
-            val past = Store.eventsOfBand(b.id).filter { it.date <= Concerts.today() }
-            if (past.isNotEmpty()) {
-                append("\n🎤 ").append(past.size).append(" concert").append(if (past.size > 1) "s" else "").append(" déjà joué").append(if (past.size > 1) "s" else "")
-                val venues = past.map { Concerts.title(it) }.distinct().take(5)
-                append(", dont : ").append(venues.joinToString(", ")).append(".\n")
+            // les plus récents d'abord, 6 lieux au maximum, toujours suivis de « … »
+            val venues = Store.eventsOfBand(b.id).filter { it.date <= Concerts.today() }.map { Concerts.title(it) }.distinct().take(6)
+            if (venues.isNotEmpty()) append("\n🎤 Derniers concerts joués : ").append(venues.joinToString(", ")).append("…\n")
+        }
+        if (PARTS[6] in parts) {
+            val l = Band.LINKS.mapNotNull { (k, label) -> b.links[k]?.takeIf { it.isNotBlank() }?.let { label to it.trim() } }
+            if (l.isNotEmpty()) {
+                append("\n🌐 Retrouvez-nous\n")
+                for ((label, url) in l) append("• ").append(label).append(" : ").append(url).append("\n")
             }
         }
         append("\nN'hésitez pas à me contacter pour en discuter.\nÀ bientôt !\n")
