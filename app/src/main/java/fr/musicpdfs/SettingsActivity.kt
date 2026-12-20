@@ -65,6 +65,9 @@ class SettingsActivity : Activity() {
             setOnCheckedChangeListener { _, c -> setReaderDark(context, c) }
         })
         content.addView(smallHint("Mode utilisé à chaque ouverture du lecteur. Pendant la lecture, appui long › « mode clair / mode sombre » pour basculer le temps de la lecture.").apply { gravity = android.view.Gravity.START })
+        content.addView(section("Lumières (DMX / Art-Net)"))
+        content.addView(smallHint("Ambiances des projecteurs LED (couleur, clignotement…) par titre ou à partir d'une page, envoyées en Wi-Fi à un boîtier Art-Net vers DMX.").apply { gravity = android.view.Gravity.START })
+        content.addView(buttonRow(actionButton("💡 Lumières : boîtier et ambiances…") { startActivity(Intent(this, LightsActivity::class.java)) }))
         content.addView(section("Contacts : relances"))
         val months = listOf(0, 3, 6, 9, 12, 18, 24)
         fun monthsLabel(m: Int) = if (m == 0) "Jamais (seulement les relances programmées)" else "Après $m mois sans concert ni échange"
@@ -105,7 +108,7 @@ class SettingsActivity : Activity() {
             actionButton("📶 Recevoir") { BtTransfer.receive(this) { doRestore(it) } }
         ))
         content.addView(section("À propos"))
-        content.addView(smallHint("MusicManu — version ${appVersion()}\nApplication 100 % hors ligne. Lecture du texte des PDF : PdfBox-Android (licence Apache 2.0).\nMises à jour : github.com/Kringer/MusicManuApk (Releases), à suivre avec Obtainium.").apply {
+        content.addView(smallHint("MusicManu — version ${appVersion()}\nApplication 100 % hors ligne (les lumières passent seulement par le Wi-Fi local). Lecture du texte des PDF : PdfBox-Android (licence Apache 2.0).\nMises à jour : github.com/Kringer/MusicManuApk (Releases), à suivre avec Obtainium.").apply {
             textSize = 14f; setTextColor(TEXT_COLOR)
         })
         val scroll = ScrollView(this).apply { addView(content) }

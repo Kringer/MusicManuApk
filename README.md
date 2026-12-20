@@ -174,6 +174,26 @@ qui suit la pédale. Sans second écran, rien ne change.
 - Réglages rangés dans les préférences `settings` (clés `proj_*`) : inclus dans les sauvegardes.
 - Pour tester sans projecteur : Options pour les développeurs → « Simuler des écrans secondaires ».
 
+## Lumières : ambiances DMX par page (`Lights.kt`, `LightsActivity.kt`, `LightsEditorActivity.kt`)
+
+La tablette envoie des ambiances (couleur, clignotement, flash, respiration, arc-en-ciel, chenillard) en **Art-Net**
+(UDP, port 6454) par le Wi-Fi à un boîtier « Art-Net vers DMX », relié en câble DMX aux projecteurs LED.
+Désactivé par défaut : sans réglage, l'app n'envoie rien.
+
+- ⚙ Réglages → « 💡 Lumières » : activer l'envoi, adresse du boîtier (ou 255.255.255.255 = diffusion,
+  ou « 🔍 Chercher le boîtier » par ArtPoll), univers, adresse DMX du premier projecteur, canaux d'un projecteur
+  (préréglages 3/4/5/6/7 canaux ou canal par canal), nombre de projecteurs (ou segments d'une barre), intensité générale.
+- Ambiances modifiables (couleur, blanc, intensité, effet, vitesse), essayées en direct sur les lumières.
+- Bibliothèque ⋮ ou appui long dans une setlist → « 💡 Lumières » : ambiance du titre et, pour chaque page,
+  « Ambiance à partir d'ici » (reste jusqu'à la prochaine page qui en change). Aussi depuis le lecteur (appui long).
+- **Enchaînements** programmables : une suite d'ambiances avec une durée par étape, un fondu (0 à 5 s) et la boucle ;
+  ils se choisissent partout comme une ambiance (titre, page, pastille). Clés `dmx_seqs`.
+- **Pastilles** dans le lecteur (en haut, en bas ou masquées, clé `dmx_dots`) : un appui lance l'ambiance ou l'enchaînement ;
+  elle reste jusqu'à la prochaine page qui change d'ambiance. On coche « Pastille dans le lecteur » dans chaque ambiance.
+- Ambiance par défaut des titres : « Ne rien changer » (garde celle du titre précédent), « Éteint » ou une ambiance.
+- Les effets sont calculés par l'app (≈ 30 envois/s) ; ambiance fixe renvoyée chaque seconde.
+- Réglages dans les préférences `settings` (clés `dmx_*`) : inclus dans les sauvegardes.
+
 ## Sauvegarde (⚙ Réglages / sauvegarde)
 
 - « Exporter tout » : un seul fichier `.zip` avec tous les documents, les setlists (et leur ordre),

@@ -1,0 +1,657 @@
+package fr.musicpdfs
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.SystemClock
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.InetSocketAddress
+
+/**
+ * Lumières : ambiances (couleur, clignotement…) envoyées en Art-Net, par le Wi-Fi, à un boîtier
+ * « Art-Net vers DMX » qui pilote les projecteurs LED par câble DMX.
+ *
+ * Même principe que les images projetées (Projection.kt) : une ambiance pour tout le titre, et sur une
+ * page « Ambiance à partir d'ici » (elle reste jusqu'à la prochaine page qui en choisit une autre).
+ * Sans réglage, l'app n'envoie rien : les lumières ne bougent pas.
+ *
+ * Réglages rangés dans les préférences "settings" (clés dmx_*), donc inclus dans les sauvegardes :
+ *  - dmx_on        : envoi activé (désactivé par défaut) ;
+ *  - dmx_ip        : adresse du boîtier (255.255.255.255 = diffusion à tout le Wi-Fi) ;
+ *  - dmx_universe  : univers Art-Net (0 en général) ;
+ *  - dmx_address   : adresse DMX du premier projecteur (1 à 512) ;
+ *  - dmx_layout    : rôle de chaque canal d'un projecteur (ex. "dim,r,g,b,strobe") ;
+ *  - dmx_count     : nombre de projecteurs identiques à la suite (ou de segments d'une barre) ;
+ *  - dmx_master    : intensité générale (0 à 100 %) ;
+ *  - dmx_scenes    : la liste des ambiances ; dmx_default : ambiance par défaut des titres ;
+ *  - dmx_song_<id> : réglages d'un titre.
+ */
+object Lights {
+    const val PORT = 6454
+
+    /** Ambiance « ne rien changer » : les lumières gardent l'ambiance précédente. */
+    const val KEEP = "keep"
+    /** Ambiance « éteint » (toujours présente). */
+    const val OFF = "off"
+
+    // ---------- Effets ----------
+    const val FX_FIXED = "fixed"
+    const val FX_BLINK = "blink"
+    const val FX_STROBE = "strobe"
+    const val FX_PULSE = "pulse"
+    const val FX_RAINBOW = "rainbow"
+    const val FX_CHASE = "chase"
+    val EFFECTS = listOf(FX_FIXED, FX_BLINK, FX_STROBE, FX_PULSE, FX_RAINBOW, FX_CHASE)
+    val EFFECT_LABELS = listOf("Fixe", "Clignotement", "Flash (stroboscope)", "Respiration (monte et descend)",
+        "Arc-en-ciel (couleurs qui défilent)", "Chenillard (un projecteur après l'autre)")
+
+    // ---------- Canaux d'un projecteur ----------
+    val ROLES = listOf("r", "g", "b", "w", "a", "dim", "strobe", "0", "255")
+    val ROLE_LABELS = listOf("Rouge", "Vert", "Bleu", "Blanc", "Ambre", "Intensité (dimmer)",
+        "Stroboscope du projecteur (laissé à 0)", "Toujours 0 (mode, macro…)", "Toujours 255 (plein)")
+    fun roleLabel(r: String) = ROLE_LABELS.getOrNull(ROLES.indexOf(r)) ?: "Toujours $r"
+
+    /** Configurations courantes des projecteurs LED (voir la notice : « 3CH », « 7CH »…). */
+    val LAYOUT_PRESETS = listOf(
+        "Rouge, Vert, Bleu (3 canaux)" to "r,g,b",
+        "Intensité, Rouge, Vert, Bleu (4 canaux)" to "dim,r,g,b",
+        "Rouge, Vert, Bleu, Intensité (4 canaux)" to "r,g,b,dim",
+        "Rouge, Vert, Bleu, Blanc (4 canaux)" to "r,g,b,w",
+        "Intensité, Rouge, Vert, Bleu, Strobo (5 canaux)" to "dim,r,g,b,strobe",
+        "Intensité, R, V, B, Strobo, Mode, Vitesse (7 canaux)" to "dim,r,g,b,strobe,0,0",
+        "Intensité, R, V, B, Blanc, Strobo (6 canaux)" to "dim,r,g,b,w,strobe",
+    )
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    fun enabled(ctx: Context) = prefs(ctx).getBoolean("dmx_on", false)
+    fun setEnabled(ctx: Context, on: Boolean) {
+        prefs(ctx).edit().putBoolean("dmx_on", on).apply()
+        if (!on) Output.stop() else Output.reconfigure(ctx)
+    }
+    fun ip(ctx: Context): String = prefs(ctx).getString("dmx_ip", "255.255.255.255")?.trim().orEmpty().ifEmpty { "255.255.255.255" }
+    fun universe(ctx: Context) = prefs(ctx).getInt("dmx_universe", 0).coerceIn(0, 32767)
+    fun address(ctx: Context) = prefs(ctx).getInt("dmx_address", 1).coerceIn(1, 512)
+    fun layout(ctx: Context): List<String> = parseLayout(prefs(ctx).getString("dmx_layout", "dim,r,g,b,strobe") ?: "")
+    fun count(ctx: Context) = prefs(ctx).getInt("dmx_count", 1).coerceIn(1, 64)
+    fun master(ctx: Context) = prefs(ctx).getInt("dmx_master", 100).coerceIn(0, 100)
+
+    fun parseLayout(s: String): List<String> = s.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        .map { r -> if (r in ROLES || (r.toIntOrNull() ?: -1) in 0..255) r else "0" }
+        .ifEmpty { listOf("r", "g", "b") }
+
+    fun saveOutput(ctx: Context, ip: String, universe: Int, address: Int, layout: List<String>, count: Int) {
+        prefs(ctx).edit().putString("dmx_ip", ip.trim()).putInt("dmx_universe", universe.coerceIn(0, 32767))
+            .putInt("dmx_address", address.coerceIn(1, 512)).putString("dmx_layout", layout.joinToString(","))
+            .putInt("dmx_count", count.coerceIn(1, 64)).apply()
+        Output.reconfigure(ctx)
+    }
+
+    fun setMaster(ctx: Context, m: Int) {
+        prefs(ctx).edit().putInt("dmx_master", m.coerceIn(0, 100)).apply()
+        Output.reconfigure(ctx)
+    }
+
+    fun layoutLabel(l: List<String>): String =
+        LAYOUT_PRESETS.firstOrNull { parseLayout(it.second) == l }?.first ?: "Personnalisé (${l.size} canaux)"
+
+    // ---------- Ambiances ----------
+
+    /** Ce que les lumières jouent : une ambiance ou un enchaînement. */
+    interface Look {
+        val id: String
+        val name: String
+        /** True si ça change dans le temps (il faut envoyer souvent). */
+        val animated: Boolean
+        /** Les 512 canaux à l'instant [t] (secondes depuis le début). */
+        fun frame(t: Double, layout: List<String>, address: Int, count: Int, master: Int): ByteArray
+        /** Identique = même contenu (l'effet continue sans recommencer). */
+        fun signature(): String
+    }
+
+    /**
+     * Une ambiance : couleur (0..255), blanc, intensité (0..100 %), effet et vitesse (1 lent … 10 rapide).
+     * [dot] : pastille dans le lecteur, pour la lancer d'un appui.
+     */
+    class Scene(override var id: String, override var name: String, var r: Int, var g: Int, var b: Int, var w: Int = 0,
+                var dim: Int = 100, var effect: String = FX_FIXED, var speed: Int = 5, var dot: Boolean = true) : Look {
+        fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("r", r).put("g", g).put("b", b)
+            .put("w", w).put("dim", dim).put("fx", effect).put("speed", speed).put("dot", dot)
+        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot)
+        val color get() = android.graphics.Color.rgb(r, g, b)
+        override val animated get() = effect != FX_FIXED
+        override fun frame(t: Double, layout: List<String>, address: Int, count: Int, master: Int) =
+            Lights.frame(this, t, layout, address, count, master)
+        override fun signature() = toJson().toString()
+        companion object {
+            fun from(o: JSONObject) = Scene(o.optString("id"), o.optString("name"), o.optInt("r"), o.optInt("g"), o.optInt("b"),
+                o.optInt("w"), o.optInt("dim", 100), o.optString("fx", FX_FIXED).takeIf { it in EFFECTS } ?: FX_FIXED,
+                o.optInt("speed", 5).coerceIn(1, 10), o.optBoolean("dot", true))
+        }
+    }
+
+    // ---------- Enchaînements ----------
+
+    /** Une étape : une ambiance pendant [sec] secondes. */
+    class Step(var scene: String, var sec: Float)
+
+    /**
+     * Enchaînement programmé : des ambiances l'une après l'autre, chacune pendant sa durée,
+     * avec un fondu de [fade] dixièmes de seconde entre deux étapes, en boucle ou non (la dernière reste alors).
+     */
+    class Sequence(var id: String, var name: String, var loop: Boolean = true, var fade: Int = 0,
+                   val steps: MutableList<Step> = ArrayList(), var dot: Boolean = true) {
+        fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("loop", loop).put("fade", fade).put("dot", dot)
+            .put("steps", JSONArray().apply { steps.forEach { put(JSONObject().put("scene", it.scene).put("sec", it.sec.toDouble())) } })
+        fun copy() = Sequence(id, name, loop, fade, steps.map { Step(it.scene, it.sec) }.toMutableList(), dot)
+        companion object {
+            fun from(o: JSONObject): Sequence {
+                val q = Sequence(o.optString("id"), o.optString("name"), o.optBoolean("loop", true), o.optInt("fade", 0).coerceIn(0, 100),
+                    dot = o.optBoolean("dot", true))
+                o.optJSONArray("steps")?.let { a ->
+                    for (i in 0 until a.length()) a.optJSONObject(i)?.let {
+                        q.steps.add(Step(it.optString("scene"), it.optDouble("sec", 2.0).toFloat().coerceIn(0.1f, 3600f)))
+                    }
+                }
+                return q
+            }
+        }
+    }
+
+    /** Un enchaînement prêt à jouer (ambiances retrouvées ; les étapes d'une ambiance supprimée sont sautées). */
+    class SequenceLook(private val q: Sequence, private val scenes: List<Scene>, private val durs: List<Double>) : Look {
+        override val id get() = q.id
+        override val name get() = q.name
+        override val animated get() = true
+        override fun signature() = q.toJson().toString() + scenes.joinToString { it.signature() }
+        override fun frame(t: Double, layout: List<String>, address: Int, count: Int, master: Int): ByteArray {
+            if (scenes.isEmpty()) return ByteArray(512)
+            val total = durs.sum()
+            val n = scenes.size
+            var i: Int; var local: Double
+            val wrapped = q.loop && t >= total
+            if (!q.loop && t >= total) { i = n - 1; local = t - (total - durs[i]) }
+            else {
+                var tt = if (q.loop) t % total else t
+                i = 0
+                while (i < n - 1 && tt >= durs[i]) { tt -= durs[i]; i++ }
+                local = tt
+            }
+            val f = scenes[i].frame(local, layout, address, count, master)
+            val fade = minOf(q.fade / 10.0, durs[i])
+            if (fade > 0 && local < fade && n > 1 && (i > 0 || wrapped)) {
+                val p = if (i > 0) i - 1 else n - 1
+                val pf = scenes[p].frame(durs[p] + local, layout, address, count, master)
+                val m = local / fade
+                for (k in f.indices) f[k] = Math.round((pf[k].toInt() and 0xFF) * (1 - m) + (f[k].toInt() and 0xFF) * m).toInt().toByte()
+            }
+            return f
+        }
+    }
+
+    private fun defaultSequences() = listOf(
+        Sequence("q_bluered", "Bleu / rouge (fondu)", loop = true, fade = 15, steps = mutableListOf(Step("blue", 3f), Step("red", 3f))),
+        Sequence("q_intro", "Montée : bleu › violet › blanc", loop = false, fade = 20,
+            steps = mutableListOf(Step("blue", 4f), Step("purple", 4f), Step("white", 4f)), dot = false),
+    )
+
+    fun sequences(ctx: Context): MutableList<Sequence> {
+        val raw = prefs(ctx).getString("dmx_seqs", null) ?: return defaultSequences().toMutableList()
+        return try {
+            val a = JSONArray(raw)
+            (0 until a.length()).map { Sequence.from(a.getJSONObject(it)) }.filter { it.id.isNotEmpty() }.toMutableList()
+        } catch (e: Exception) { defaultSequences().toMutableList() }
+    }
+
+    fun saveSequences(ctx: Context, list: List<Sequence>) {
+        prefs(ctx).edit().putString("dmx_seqs", JSONArray().apply { list.forEach { put(it.toJson()) } }.toString()).apply()
+        Output.reconfigure(ctx)
+    }
+
+    fun newSequenceId() = "q" + System.currentTimeMillis().toString(36)
+
+    fun resolve(ctx: Context, q: Sequence): SequenceLook {
+        val all = scenes(ctx)
+        val ok = q.steps.mapNotNull { st -> (if (st.scene == OFF) offScene else all.firstOrNull { it.id == st.scene })?.let { it to st.sec.toDouble().coerceAtLeast(0.1) } }
+        return SequenceLook(q.copy(), ok.map { it.first }, ok.map { it.second })
+    }
+
+    /** Ce qui correspond à [id] : ambiance, enchaînement, « Éteint » ; null pour « ne rien changer » ou supprimé. */
+    fun look(ctx: Context, id: String?): Look? = when (id) {
+        null, KEEP -> null
+        OFF -> offScene
+        else -> scenes(ctx).firstOrNull { it.id == id } ?: sequences(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it) }
+    }
+
+    // ---------- Pastilles dans le lecteur ----------
+
+    const val DOTS_TOP = "top"
+    const val DOTS_BOTTOM = "bottom"
+    const val DOTS_OFF = "off"
+    val DOTS_MODES = listOf(DOTS_TOP, DOTS_BOTTOM, DOTS_OFF)
+    val DOTS_LABELS = listOf("En haut", "En bas", "Masquées")
+    fun dotsMode(ctx: Context): String = prefs(ctx).getString("dmx_dots", DOTS_TOP).takeIf { it in DOTS_MODES } ?: DOTS_TOP
+    fun setDotsMode(ctx: Context, m: String) = prefs(ctx).edit().putString("dmx_dots", m).apply()
+
+    /** Les pastilles du lecteur : ambiances et enchaînements cochés, puis « Éteint ». */
+    fun dotIds(ctx: Context): List<String> =
+        scenes(ctx).filter { it.dot }.map { it.id } + sequences(ctx).filter { it.dot }.map { it.id } + OFF
+
+    /** Rond ou carré de couleur qui représente [id] (dégradé des étapes pour un enchaînement). */
+    fun swatch(ctx: Context, id: String?, radiusDp: Int = 8, ring: Int = 0xFF777777.toInt(), ringDp: Int = 1): android.graphics.drawable.Drawable {
+        val all = scenes(ctx)
+        fun colorsOf(s: Scene): IntArray = if (s.effect == FX_RAINBOW)
+            intArrayOf(android.graphics.Color.RED, android.graphics.Color.GREEN, android.graphics.Color.BLUE, android.graphics.Color.MAGENTA)
+            else intArrayOf(s.color, s.color)
+        val colors: IntArray? = when (id) {
+            null, KEEP -> null
+            OFF -> intArrayOf(android.graphics.Color.BLACK, android.graphics.Color.BLACK)
+            else -> all.firstOrNull { it.id == id }?.let { colorsOf(it) }
+                ?: sequences(ctx).firstOrNull { it.id == id }?.let { q ->
+                    q.steps.mapNotNull { st -> if (st.scene == OFF) android.graphics.Color.BLACK else all.firstOrNull { it.id == st.scene }?.color }
+                        .toIntArray().let { if (it.size >= 2) it else if (it.size == 1) intArrayOf(it[0], it[0]) else null }
+                }
+        }
+        return android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+            colors ?: intArrayOf(0, 0)).apply {
+            cornerRadius = ctx.dpf(radiusDp.toFloat())
+            setStroke(ctx.dp(ringDp), ring)
+        }
+    }
+
+    fun isSequence(ctx: Context, id: String?) = id != null && sequences(ctx).any { it.id == id }
+
+    private fun defaultScenes() = listOf(
+        Scene("blue", "Bleu", 0, 40, 255),
+        Scene("red", "Rouge", 255, 0, 0),
+        Scene("pink", "Rose", 255, 30, 120),
+        Scene("purple", "Violet", 140, 0, 255),
+        Scene("green", "Vert", 0, 255, 30),
+        Scene("amber", "Ambre (chaud)", 255, 110, 0),
+        Scene("white", "Blanc", 255, 255, 255, 255),
+        Scene("blue_blink", "Bleu qui clignote", 0, 40, 255, effect = FX_BLINK, speed = 4),
+        Scene("red_blink", "Rouge qui clignote", 255, 0, 0, effect = FX_BLINK, speed = 6, dot = false),
+        Scene("flash", "Flash blanc", 255, 255, 255, 255, effect = FX_STROBE, speed = 8),
+        Scene("blue_pulse", "Respiration bleue", 0, 40, 255, effect = FX_PULSE, speed = 3, dot = false),
+        Scene("rainbow", "Arc-en-ciel", 255, 0, 0, effect = FX_RAINBOW, speed = 3, dot = false),
+        Scene("chase", "Chenillard rouge", 255, 0, 0, effect = FX_CHASE, speed = 6, dot = false),
+    )
+
+    private val offScene = Scene(OFF, "Éteint (noir)", 0, 0, 0, dim = 0)
+
+    /** Les ambiances modifiables (sans « Éteint », toujours disponible). */
+    fun scenes(ctx: Context): MutableList<Scene> {
+        val raw = prefs(ctx).getString("dmx_scenes", null) ?: return defaultScenes().toMutableList()
+        return try {
+            val a = JSONArray(raw)
+            (0 until a.length()).map { Scene.from(a.getJSONObject(it)) }.filter { it.id.isNotEmpty() && it.id != OFF && it.id != KEEP }.toMutableList()
+        } catch (e: Exception) { defaultScenes().toMutableList() }
+    }
+
+    fun saveScenes(ctx: Context, list: List<Scene>) {
+        prefs(ctx).edit().putString("dmx_scenes", JSONArray().apply { list.forEach { put(it.toJson()) } }.toString()).apply()
+        Output.reconfigure(ctx)
+    }
+
+    fun newSceneId() = "s" + System.currentTimeMillis().toString(36)
+
+    /** L'ambiance [id] (null pour « ne rien changer » ou une ambiance supprimée). */
+    fun scene(ctx: Context, id: String?): Scene? = when (id) {
+        null, KEEP -> null
+        OFF -> offScene
+        else -> scenes(ctx).firstOrNull { it.id == id }
+    }
+
+    fun sceneLabel(ctx: Context, id: String?): String = when (id) {
+        null, KEEP -> "Ne rien changer"
+        OFF -> offScene.name
+        else -> scene(ctx, id)?.name ?: sequences(ctx).firstOrNull { it.id == id }?.let { "🔁 " + it.name } ?: "Ambiance supprimée"
+    }
+
+    /** Ambiance par défaut des titres sans réglage : « Ne rien changer » au départ. */
+    fun defaultScene(ctx: Context): String = prefs(ctx).getString("dmx_default", KEEP) ?: KEEP
+    fun setDefaultScene(ctx: Context, id: String) = prefs(ctx).edit().putString("dmx_default", id).apply()
+
+    // ---------- Réglages d'un titre ----------
+
+    /** song = null : ambiance par défaut. pages : ambiance à partir de cette page. */
+    class Config(var song: String? = null) {
+        val pages = HashMap<Int, String>()
+        fun isEmpty() = song == null && pages.isEmpty()
+    }
+
+    fun config(ctx: Context, songId: String): Config {
+        val c = Config()
+        val raw = prefs(ctx).getString("dmx_song_$songId", null) ?: return c
+        try {
+            val o = JSONObject(raw)
+            c.song = o.optString("scene", "").takeIf { it.isNotEmpty() }
+            o.optJSONObject("pages")?.let { p ->
+                val keys = p.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val i = k.toIntOrNull() ?: continue
+                    c.pages[i] = p.getString(k)
+                }
+            }
+        } catch (e: Exception) {}
+        return c
+    }
+
+    fun save(ctx: Context, songId: String, c: Config) {
+        val key = "dmx_song_$songId"
+        if (c.isEmpty()) { prefs(ctx).edit().remove(key).apply(); return }
+        val o = JSONObject()
+        c.song?.let { o.put("scene", it) }
+        if (c.pages.isNotEmpty()) o.put("pages", JSONObject().apply { c.pages.toSortedMap().forEach { (k, v) -> put(k.toString(), v) } })
+        prefs(ctx).edit().putString(key, o.toString()).apply()
+    }
+
+    /** Réglages à utiliser pour [s] : ceux du titre, sinon ceux du document d'origine (version de setlist). */
+    fun configFor(ctx: Context, s: Song): Config {
+        val own = config(ctx, s.id)
+        if (!own.isEmpty() || s.origin == null) return own
+        return config(ctx, s.origin!!)
+    }
+
+    /** Ambiance de la page [page] : la dernière page ≤ [page] qui en a choisi une, sinon celle du titre, sinon celle par défaut. */
+    fun sceneIdFor(ctx: Context, c: Config, page: Int): String {
+        val from = c.pages.keys.filter { it <= page }.maxOrNull()
+        return from?.let { c.pages[it] } ?: c.song ?: defaultScene(ctx)
+    }
+
+    fun openEditor(a: android.app.Activity, s: Song) {
+        a.startActivity(android.content.Intent(a, LightsEditorActivity::class.java).putExtra(LightsEditorActivity.EXTRA_ID, s.id))
+    }
+
+    /**
+     * Fenêtre de choix d'une ambiance : [extra] (ex. « Comme la page d'avant »), « Ne rien changer »,
+     * « Éteint », puis les ambiances.
+     */
+    fun chooseScene(a: android.app.Activity, title: String, current: String?, extra: Pair<String, String>?, onPicked: (String) -> Unit) {
+        val items = ArrayList<Pair<String, String>>()
+        extra?.let { items.add(it) }
+        items.add(KEEP to "Ne rien changer (garder l'ambiance précédente)")
+        items.add(OFF to offScene.name)
+        for (s in scenes(a)) items.add(s.id to s.name)
+        for (q in sequences(a)) items.add(q.id to "🔁 " + q.name)
+        val list = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8)) }
+        val dialog = android.app.AlertDialog.Builder(a).setTitle(title).setView(android.widget.ScrollView(a).apply { addView(list) })
+            .setNegativeButton("Annuler", null).create()
+        val all = scenes(a)
+        for ((id, label) in items) {
+            val s = if (id == OFF) offScene else all.firstOrNull { it.id == id }
+            val row = android.widget.LinearLayout(a).apply {
+                orientation = android.widget.LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setPadding(a.dp(10), a.dp(8), a.dp(10), a.dp(8))
+                background = if (id == current) a.roundRect(RED_TINT, RED, 10, 2) else a.roundRect(0xFF1E1E1E.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+                addView(android.view.View(a).apply { background = swatch(a, id) }, android.widget.LinearLayout.LayoutParams(a.dp(30), a.dp(30)))
+                addView(android.widget.TextView(a).apply {
+                    text = label + when {
+                        s != null && s.effect != FX_FIXED -> "  ·  " + EFFECT_LABELS[EFFECTS.indexOf(s.effect)].substringBefore(" (").lowercase()
+                        else -> ""
+                    }
+                    setTextColor(TEXT_COLOR); textSize = 16f; setPadding(a.dp(12), 0, 0, 0)
+                })
+                setOnClickListener { dialog.dismiss(); onPicked(id) }
+            }
+            list.addView(row, android.widget.LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(6) })
+        }
+        dialog.show()
+    }
+
+    /** Envoie l'ambiance [id] (rien pour « ne rien changer » ou si les lumières sont désactivées). */
+    fun play(ctx: Context, id: String?) {
+        if (!enabled(ctx)) return
+        val l = look(ctx, id) ?: return
+        Output.play(ctx, l)
+    }
+
+    // ---------- Calcul des valeurs DMX ----------
+
+    private fun hsv(h: Float): IntArray {
+        val c = android.graphics.Color.HSVToColor(floatArrayOf((h % 1f) * 360f, 1f, 1f))
+        return intArrayOf(android.graphics.Color.red(c), android.graphics.Color.green(c), android.graphics.Color.blue(c))
+    }
+
+    /** Fréquence de l'effet (Hz) selon la vitesse 1..10. */
+    private fun hz(speed: Int, slow: Float, fast: Float): Float {
+        val t = (speed.coerceIn(1, 10) - 1) / 9f
+        return (slow * Math.pow((fast / slow).toDouble(), t.toDouble())).toFloat()
+    }
+
+    /**
+     * Les 512 canaux de l'univers pour [s] à l'instant [t] (secondes).
+     * Intensité finale = intensité de l'ambiance × intensité générale ; s'il n'y a pas de canal « intensité »,
+     * elle est appliquée directement aux couleurs.
+     */
+    fun frame(s: Scene, t: Double, layout: List<String>, address: Int, count: Int, master: Int): ByteArray {
+        val out = ByteArray(512)
+        val hasDim = "dim" in layout
+        for (fx in 0 until count) {
+            var rgb = intArrayOf(s.r, s.g, s.b)
+            var white = s.w
+            var level = s.dim / 100f * master / 100f
+            when (s.effect) {
+                FX_BLINK -> if ((t * hz(s.speed, 0.5f, 6f)) % 1.0 >= 0.5) level = 0f
+                FX_STROBE -> if ((t * hz(s.speed, 2f, 16f)) % 1.0 >= 0.25) level = 0f
+                FX_PULSE -> level *= (0.5 - 0.5 * Math.cos(2 * Math.PI * t * hz(s.speed, 0.1f, 1.5f))).toFloat()
+                FX_RAINBOW -> { rgb = hsv((t * hz(s.speed, 0.02f, 0.5f)).toFloat() + fx.toFloat() / maxOf(count, 1) * 0.25f); white = 0 }
+                FX_CHASE -> {
+                    val step = (t * hz(s.speed, 0.5f, 10f)).toLong()
+                    val n = maxOf(count, 2)
+                    if (count <= 1) { if (step % 2 == 1L) level = 0f } else if ((step % n).toInt() != fx) level = 0f
+                }
+            }
+            val base = address - 1 + fx * layout.size
+            layout.forEachIndexed { i, role ->
+                val ch = base + i
+                if (ch !in 0..511) return@forEachIndexed
+                val v = when (role) {
+                    "r" -> scale(rgb[0], hasDim, level)
+                    "g" -> scale(rgb[1], hasDim, level)
+                    "b" -> scale(rgb[2], hasDim, level)
+                    "w" -> scale(white, hasDim, level)
+                    "a" -> 0
+                    "dim" -> Math.round(level * 255)
+                    "strobe" -> 0
+                    else -> role.toIntOrNull() ?: 0
+                }
+                out[ch] = v.coerceIn(0, 255).toByte()
+            }
+        }
+        return out
+    }
+
+    private fun scale(v: Int, hasDim: Boolean, level: Float) = if (hasDim) (if (level > 0f) v else 0) else Math.round(v * level)
+
+    // ---------- Paquets Art-Net ----------
+
+    private val HEADER = byteArrayOf('A'.code.toByte(), 'r'.code.toByte(), 't'.code.toByte(), '-'.code.toByte(),
+        'N'.code.toByte(), 'e'.code.toByte(), 't'.code.toByte(), 0)
+
+    /** ArtDmx : les 512 canaux d'un univers. */
+    fun artDmx(universe: Int, sequence: Int, data: ByteArray): ByteArray {
+        val len = 512
+        val p = ByteArray(18 + len)
+        System.arraycopy(HEADER, 0, p, 0, 8)
+        p[8] = 0x00; p[9] = 0x50                 // OpCode 0x5000 (octet faible d'abord)
+        p[10] = 0; p[11] = 14                    // version du protocole 14
+        p[12] = sequence.toByte()                // 1..255 (0 = pas de séquence)
+        p[13] = 0                                // physical
+        p[14] = (universe and 0xFF).toByte()     // SubUni
+        p[15] = ((universe shr 8) and 0x7F).toByte() // Net
+        p[16] = (len shr 8).toByte(); p[17] = (len and 0xFF).toByte()
+        System.arraycopy(data, 0, p, 18, minOf(len, data.size))
+        return p
+    }
+
+    /** ArtPoll : « qui est là ? ». Les boîtiers répondent par un ArtPollReply. */
+    fun artPoll(): ByteArray = ByteArray(14).also {
+        System.arraycopy(HEADER, 0, it, 0, 8)
+        it[8] = 0x00; it[9] = 0x20; it[10] = 0; it[11] = 14; it[12] = 0; it[13] = 0
+    }
+
+    /** Ouvre une socket UDP, si possible attachée au Wi-Fi (le boîtier n'a pas Internet : Android pourrait sinon passer par la 4G). */
+    fun openSocket(ctx: Context, bindPort: Int = 0): DatagramSocket {
+        val sock = DatagramSocket(null)
+        sock.reuseAddress = true
+        sock.broadcast = true
+        sock.bind(InetSocketAddress(bindPort))
+        if (Build.VERSION.SDK_INT >= 23) try {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            @Suppress("DEPRECATION")
+            cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
+                ?.bindSocket(sock)
+        } catch (e: Exception) {}
+        return sock
+    }
+
+    /** Boîtier trouvé sur le réseau. */
+    class Node(val ip: String, val name: String)
+
+    /** Cherche les boîtiers Art-Net du réseau pendant ~2 s (thread d'arrière-plan). */
+    fun discover(ctx: Context): List<Node> {
+        val found = LinkedHashMap<String, Node>()
+        var sock: DatagramSocket? = null
+        try {
+            sock = try { openSocket(ctx, PORT) } catch (e: Exception) { openSocket(ctx) }
+            sock.soTimeout = 300
+            val poll = artPoll()
+            val bcast = InetAddress.getByName("255.255.255.255")
+            val end = SystemClock.elapsedRealtime() + 2200
+            var nextPoll = 0L
+            val buf = ByteArray(1024)
+            while (SystemClock.elapsedRealtime() < end) {
+                val now = SystemClock.elapsedRealtime()
+                if (now >= nextPoll) {
+                    try { sock.send(DatagramPacket(poll, poll.size, bcast, PORT)) } catch (e: Exception) {}
+                    nextPoll = now + 700
+                }
+                val pk = DatagramPacket(buf, buf.size)
+                try { sock.receive(pk) } catch (e: java.net.SocketTimeoutException) { continue }
+                val d = pk.data
+                if (pk.length < 44 || !(0 until 8).all { d[it] == HEADER[it] }) continue
+                if (d[8] != 0x00.toByte() || d[9] != 0x21.toByte()) continue // ArtPollReply
+                val ip = pk.address.hostAddress ?: continue
+                val name = String(d, 26, 18, Charsets.US_ASCII).substringBefore('\u0000').trim()
+                found[ip] = Node(ip, name.ifEmpty { "Boîtier Art-Net" })
+            }
+        } catch (e: Exception) {
+        } finally { try { sock?.close() } catch (e: Exception) {} }
+        return found.values.toList()
+    }
+
+    /**
+     * L'envoi : un thread qui renvoie l'ambiance en cours au boîtier, souvent pour les effets
+     * (≈ 30 fois par seconde), toutes les secondes sinon (certains boîtiers s'éteignent sans nouvelles).
+     */
+    object Output {
+        private var thread: HandlerThread? = null
+        private var handler: Handler? = null
+        /** Une socket par thread d'envoi (un thread arrêté ferme la sienne sans toucher au suivant). */
+        private val sockets = ThreadLocal<DatagramSocket?>()
+        private var appCtx: Context? = null
+        @Volatile private var scene: Look? = null
+        private var sceneSig: String? = null
+        private var start = 0L
+        private var seq = 0
+        // copie des réglages (lus sur le thread principal)
+        @Volatile private var target: String = "255.255.255.255"
+        @Volatile private var universe = 0
+        @Volatile private var address = 1
+        @Volatile private var layout: List<String> = listOf("r", "g", "b")
+        @Volatile private var count = 1
+        @Volatile private var master = 100
+        @Volatile var lastError: String? = null; private set
+        private var resolved: InetAddress? = null
+        private var resolvedFor: String? = null
+
+        /** Nom de l'ambiance en cours (null si rien n'a été envoyé). */
+        val currentName: String? get() = scene?.name
+        val currentId: String? get() = scene?.id
+
+        @Synchronized fun play(ctx: Context, s: Look) {
+            readSettings(ctx)
+            val sig = s.signature()
+            // copie : l'ambiance en cours de modification peut encore changer
+            scene = if (s is Scene) s.copy() else s
+            // même ambiance : l'effet continue sans recommencer (pas d'à-coup en tournant les pages)
+            if (sceneSig != sig) start = SystemClock.elapsedRealtime()
+            sceneSig = sig
+            ensureThread()
+            handler?.removeCallbacks(tick)
+            handler?.post(tick)
+        }
+
+        /** Réglages ou ambiances modifiés : on renvoie l'ambiance en cours avec les nouvelles valeurs. */
+        @Synchronized fun reconfigure(ctx: Context) {
+            readSettings(ctx)
+            val cur = scene ?: return
+            if (!Lights.enabled(ctx)) { stop(); return }
+            scene = Lights.look(ctx, cur.id) ?: cur
+            handler?.removeCallbacks(tick)
+            handler?.post(tick)
+        }
+
+        /** Arrête l'envoi (les lumières gardent la dernière valeur reçue). */
+        @Synchronized fun stop() {
+            scene = null; sceneSig = null
+            handler?.removeCallbacksAndMessages(null)
+            val t = thread; val h = handler
+            thread = null; handler = null
+            h?.post {
+                // cette socket appartient au thread arrêté (un nouvel envoi en ouvrira une autre)
+                val sk = sockets.get(); sockets.set(null)
+                try { sk?.close() } catch (e: Exception) {}
+                if (Build.VERSION.SDK_INT >= 18) t?.quitSafely() else t?.quit()
+            }
+        }
+
+        private fun readSettings(ctx: Context) {
+            appCtx = ctx.applicationContext
+            target = Lights.ip(ctx); universe = Lights.universe(ctx); address = Lights.address(ctx)
+            layout = Lights.layout(ctx); count = Lights.count(ctx); master = Lights.master(ctx)
+        }
+
+        private fun ensureThread() {
+            if (thread != null) return
+            thread = HandlerThread("artnet").also { it.start(); handler = Handler(it.looper) }
+        }
+
+        private val tick: Runnable = object : Runnable {
+            override fun run() {
+                val s = scene ?: return
+                val h = handler ?: return
+                send(s)
+                h.postDelayed(this, if (s.animated) 33L else 1000L)
+            }
+        }
+
+        private fun send(s: Look) {
+            try {
+                val ctx = appCtx ?: return
+                val sock = sockets.get() ?: openSocket(ctx).also { sockets.set(it) }
+                if (resolvedFor != target) { resolved = InetAddress.getByName(target); resolvedFor = target }
+                val t = (SystemClock.elapsedRealtime() - start) / 1000.0
+                seq = if (seq >= 255) 1 else seq + 1
+                val p = artDmx(universe, seq, s.frame(t, layout, address, count, master))
+                sock.send(DatagramPacket(p, p.size, resolved, PORT))
+                lastError = null
+            } catch (e: Exception) {
+                lastError = e.message ?: e.javaClass.simpleName
+                // réseau changé (Wi-Fi reconnecté…) : nouvelle socket au prochain envoi
+                try { sockets.get()?.close() } catch (x: Exception) {}
+                sockets.set(null); resolvedFor = null
+            }
+        }
+    }
+}
