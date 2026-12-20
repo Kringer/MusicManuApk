@@ -104,19 +104,169 @@ object Lights {
 
     // ---------- Ambiances ----------
 
-    /** Une ambiance : couleur (0..255), blanc, intensité (0..100 %), effet et vitesse (1 lent … 10 rapide). */
-    class Scene(var id: String, var name: String, var r: Int, var g: Int, var b: Int, var w: Int = 0,
-                var dim: Int = 100, var effect: String = FX_FIXED, var speed: Int = 5) {
+    /** Ce que les lumières jouent : une ambiance ou un enchaînement. */
+    interface Look {
+        val id: String
+        val name: String
+        /** True si ça change dans le temps (il faut envoyer souvent). */
+        val animated: Boolean
+        /** Les 512 canaux à l'instant [t] (secondes depuis le début). */
+        fun frame(t: Double, layout: List<String>, address: Int, count: Int, master: Int): ByteArray
+        /** Identique = même contenu (l'effet continue sans recommencer). */
+        fun signature(): String
+    }
+
+    /**
+     * Une ambiance : couleur (0..255), blanc, intensité (0..100 %), effet et vitesse (1 lent … 10 rapide).
+     * [dot] : pastille dans le lecteur, pour la lancer d'un appui.
+     */
+    class Scene(override var id: String, override var name: String, var r: Int, var g: Int, var b: Int, var w: Int = 0,
+                var dim: Int = 100, var effect: String = FX_FIXED, var speed: Int = 5, var dot: Boolean = true) : Look {
         fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("r", r).put("g", g).put("b", b)
-            .put("w", w).put("dim", dim).put("fx", effect).put("speed", speed)
-        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed)
+            .put("w", w).put("dim", dim).put("fx", effect).put("speed", speed).put("dot", dot)
+        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot)
         val color get() = android.graphics.Color.rgb(r, g, b)
+        override val animated get() = effect != FX_FIXED
+        override fun frame(t: Double, layout: List<String>, address: Int, count: Int, master: Int) =
+            Lights.frame(this, t, layout, address, count, master)
+        override fun signature() = toJson().toString()
         companion object {
             fun from(o: JSONObject) = Scene(o.optString("id"), o.optString("name"), o.optInt("r"), o.optInt("g"), o.optInt("b"),
                 o.optInt("w"), o.optInt("dim", 100), o.optString("fx", FX_FIXED).takeIf { it in EFFECTS } ?: FX_FIXED,
-                o.optInt("speed", 5).coerceIn(1, 10))
+                o.optInt("speed", 5).coerceIn(1, 10), o.optBoolean("dot", true))
         }
     }
+
+    // ---------- Enchaînements ----------
+
+    /** Une étape : une ambiance pendant [sec] secondes. */
+    class Step(var scene: String, var sec: Float)
+
+    /**
+     * Enchaînement programmé : des ambiances l'une après l'autre, chacune pendant sa durée,
+     * avec un fondu de [fade] dixièmes de seconde entre deux étapes, en boucle ou non (la dernière reste alors).
+     */
+    class Sequence(var id: String, var name: String, var loop: Boolean = true, var fade: Int = 0,
+                   val steps: MutableList<Step> = ArrayList(), var dot: Boolean = true) {
+        fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("loop", loop).put("fade", fade).put("dot", dot)
+            .put("steps", JSONArray().apply { steps.forEach { put(JSONObject().put("scene", it.scene).put("sec", it.sec.toDouble())) } })
+        fun copy() = Sequence(id, name, loop, fade, steps.map { Step(it.scene, it.sec) }.toMutableList(), dot)
+        companion object {
+            fun from(o: JSONObject): Sequence {
+                val q = Sequence(o.optString("id"), o.optString("name"), o.optBoolean("loop", true), o.optInt("fade", 0).coerceIn(0, 100),
+                    dot = o.optBoolean("dot", true))
+                o.optJSONArray("steps")?.let { a ->
+                    for (i in 0 until a.length()) a.optJSONObject(i)?.let {
+                        q.steps.add(Step(it.optString("scene"), it.optDouble("sec", 2.0).toFloat().coerceIn(0.1f, 3600f)))
+                    }
+                }
+                return q
+            }
+        }
+    }
+
+    /** Un enchaînement prêt à jouer (ambiances retrouvées ; les étapes d'une ambiance supprimée sont sautées). */
+    class SequenceLook(private val q: Sequence, private val scenes: List<Scene>, private val durs: List<Double>) : Look {
+        override val id get() = q.id
+        override val name get() = q.name
+        override val animated get() = true
+        override fun signature() = q.toJson().toString() + scenes.joinToString { it.signature() }
+        override fun frame(t: Double, layout: List<String>, address: Int, count: Int, master: Int): ByteArray {
+            if (scenes.isEmpty()) return ByteArray(512)
+            val total = durs.sum()
+            val n = scenes.size
+            var i: Int; var local: Double
+            val wrapped = q.loop && t >= total
+            if (!q.loop && t >= total) { i = n - 1; local = t - (total - durs[i]) }
+            else {
+                var tt = if (q.loop) t % total else t
+                i = 0
+                while (i < n - 1 && tt >= durs[i]) { tt -= durs[i]; i++ }
+                local = tt
+            }
+            val f = scenes[i].frame(local, layout, address, count, master)
+            val fade = minOf(q.fade / 10.0, durs[i])
+            if (fade > 0 && local < fade && n > 1 && (i > 0 || wrapped)) {
+                val p = if (i > 0) i - 1 else n - 1
+                val pf = scenes[p].frame(durs[p] + local, layout, address, count, master)
+                val m = local / fade
+                for (k in f.indices) f[k] = Math.round((pf[k].toInt() and 0xFF) * (1 - m) + (f[k].toInt() and 0xFF) * m).toInt().toByte()
+            }
+            return f
+        }
+    }
+
+    private fun defaultSequences() = listOf(
+        Sequence("q_bluered", "Bleu / rouge (fondu)", loop = true, fade = 15, steps = mutableListOf(Step("blue", 3f), Step("red", 3f))),
+        Sequence("q_intro", "Montée : bleu › violet › blanc", loop = false, fade = 20,
+            steps = mutableListOf(Step("blue", 4f), Step("purple", 4f), Step("white", 4f)), dot = false),
+    )
+
+    fun sequences(ctx: Context): MutableList<Sequence> {
+        val raw = prefs(ctx).getString("dmx_seqs", null) ?: return defaultSequences().toMutableList()
+        return try {
+            val a = JSONArray(raw)
+            (0 until a.length()).map { Sequence.from(a.getJSONObject(it)) }.filter { it.id.isNotEmpty() }.toMutableList()
+        } catch (e: Exception) { defaultSequences().toMutableList() }
+    }
+
+    fun saveSequences(ctx: Context, list: List<Sequence>) {
+        prefs(ctx).edit().putString("dmx_seqs", JSONArray().apply { list.forEach { put(it.toJson()) } }.toString()).apply()
+        Output.reconfigure(ctx)
+    }
+
+    fun newSequenceId() = "q" + System.currentTimeMillis().toString(36)
+
+    fun resolve(ctx: Context, q: Sequence): SequenceLook {
+        val all = scenes(ctx)
+        val ok = q.steps.mapNotNull { st -> (if (st.scene == OFF) offScene else all.firstOrNull { it.id == st.scene })?.let { it to st.sec.toDouble().coerceAtLeast(0.1) } }
+        return SequenceLook(q.copy(), ok.map { it.first }, ok.map { it.second })
+    }
+
+    /** Ce qui correspond à [id] : ambiance, enchaînement, « Éteint » ; null pour « ne rien changer » ou supprimé. */
+    fun look(ctx: Context, id: String?): Look? = when (id) {
+        null, KEEP -> null
+        OFF -> offScene
+        else -> scenes(ctx).firstOrNull { it.id == id } ?: sequences(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it) }
+    }
+
+    // ---------- Pastilles dans le lecteur ----------
+
+    const val DOTS_TOP = "top"
+    const val DOTS_BOTTOM = "bottom"
+    const val DOTS_OFF = "off"
+    val DOTS_MODES = listOf(DOTS_TOP, DOTS_BOTTOM, DOTS_OFF)
+    val DOTS_LABELS = listOf("En haut", "En bas", "Masquées")
+    fun dotsMode(ctx: Context): String = prefs(ctx).getString("dmx_dots", DOTS_TOP).takeIf { it in DOTS_MODES } ?: DOTS_TOP
+    fun setDotsMode(ctx: Context, m: String) = prefs(ctx).edit().putString("dmx_dots", m).apply()
+
+    /** Les pastilles du lecteur : ambiances et enchaînements cochés, puis « Éteint ». */
+    fun dotIds(ctx: Context): List<String> =
+        scenes(ctx).filter { it.dot }.map { it.id } + sequences(ctx).filter { it.dot }.map { it.id } + OFF
+
+    /** Rond ou carré de couleur qui représente [id] (dégradé des étapes pour un enchaînement). */
+    fun swatch(ctx: Context, id: String?, radiusDp: Int = 8, ring: Int = 0xFF777777.toInt(), ringDp: Int = 1): android.graphics.drawable.Drawable {
+        val all = scenes(ctx)
+        fun colorsOf(s: Scene): IntArray = if (s.effect == FX_RAINBOW)
+            intArrayOf(android.graphics.Color.RED, android.graphics.Color.GREEN, android.graphics.Color.BLUE, android.graphics.Color.MAGENTA)
+            else intArrayOf(s.color, s.color)
+        val colors: IntArray? = when (id) {
+            null, KEEP -> null
+            OFF -> intArrayOf(android.graphics.Color.BLACK, android.graphics.Color.BLACK)
+            else -> all.firstOrNull { it.id == id }?.let { colorsOf(it) }
+                ?: sequences(ctx).firstOrNull { it.id == id }?.let { q ->
+                    q.steps.mapNotNull { st -> if (st.scene == OFF) android.graphics.Color.BLACK else all.firstOrNull { it.id == st.scene }?.color }
+                        .toIntArray().let { if (it.size >= 2) it else if (it.size == 1) intArrayOf(it[0], it[0]) else null }
+                }
+        }
+        return android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+            colors ?: intArrayOf(0, 0)).apply {
+            cornerRadius = ctx.dpf(radiusDp.toFloat())
+            setStroke(ctx.dp(ringDp), ring)
+        }
+    }
+
+    fun isSequence(ctx: Context, id: String?) = id != null && sequences(ctx).any { it.id == id }
 
     private fun defaultScenes() = listOf(
         Scene("blue", "Bleu", 0, 40, 255),
@@ -127,11 +277,11 @@ object Lights {
         Scene("amber", "Ambre (chaud)", 255, 110, 0),
         Scene("white", "Blanc", 255, 255, 255, 255),
         Scene("blue_blink", "Bleu qui clignote", 0, 40, 255, effect = FX_BLINK, speed = 4),
-        Scene("red_blink", "Rouge qui clignote", 255, 0, 0, effect = FX_BLINK, speed = 6),
+        Scene("red_blink", "Rouge qui clignote", 255, 0, 0, effect = FX_BLINK, speed = 6, dot = false),
         Scene("flash", "Flash blanc", 255, 255, 255, 255, effect = FX_STROBE, speed = 8),
-        Scene("blue_pulse", "Respiration bleue", 0, 40, 255, effect = FX_PULSE, speed = 3),
-        Scene("rainbow", "Arc-en-ciel", 255, 0, 0, effect = FX_RAINBOW, speed = 3),
-        Scene("chase", "Chenillard rouge", 255, 0, 0, effect = FX_CHASE, speed = 6),
+        Scene("blue_pulse", "Respiration bleue", 0, 40, 255, effect = FX_PULSE, speed = 3, dot = false),
+        Scene("rainbow", "Arc-en-ciel", 255, 0, 0, effect = FX_RAINBOW, speed = 3, dot = false),
+        Scene("chase", "Chenillard rouge", 255, 0, 0, effect = FX_CHASE, speed = 6, dot = false),
     )
 
     private val offScene = Scene(OFF, "Éteint (noir)", 0, 0, 0, dim = 0)
@@ -162,7 +312,7 @@ object Lights {
     fun sceneLabel(ctx: Context, id: String?): String = when (id) {
         null, KEEP -> "Ne rien changer"
         OFF -> offScene.name
-        else -> scene(ctx, id)?.name ?: "Ambiance supprimée"
+        else -> scene(ctx, id)?.name ?: sequences(ctx).firstOrNull { it.id == id }?.let { "🔁 " + it.name } ?: "Ambiance supprimée"
     }
 
     /** Ambiance par défaut des titres sans réglage : « Ne rien changer » au départ. */
@@ -231,6 +381,7 @@ object Lights {
         items.add(KEEP to "Ne rien changer (garder l'ambiance précédente)")
         items.add(OFF to offScene.name)
         for (s in scenes(a)) items.add(s.id to s.name)
+        for (q in sequences(a)) items.add(q.id to "🔁 " + q.name)
         val list = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8)) }
         val dialog = android.app.AlertDialog.Builder(a).setTitle(title).setView(android.widget.ScrollView(a).apply { addView(list) })
             .setNegativeButton("Annuler", null).create()
@@ -242,16 +393,12 @@ object Lights {
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 setPadding(a.dp(10), a.dp(8), a.dp(10), a.dp(8))
                 background = if (id == current) a.roundRect(RED_TINT, RED, 10, 2) else a.roundRect(0xFF1E1E1E.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
-                addView(android.view.View(a).apply {
-                    background = when {
-                        s == null -> a.roundRect(0x00000000, 0xFF777777.toInt(), 8, 1)
-                        s.effect == FX_RAINBOW -> android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                            intArrayOf(android.graphics.Color.RED, android.graphics.Color.GREEN, android.graphics.Color.BLUE, android.graphics.Color.MAGENTA)).apply { cornerRadius = a.dpf(8f) }
-                        else -> a.roundRect(s.color, 0xFF777777.toInt(), 8, 1)
-                    }
-                }, android.widget.LinearLayout.LayoutParams(a.dp(30), a.dp(30)))
+                addView(android.view.View(a).apply { background = swatch(a, id) }, android.widget.LinearLayout.LayoutParams(a.dp(30), a.dp(30)))
                 addView(android.widget.TextView(a).apply {
-                    text = label + if (s != null && s.effect != FX_FIXED) "  ·  " + EFFECT_LABELS[EFFECTS.indexOf(s.effect)].substringBefore(" (").lowercase() else ""
+                    text = label + when {
+                        s != null && s.effect != FX_FIXED -> "  ·  " + EFFECT_LABELS[EFFECTS.indexOf(s.effect)].substringBefore(" (").lowercase()
+                        else -> ""
+                    }
                     setTextColor(TEXT_COLOR); textSize = 16f; setPadding(a.dp(12), 0, 0, 0)
                 })
                 setOnClickListener { dialog.dismiss(); onPicked(id) }
@@ -264,8 +411,8 @@ object Lights {
     /** Envoie l'ambiance [id] (rien pour « ne rien changer » ou si les lumières sont désactivées). */
     fun play(ctx: Context, id: String?) {
         if (!enabled(ctx)) return
-        val s = scene(ctx, id) ?: return
-        Output.play(ctx, s)
+        val l = look(ctx, id) ?: return
+        Output.play(ctx, l)
     }
 
     // ---------- Calcul des valeurs DMX ----------
@@ -280,9 +427,6 @@ object Lights {
         val t = (speed.coerceIn(1, 10) - 1) / 9f
         return (slow * Math.pow((fast / slow).toDouble(), t.toDouble())).toFloat()
     }
-
-    /** True si l'ambiance change dans le temps (il faut envoyer souvent). */
-    fun animated(s: Scene) = s.effect != FX_FIXED
 
     /**
      * Les 512 canaux de l'univers pour [s] à l'instant [t] (secondes).
@@ -416,7 +560,8 @@ object Lights {
         /** Une socket par thread d'envoi (un thread arrêté ferme la sienne sans toucher au suivant). */
         private val sockets = ThreadLocal<DatagramSocket?>()
         private var appCtx: Context? = null
-        @Volatile private var scene: Scene? = null
+        @Volatile private var scene: Look? = null
+        private var sceneSig: String? = null
         private var start = 0L
         private var seq = 0
         // copie des réglages (lus sur le thread principal)
@@ -434,12 +579,14 @@ object Lights {
         val currentName: String? get() = scene?.name
         val currentId: String? get() = scene?.id
 
-        @Synchronized fun play(ctx: Context, s: Scene) {
+        @Synchronized fun play(ctx: Context, s: Look) {
             readSettings(ctx)
-            val prev = scene
-            scene = s.copy()
+            val sig = s.signature()
+            // copie : l'ambiance en cours de modification peut encore changer
+            scene = if (s is Scene) s.copy() else s
             // même ambiance : l'effet continue sans recommencer (pas d'à-coup en tournant les pages)
-            if (prev == null || prev.toJson().toString() != s.toJson().toString()) start = SystemClock.elapsedRealtime()
+            if (sceneSig != sig) start = SystemClock.elapsedRealtime()
+            sceneSig = sig
             ensureThread()
             handler?.removeCallbacks(tick)
             handler?.post(tick)
@@ -450,14 +597,14 @@ object Lights {
             readSettings(ctx)
             val cur = scene ?: return
             if (!Lights.enabled(ctx)) { stop(); return }
-            scene = Lights.scene(ctx, cur.id) ?: cur
+            scene = Lights.look(ctx, cur.id) ?: cur
             handler?.removeCallbacks(tick)
             handler?.post(tick)
         }
 
         /** Arrête l'envoi (les lumières gardent la dernière valeur reçue). */
         @Synchronized fun stop() {
-            scene = null
+            scene = null; sceneSig = null
             handler?.removeCallbacksAndMessages(null)
             val t = thread; val h = handler
             thread = null; handler = null
@@ -485,18 +632,18 @@ object Lights {
                 val s = scene ?: return
                 val h = handler ?: return
                 send(s)
-                h.postDelayed(this, if (animated(s)) 33L else 1000L)
+                h.postDelayed(this, if (s.animated) 33L else 1000L)
             }
         }
 
-        private fun send(s: Scene) {
+        private fun send(s: Look) {
             try {
                 val ctx = appCtx ?: return
                 val sock = sockets.get() ?: openSocket(ctx).also { sockets.set(it) }
                 if (resolvedFor != target) { resolved = InetAddress.getByName(target); resolvedFor = target }
                 val t = (SystemClock.elapsedRealtime() - start) / 1000.0
                 seq = if (seq >= 255) 1 else seq + 1
-                val p = artDmx(universe, seq, frame(s, t, layout, address, count, master))
+                val p = artDmx(universe, seq, s.frame(t, layout, address, count, master))
                 sock.send(DatagramPacket(p, p.size, resolved, PORT))
                 lastError = null
             } catch (e: Exception) {

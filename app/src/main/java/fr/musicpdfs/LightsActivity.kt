@@ -25,6 +25,7 @@ class LightsActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var boxInfo: LinearLayout
     private lateinit var sceneList: LinearLayout
+    private lateinit var seqList: LinearLayout
     private lateinit var defaultBtn: android.widget.Button
     private val main = Handler(Looper.getMainLooper())
     private val refreshStatus = object : Runnable {
@@ -73,13 +74,26 @@ class LightsActivity : Activity() {
             actionButton("＋ Nouvelle ambiance", primary = true) { editScene(null) },
             actionButton("⏹ Éteindre (noir)") { tryScene(Lights.OFF) }
         ))
+        content.addView(section("Enchaînements"))
+        content.addView(smallHint("Des ambiances l'une après l'autre, chacune pendant sa durée, avec un fondu entre deux si vous voulez, en boucle ou non. " +
+            "Un enchaînement se choisit comme une ambiance : pour un titre, à partir d'une page, ou d'un appui sur sa pastille.").apply { gravity = Gravity.START })
+        seqList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(seqList)
+        content.addView(buttonRow(actionButton("＋ Nouvel enchaînement", primary = true) { editSequence(null) }))
+
+        content.addView(section("Pastilles dans le lecteur"))
+        content.addView(smallHint("Pendant la lecture, une rangée de ronds de couleur : un appui lance l'ambiance ou l'enchaînement tout de suite. " +
+            "Elle reste jusqu'à la prochaine page qui change d'ambiance. Choisissez les pastilles en cochant « Pastille dans le lecteur » dans chaque ambiance ou enchaînement.").apply { gravity = Gravity.START })
+        content.addView(chips(Lights.DOTS_LABELS, Lights.DOTS_MODES.indexOf(Lights.dotsMode(this))) { Lights.setDotsMode(this, Lights.DOTS_MODES[it]) })
+
+        content.addView(section("Ambiance par défaut"))
         defaultBtn = actionButton("") { chooseDefault() }.apply { setMaxLines(2); ellipsize = null }
         content.addView(smallHint("Ambiance des titres qui n'en ont pas : « Ne rien changer » garde celle du titre précédent.").apply { gravity = Gravity.START })
         content.addView(buttonRow(defaultBtn))
 
         setContentView(ScrollView(this).apply { addView(content) })
         applyBackground(R.drawable.logo_poultries_rooster)
-        refreshBox(); refreshScenes(); refreshDefault()
+        refreshBox(); refreshScenes(); refreshSequences(); refreshDefault()
     }
 
     override fun onResume() { super.onResume(); main.post(refreshStatus) }
@@ -235,12 +249,7 @@ class LightsActivity : Activity() {
 
     private fun effectLabel(s: Lights.Scene) = Lights.EFFECT_LABELS[Lights.EFFECTS.indexOf(s.effect).coerceAtLeast(0)].substringBefore(" (")
 
-    private fun swatch(s: Lights.Scene) = View(this).apply {
-        background = if (s.effect == Lights.FX_RAINBOW)
-            android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.RED, Color.YELLOW, Color.GREEN, Color.CYAN, Color.BLUE, Color.MAGENTA)).apply { cornerRadius = dpf(8f) }
-        else roundRect(if (s.id == Lights.OFF) Color.BLACK else s.color, 0xFF555555.toInt(), 8, 1)
-    }
+    private fun swatch(id: String) = View(this).apply { background = Lights.swatch(context, id) }
 
     private fun refreshScenes() {
         sceneList.removeAllViews()
@@ -252,11 +261,11 @@ class LightsActivity : Activity() {
                 background = cardBackground()
                 isClickable = true
                 setOnClickListener { editScene(s) }
-                addView(swatch(s), LinearLayout.LayoutParams(dp(40), dp(40)))
+                addView(swatch(s.id), LinearLayout.LayoutParams(dp(40), dp(40)))
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
                     addView(titleText(15f).apply { text = s.name })
-                    addView(subText().apply { text = effectLabel(s) + if (s.dim < 100) " • ${s.dim} %" else "" })
+                    addView(subText().apply { text = effectLabel(s) + (if (s.dim < 100) " • ${s.dim} %" else "") + if (s.dot) " • ● pastille" else "" })
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(actionButton("▶") { tryScene(s.id) }.apply { helpTip("Essayer") }, LinearLayout.LayoutParams(dp(60), dp(48)))
             }
@@ -333,6 +342,10 @@ class LightsActivity : Activity() {
         }
         box.addView(fxBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         seek(box, "Vitesse de l'effet (lent → rapide)", 9, s.speed - 1) { s.speed = it + 1; live() }
+        box.addView(CheckBox(this).apply {
+            text = "Pastille dans le lecteur"; setTextColor(TEXT_COLOR); isChecked = s.dot
+            setOnCheckedChangeListener { _, c -> s.dot = c }
+        })
         box.addView(smallHint(if (Lights.enabled(this)) "Les lumières suivent vos réglages en direct." else
             "Activez l'envoi aux lumières pour voir les réglages en direct.").apply { gravity = Gravity.START })
         preview.background = roundRect(s.color, 0xFF555555.toInt(), 8, 1)
@@ -340,7 +353,7 @@ class LightsActivity : Activity() {
         formDialog(if (orig == null) "Nouvelle ambiance" else "Ambiance", box,
             deleteLabel = null, onDelete = if (orig == null) null else ({
                 confirm("Supprimer l'ambiance « ${orig.name} » ? Les pages qui l'utilisent ne changeront plus les lumières.", "Supprimer") {
-                    Lights.saveScenes(this, Lights.scenes(this).filter { it.id != orig.id }); refreshScenes(); refreshDefault()
+                    Lights.saveScenes(this, Lights.scenes(this).filter { it.id != orig.id }); refreshScenes(); refreshSequences(); refreshDefault()
                 }
             })) {
             val n = name.text.toString().trim()
@@ -350,7 +363,141 @@ class LightsActivity : Activity() {
             val i = list.indexOfFirst { it.id == s.id }
             if (i >= 0) list[i] = s else list.add(s)
             Lights.saveScenes(this, list)
-            refreshScenes(); refreshDefault()
+            refreshScenes(); refreshSequences(); refreshDefault()
+            true
+        }
+    }
+
+    // ---------- Enchaînements ----------
+
+    private fun fmtSec(v: Float): String = if (v == Math.floor(v.toDouble()).toFloat()) "${v.toInt()} s" else String.format(java.util.Locale.FRANCE, "%.1f s", v)
+
+    private fun refreshSequences() {
+        seqList.removeAllViews()
+        for (q in Lights.sequences(this)) {
+            val total = q.steps.sumOf { it.sec.toDouble() }.toFloat()
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(8), dp(8), dp(8))
+                background = cardBackground()
+                isClickable = true
+                setOnClickListener { editSequence(q) }
+                addView(swatch(q.id), LinearLayout.LayoutParams(dp(40), dp(40)))
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
+                    addView(titleText(15f).apply { text = "🔁 " + q.name })
+                    addView(subText().apply {
+                        text = q.steps.joinToString(" › ") { Lights.sceneLabel(context, it.scene) } +
+                            "\n${q.steps.size} étape(s) • ${fmtSec(total)}" + (if (q.loop) " • en boucle" else "") +
+                            (if (q.fade > 0) " • fondu ${fmtSec(q.fade / 10f)}" else "") + if (q.dot) " • ● pastille" else ""
+                    })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(actionButton("▶") { tryScene(q.id) }.apply { helpTip("Essayer") }, LinearLayout.LayoutParams(dp(60), dp(48)))
+            }
+            seqList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), dp(3), dp(10), dp(3)) })
+        }
+    }
+
+    /** Durée d'une étape, en secondes (décimales possibles). */
+    private fun askSeconds(title: String, value: Float, onOk: (Float) -> Unit) {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(fmtSec(value).removeSuffix(" s").replace(',', '.')); setSelection(text.length); setSingleLine()
+        }
+        AlertDialog.Builder(this).setTitle(title)
+            .setView(LinearLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input, LinearLayout.LayoutParams(-1, -2)) })
+            .setPositiveButton("OK") { _, _ ->
+                val v = input.text.toString().trim().replace(',', '.').toFloatOrNull()
+                if (v == null || v < 0.1f || v > 3600f) toast("Durée entre 0,1 et 3600 secondes.") else onOk(v)
+            }
+            .setNegativeButton("Annuler", null).show()
+    }
+
+    /** Modifier (ou créer, [orig] = null) un enchaînement. */
+    private fun editSequence(orig: Lights.Sequence?) {
+        val q = orig?.copy() ?: Lights.Sequence(Lights.newSequenceId(), "", steps = mutableListOf(
+            Lights.Step(Lights.scenes(this).firstOrNull()?.id ?: Lights.OFF, 2f)))
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8)) }
+        val name = EditText(this).apply {
+            setText(q.name); hint = "Nom (ex. Refrain qui alterne)"; setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        box.addView(name, LinearLayout.LayoutParams(-1, -2))
+        val steps = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        box.addView(subText().apply { text = "Étapes (appui : changer l'ambiance ou la durée)"; setPadding(0, dp(10), 0, dp(2)) })
+        box.addView(steps)
+        fun buildSteps() {
+            steps.removeAllViews()
+            q.steps.forEachIndexed { i, st ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), dp(6), dp(4), dp(6))
+                    background = roundRect(0xFF1E1E1E.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+                    addView(View(context).apply { background = Lights.swatch(context, st.scene) }, LinearLayout.LayoutParams(dp(28), dp(28)))
+                    addView(TextView(context).apply {
+                        text = "${i + 1}. ${Lights.sceneLabel(context, st.scene)}"
+                        setTextColor(TEXT_COLOR); textSize = 15f; setPadding(dp(10), 0, dp(6), 0)
+                        setOnClickListener {
+                            Lights.chooseScene(this@LightsActivity, "Étape ${i + 1}", st.scene, null) { id ->
+                                // un enchaînement ne peut pas en contenir un autre ; « ne rien changer » n'a pas de sens ici
+                                if (id == Lights.KEEP || Lights.isSequence(this@LightsActivity, id)) toast("Choisissez une ambiance ou « Éteint ».")
+                                else { st.scene = id; buildSteps() }
+                            }
+                        }
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(actionButton(fmtSec(st.sec)) { askSeconds("Durée de l'étape ${i + 1} (secondes)", st.sec) { st.sec = it; buildSteps() } },
+                        LinearLayout.LayoutParams(dp(76), dp(44)))
+                    addView(actionButton("✕") { if (q.steps.size > 1) { q.steps.removeAt(i); buildSteps() } }.apply { helpTip("Retirer l'étape") },
+                        LinearLayout.LayoutParams(dp(48), dp(44)).apply { leftMargin = dp(4) })
+                }
+                steps.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
+            }
+        }
+        buildSteps()
+        box.addView(actionButton("＋ Étape") {
+            val last = q.steps.lastOrNull()
+            q.steps.add(Lights.Step(last?.scene ?: Lights.OFF, last?.sec ?: 2f)); buildSteps()
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        val fadeLabel = subText()
+        fun showFade() { fadeLabel.text = "Fondu entre deux étapes : " + if (q.fade == 0) "aucun (changement net)" else fmtSec(q.fade / 10f) }
+        showFade()
+        box.addView(fadeLabel.apply { setPadding(0, dp(10), 0, 0) })
+        box.addView(SeekBar(this).apply {
+            max = 50; progress = q.fade
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) { if (fromUser) { q.fade = p; showFade() } }
+                override fun onStartTrackingTouch(sb: SeekBar) {}
+                override fun onStopTrackingTouch(sb: SeekBar) {}
+            })
+        })
+        box.addView(CheckBox(this).apply {
+            text = "En boucle (sinon la dernière étape reste)"; setTextColor(TEXT_COLOR); isChecked = q.loop
+            setOnCheckedChangeListener { _, c -> q.loop = c }
+        })
+        box.addView(CheckBox(this).apply {
+            text = "Pastille dans le lecteur"; setTextColor(TEXT_COLOR); isChecked = q.dot
+            setOnCheckedChangeListener { _, c -> q.dot = c }
+        })
+        box.addView(actionButton("▶ Essayer") {
+            if (!Lights.enabled(this)) toast("Cochez d'abord « Envoyer les ambiances aux lumières ».")
+            else Lights.Output.play(this, Lights.resolve(this, q))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+
+        formDialog(if (orig == null) "Nouvel enchaînement" else "Enchaînement", box,
+            onDelete = if (orig == null) null else ({
+                confirm("Supprimer l'enchaînement « ${orig.name} » ? Les pages qui l'utilisent ne changeront plus les lumières.", "Supprimer") {
+                    Lights.saveSequences(this, Lights.sequences(this).filter { it.id != orig.id }); refreshSequences(); refreshDefault()
+                }
+            })) {
+            val n = name.text.toString().trim()
+            if (n.isEmpty()) { toast("Donnez un nom à l'enchaînement."); return@formDialog false }
+            q.name = n
+            val list = Lights.sequences(this)
+            val i = list.indexOfFirst { it.id == q.id }
+            if (i >= 0) list[i] = q else list.add(q)
+            Lights.saveSequences(this, list)
+            refreshSequences(); refreshDefault()
             true
         }
     }

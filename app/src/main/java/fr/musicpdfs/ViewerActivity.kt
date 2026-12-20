@@ -61,6 +61,11 @@ class ViewerActivity : Activity() {
     private val projTextPending = HashSet<Int>()
     private var projGen = 0
     private val lightConfigs = HashMap<Int, Lights.Config>()      // ambiances lumière, par titre de la setlist (main)
+    /** Ambiance choisie d'un appui sur une pastille : elle reste tant que l'ambiance prévue pour les pages ne change pas. */
+    private var lightManual = false
+    private var lightAuto: String? = null
+    private lateinit var dotsScroll: android.widget.HorizontalScrollView
+    private lateinit var dots: LinearLayout
     private lateinit var info: TextView
     private val hideInfo = Runnable { info.animate().alpha(0f).setDuration(400) }
 
@@ -89,6 +94,18 @@ class ViewerActivity : Activity() {
                 bottomMargin = dp(12)
             })
         }
+        // Pastilles de couleur des lumières (visibles seulement si les lumières sont activées)
+        dots = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            background = roundRect(0x99000000.toInt(), 0, 24, 0)
+        }
+        dotsScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(dots)
+            visibility = View.GONE
+        }
+        root.addView(dotsScroll, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         nav = buildNavPanel()
         root.addView(nav, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
@@ -483,6 +500,7 @@ class ViewerActivity : Activity() {
         refreshProjection()
         lightConfigs.clear()
         refreshLights()
+        buildDots()
     }
 
     override fun onStop() {
@@ -607,12 +625,63 @@ class ViewerActivity : Activity() {
         return lightConfigs.getOrPut(songIndex) { Lights.configFor(this, song) }
     }
 
-    /** Envoie l'ambiance de la page en cours (rien si les lumières sont désactivées ou « ne rien changer »). */
+    /**
+     * Envoie l'ambiance de la page en cours (rien si les lumières sont désactivées ou « ne rien changer »).
+     * Après un appui sur une pastille, rien n'est renvoyé tant que l'ambiance prévue reste la même.
+     */
     private fun refreshLights() {
         if (!Lights.enabled(this) || pages.isEmpty() || current >= pages.size) return
         val ref = pages[current]
         val cfg = lightConfig(ref.song) ?: return
-        Lights.play(this, Lights.sceneIdFor(this, cfg, ref.page))
+        val id = Lights.sceneIdFor(this, cfg, ref.page)
+        if (lightManual && id == lightAuto) return
+        lightManual = false
+        lightAuto = id
+        Lights.play(this, id)
+        highlightDots()
+    }
+
+    /** Rangée de pastilles (en haut ou en bas, selon les réglages des lumières). */
+    private fun buildDots() {
+        dots.removeAllViews()
+        val mode = Lights.dotsMode(this)
+        if (!Lights.enabled(this) || mode == Lights.DOTS_OFF) { dotsScroll.visibility = View.GONE; return }
+        val size = dp(if (isPhone) 34 else 42)
+        for (id in Lights.dotIds(this)) {
+            val v = TextView(this).apply {
+                tag = id
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE); textSize = 14f
+                text = if (id == Lights.OFF) "⏹" else if (Lights.isSequence(context, id)) "🔁" else ""
+                helpTip(Lights.sceneLabel(context, id))
+                setOnClickListener {
+                    lightManual = true
+                    Lights.play(this@ViewerActivity, id)
+                    highlightDots()
+                    flashInfo("💡 " + Lights.sceneLabel(this@ViewerActivity, id))
+                }
+            }
+            dots.addView(v, LinearLayout.LayoutParams(size, size).apply { leftMargin = dp(5); rightMargin = dp(5) })
+        }
+        (dotsScroll.layoutParams as FrameLayout.LayoutParams).apply {
+            gravity = (if (mode == Lights.DOTS_BOTTOM) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
+            topMargin = if (mode == Lights.DOTS_TOP) dp(10) else 0
+            bottomMargin = if (mode == Lights.DOTS_BOTTOM) dp(56) else 0
+            dotsScroll.layoutParams = this
+        }
+        dotsScroll.visibility = View.VISIBLE
+        highlightDots()
+    }
+
+    /** Entoure la pastille de l'ambiance en cours. */
+    private fun highlightDots() {
+        if (!::dots.isInitialized) return
+        val cur = Lights.Output.currentId
+        for (i in 0 until dots.childCount) {
+            val v = dots.getChildAt(i)
+            val on = v.tag == cur
+            v.background = Lights.swatch(this, v.tag as String, 30, if (on) Color.WHITE else 0xFF777777.toInt(), if (on) 3 else 1)
+        }
     }
 
     private fun lightsDialog() {
@@ -638,13 +707,14 @@ class ViewerActivity : Activity() {
                 Lights.chooseScene(this, "Ambiance à partir de la page ${ref.page + 1}", here ?: SAME_LIGHT, SAME_LIGHT to "Comme avant") { id ->
                     if (id == SAME_LIGHT) cfg.pages.remove(ref.page) else cfg.pages[ref.page] = id
                     Lights.save(this, song.id, cfg)
+                    lightManual = false
                     refreshLights()
                     immersive()
                 }
             }
             add("💡  Lumières de « ${song.title} » (toutes les pages)…") { closeNav(); Lights.openEditor(this, song) }
         }
-        add("⏹  Éteindre les lumières maintenant") { Lights.play(this, Lights.OFF) }
+        add("⏹  Éteindre les lumières maintenant") { lightManual = true; Lights.play(this, Lights.OFF); highlightDots() }
         add("⚙  Réglages des lumières (boîtier, ambiances)…") { closeNav(); startActivity(Intent(this, LightsActivity::class.java)) }
         dlg = AlertDialog.Builder(this).setTitle("💡  Lumières")
             .setView(android.widget.ScrollView(this).apply { addView(box) })

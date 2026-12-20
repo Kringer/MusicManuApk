@@ -86,15 +86,7 @@ class LightsEditorActivity : Activity() {
 
     private fun save() = Lights.save(this, song.id, cfg)
 
-    private fun paint(v: View, id: String) {
-        val s = Lights.scene(this, id)
-        v.background = when {
-            s == null -> roundRect(0x00000000, 0xFF777777.toInt(), 8, 1)
-            s.effect == Lights.FX_RAINBOW -> android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.RED, Color.GREEN, Color.BLUE, Color.MAGENTA)).apply { cornerRadius = dpf(8f) }
-            else -> roundRect(s.color, 0xFF777777.toInt(), 8, 1)
-        }
-    }
+    private fun paint(v: View, id: String) { v.background = Lights.swatch(this, id) }
 
     private fun chooseSong() {
         Lights.chooseScene(this, "Ambiance du titre", cfg.song ?: DEFAULT,

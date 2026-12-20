@@ -186,6 +186,10 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
 - Ambiances modifiables (couleur, blanc, intensité, effet, vitesse), essayées en direct sur les lumières.
 - Bibliothèque ⋮ ou appui long dans une setlist → « 💡 Lumières » : ambiance du titre et, pour chaque page,
   « Ambiance à partir d'ici » (reste jusqu'à la prochaine page qui en change). Aussi depuis le lecteur (appui long).
+- **Enchaînements** programmables : une suite d'ambiances avec une durée par étape, un fondu (0 à 5 s) et la boucle ;
+  ils se choisissent partout comme une ambiance (titre, page, pastille). Clés `dmx_seqs`.
+- **Pastilles** dans le lecteur (en haut, en bas ou masquées, clé `dmx_dots`) : un appui lance l'ambiance ou l'enchaînement ;
+  elle reste jusqu'à la prochaine page qui change d'ambiance. On coche « Pastille dans le lecteur » dans chaque ambiance.
 - Ambiance par défaut des titres : « Ne rien changer » (garde celle du titre précédent), « Éteint » ou une ambiance.
 - Les effets sont calculés par l'app (≈ 30 envois/s) ; ambiance fixe renvoyée chaque seconde.
 - Réglages dans les préférences `settings` (clés `dmx_*`) : inclus dans les sauvegardes.
