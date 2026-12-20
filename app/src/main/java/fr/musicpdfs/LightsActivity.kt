@@ -1,0 +1,362 @@
+package fr.musicpdfs
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.graphics.Color
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+
+/**
+ * 💡 Lumières : réglages du boîtier Art-Net (adresse, univers, canaux des projecteurs)
+ * et liste des ambiances (couleur, intensité, effet), chacune essayable tout de suite.
+ */
+class LightsActivity : Activity() {
+    private lateinit var status: TextView
+    private lateinit var boxInfo: LinearLayout
+    private lateinit var sceneList: LinearLayout
+    private lateinit var defaultBtn: android.widget.Button
+    private val main = Handler(Looper.getMainLooper())
+    private val refreshStatus = object : Runnable {
+        override fun run() { showStatus(); main.postDelayed(this, 1000) }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        title = "💡 Lumières (DMX / Art-Net)"
+        setupActionBar(true)
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(40)) }
+
+        content.addView(smallHint("La tablette envoie les ambiances en Wi-Fi (protocole Art-Net) à un boîtier « Art-Net vers DMX », " +
+            "relié par câble DMX aux projecteurs LED. La tablette et le boîtier doivent être sur le même Wi-Fi. " +
+            "Choisissez ensuite une ambiance par titre ou « à partir de cette page » (bibliothèque ⋮ › 💡 Lumières, ou appui long dans le lecteur).")
+            .apply { gravity = Gravity.START })
+        content.addView(CheckBox(this).apply {
+            text = "Envoyer les ambiances aux lumières"
+            setTextColor(TEXT_COLOR); textSize = 16f
+            isChecked = Lights.enabled(context)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setOnCheckedChangeListener { _, c -> Lights.setEnabled(context, c); showStatus() }
+        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
+        status = subText().apply { setPadding(dp(18), dp(2), dp(18), dp(6)) }
+        content.addView(status)
+
+        content.addView(section("Boîtier et projecteurs"))
+        boxInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(boxInfo)
+        content.addView(section("Intensité générale"))
+        content.addView(SeekBar(this).apply {
+            max = 100; progress = Lights.master(context)
+            setPadding(dp(24), dp(12), dp(24), dp(12))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) { if (fromUser) Lights.setMaster(context, p) }
+                override fun onStartTrackingTouch(sb: SeekBar) {}
+                override fun onStopTrackingTouch(sb: SeekBar) {}
+            })
+        })
+
+        content.addView(section("Ambiances"))
+        content.addView(smallHint("Appui sur une ambiance : la modifier. « ▶ » : l'envoyer tout de suite aux lumières pour voir.").apply { gravity = Gravity.START })
+        sceneList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(sceneList)
+        content.addView(buttonRow(
+            actionButton("＋ Nouvelle ambiance", primary = true) { editScene(null) },
+            actionButton("⏹ Éteindre (noir)") { tryScene(Lights.OFF) }
+        ))
+        defaultBtn = actionButton("") { chooseDefault() }.apply { setMaxLines(2); ellipsize = null }
+        content.addView(smallHint("Ambiance des titres qui n'en ont pas : « Ne rien changer » garde celle du titre précédent.").apply { gravity = Gravity.START })
+        content.addView(buttonRow(defaultBtn))
+
+        setContentView(ScrollView(this).apply { addView(content) })
+        applyBackground(R.drawable.logo_poultries_rooster)
+        refreshBox(); refreshScenes(); refreshDefault()
+    }
+
+    override fun onResume() { super.onResume(); main.post(refreshStatus) }
+    override fun onPause() { super.onPause(); main.removeCallbacks(refreshStatus) }
+
+    private fun section(t: String) = titleText(18f).apply { text = t; setTextColor(RED); setPadding(dp(16), dp(18), dp(16), dp(4)) }
+
+    private fun showStatus() {
+        status.text = when {
+            !Lights.enabled(this) -> "Désactivé : l'app n'envoie rien aux lumières."
+            Lights.Output.lastError != null -> "⚠ Envoi impossible : ${Lights.Output.lastError}\nVérifiez que la tablette est connectée au Wi-Fi du boîtier."
+            Lights.Output.currentName != null -> "✅ Envoi en cours vers ${Lights.ip(this)} : ${Lights.Output.currentName}"
+            else -> "Prêt. Rien n'est envoyé tant qu'aucune ambiance n'est choisie."
+        }
+    }
+
+    private fun tryScene(id: String) {
+        if (!Lights.enabled(this)) { toast("Cochez d'abord « Envoyer les ambiances aux lumières »."); return }
+        Lights.play(this, id); showStatus()
+    }
+
+    // ---------- Boîtier ----------
+
+    private fun infoRow(label: String, value: String, onClick: () -> Unit) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            addView(titleText(15f).apply { text = value })
+            addView(subText().apply { text = label })
+            background = cardBackground()
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+        boxInfo.addView(row, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), dp(3), dp(10), dp(3)) })
+    }
+
+    private fun refreshBox() {
+        boxInfo.removeAllViews()
+        val ip = Lights.ip(this)
+        infoRow("Adresse du boîtier (appui : modifier ou chercher sur le Wi-Fi)",
+            if (ip == "255.255.255.255") "Tous les boîtiers du Wi-Fi (diffusion)" else ip) { editIp() }
+        infoRow("Univers Art-Net (0 en général ; certains boîtiers comptent à partir de 1)", "Univers ${Lights.universe(this)}") {
+            askNumber("Univers Art-Net", Lights.universe(this), 0, 32767) { save(universe = it) }
+        }
+        infoRow("Adresse DMX du premier projecteur (réglée sur le projecteur, souvent « d001 » = 1)", "Adresse ${Lights.address(this)}") {
+            askNumber("Adresse DMX (1 à 512)", Lights.address(this), 1, 512) { save(address = it) }
+        }
+        val l = Lights.layout(this)
+        infoRow("Canaux d'un projecteur, dans l'ordre (voir sa notice : « 3CH », « 5CH », « 7CH »…)",
+            Lights.layoutLabel(l) + "\n" + l.mapIndexed { i, r -> "${i + 1} ${Lights.roleLabel(r).substringBefore(" (")}" }.joinToString(" • ")) { chooseLayout() }
+        val n = Lights.count(this)
+        infoRow("Projecteurs identiques à la suite (adresses consécutives), ou segments d'une barre LED",
+            if (n == 1) "1 projecteur" else "$n projecteurs (adresses ${Lights.address(this)} à ${Lights.address(this) + n * l.size - 1})") {
+            askNumber("Nombre de projecteurs (ou de segments)", n, 1, 64) { save(count = it) }
+        }
+    }
+
+    private fun save(ip: String = Lights.ip(this), universe: Int = Lights.universe(this), address: Int = Lights.address(this),
+                     layout: List<String> = Lights.layout(this), count: Int = Lights.count(this)) {
+        Lights.saveOutput(this, ip, universe, address, layout, count)
+        refreshBox()
+    }
+
+    private fun askNumber(title: String, value: Int, min: Int, max: Int, onOk: (Int) -> Unit) {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER; setText(value.toString()); setSelection(text.length); setSingleLine()
+        }
+        AlertDialog.Builder(this).setTitle(title)
+            .setView(LinearLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(input, LinearLayout.LayoutParams(-1, -2)) })
+            .setPositiveButton("OK") { _, _ ->
+                val v = input.text.toString().trim().toIntOrNull()
+                if (v == null || v < min || v > max) toast("Nombre entre $min et $max.") else onOk(v)
+            }
+            .setNegativeButton("Annuler", null).show()
+    }
+
+    private fun editIp() {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setText(Lights.ip(this@LightsActivity)); setSingleLine()
+            hint = "ex. 192.168.4.1"
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0)
+            addView(subText().apply { text = "Adresse IP du boîtier (dans sa notice ou son appli). 255.255.255.255 : envoyer à tous les boîtiers du Wi-Fi." })
+            addView(input, LinearLayout.LayoutParams(-1, -2))
+        }
+        var dlg: AlertDialog? = null
+        box.addView(actionButton("🔍 Chercher le boîtier sur le Wi-Fi") { dlg?.dismiss(); discover() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        dlg = AlertDialog.Builder(this).setTitle("Adresse du boîtier").setView(box)
+            .setPositiveButton("Enregistrer") { _, _ ->
+                val t = input.text.toString().trim()
+                if (t.isNotEmpty() && !Regex("^[0-9]{1,3}(\\.[0-9]{1,3}){3}$").matches(t)) toast("Adresse invalide (ex. 192.168.4.1).")
+                else save(ip = t)
+            }
+            .setNegativeButton("Annuler", null).create()
+        dlg.show()
+    }
+
+    private fun discover() {
+        val wait = AlertDialog.Builder(this).setTitle("🔍 Recherche…")
+            .setMessage("Recherche des boîtiers Art-Net sur le Wi-Fi (2 secondes)…").setCancelable(false).show()
+        Thread {
+            val nodes = Lights.discover(applicationContext)
+            main.post {
+                if (isFinishing) return@post
+                wait.dismiss()
+                if (nodes.isEmpty()) {
+                    AlertDialog.Builder(this).setTitle("Aucun boîtier trouvé")
+                        .setMessage("Vérifiez que le boîtier est allumé et que la tablette est connectée à son Wi-Fi (ou au même routeur). " +
+                            "Vous pouvez aussi saisir son adresse à la main, ou garder 255.255.255.255 (diffusion).")
+                        .setPositiveButton("OK", null).show()
+                } else {
+                    AlertDialog.Builder(this).setTitle("Boîtiers trouvés")
+                        .setItems(nodes.map { "${it.name}\n${it.ip}" }.toTypedArray()) { _, i -> save(ip = nodes[i].ip); toast("Boîtier choisi : ${nodes[i].ip}") }
+                        .setNegativeButton("Annuler", null).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun chooseLayout() {
+        val labels = Lights.LAYOUT_PRESETS.map { it.first } + "Personnalisé (canal par canal)…"
+        AlertDialog.Builder(this).setTitle("Canaux d'un projecteur")
+            .setItems(labels.toTypedArray()) { _, i ->
+                if (i < Lights.LAYOUT_PRESETS.size) save(layout = Lights.parseLayout(Lights.LAYOUT_PRESETS[i].second))
+                else customLayout(Lights.layout(this).toMutableList())
+            }.setNegativeButton("Annuler", null).show()
+    }
+
+    /** Rôle de chaque canal, un par un. */
+    private fun customLayout(l: MutableList<String>) {
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        fun build() {
+            rows.removeAllViews()
+            rows.addView(subText().apply { text = "Ordre des canaux donné par la notice du projecteur (tableau « DMX »). Appui sur un canal pour changer son rôle." })
+            l.forEachIndexed { i, r ->
+                rows.addView(actionButton("Canal ${i + 1} : ${Lights.roleLabel(r)}") {
+                    AlertDialog.Builder(this).setTitle("Canal ${i + 1}")
+                        .setItems(Lights.ROLE_LABELS.toTypedArray()) { _, k -> l[i] = Lights.ROLES[k]; build() }.show()
+                }.apply { minHeight = dp(44) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+            }
+            rows.addView(buttonRow(
+                actionButton("＋ Canal") { if (l.size < 32) { l.add("0"); build() } },
+                actionButton("− Canal") { if (l.size > 1) { l.removeAt(l.size - 1); build() } }
+            ))
+        }
+        build()
+        formDialog("Canaux personnalisés", rows) { save(layout = l.toList()); true }
+    }
+
+    // ---------- Ambiances ----------
+
+    private fun effectLabel(s: Lights.Scene) = Lights.EFFECT_LABELS[Lights.EFFECTS.indexOf(s.effect).coerceAtLeast(0)].substringBefore(" (")
+
+    private fun swatch(s: Lights.Scene) = View(this).apply {
+        background = if (s.effect == Lights.FX_RAINBOW)
+            android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.RED, Color.YELLOW, Color.GREEN, Color.CYAN, Color.BLUE, Color.MAGENTA)).apply { cornerRadius = dpf(8f) }
+        else roundRect(if (s.id == Lights.OFF) Color.BLACK else s.color, 0xFF555555.toInt(), 8, 1)
+    }
+
+    private fun refreshScenes() {
+        sceneList.removeAllViews()
+        for (s in Lights.scenes(this)) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(8), dp(8), dp(8))
+                background = cardBackground()
+                isClickable = true
+                setOnClickListener { editScene(s) }
+                addView(swatch(s), LinearLayout.LayoutParams(dp(40), dp(40)))
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
+                    addView(titleText(15f).apply { text = s.name })
+                    addView(subText().apply { text = effectLabel(s) + if (s.dim < 100) " • ${s.dim} %" else "" })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(actionButton("▶") { tryScene(s.id) }.apply { helpTip("Essayer") }, LinearLayout.LayoutParams(dp(60), dp(48)))
+            }
+            sceneList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), dp(3), dp(10), dp(3)) })
+        }
+    }
+
+    private fun refreshDefault() {
+        defaultBtn.text = "Par défaut : " + Lights.sceneLabel(this, Lights.defaultScene(this))
+    }
+
+    private fun chooseDefault() {
+        Lights.chooseScene(this, "Ambiance par défaut des titres", Lights.defaultScene(this), null) {
+            Lights.setDefaultScene(this, it); refreshDefault()
+        }
+    }
+
+    private fun seek(box: LinearLayout, label: String, max: Int, value: Int, onChange: (Int) -> Unit): SeekBar {
+        val l = subText().apply { text = label; setPadding(0, dp(8), 0, 0) }
+        box.addView(l)
+        val sb = SeekBar(this).apply {
+            this.max = max; progress = value
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) { if (fromUser) onChange(p) }
+                override fun onStartTrackingTouch(sb: SeekBar) {}
+                override fun onStopTrackingTouch(sb: SeekBar) {}
+            })
+        }
+        box.addView(sb)
+        return sb
+    }
+
+    /** Modifier (ou créer, [orig] = null) une ambiance. */
+    private fun editScene(orig: Lights.Scene?) {
+        val s = orig?.copy() ?: Lights.Scene(Lights.newSceneId(), "", 0, 40, 255)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8)) }
+        val name = EditText(this).apply {
+            setText(s.name); hint = "Nom (ex. Rose, Bleu qui clignote…)"; setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        }
+        box.addView(name, LinearLayout.LayoutParams(-1, -2))
+        val preview = View(this)
+        box.addView(preview, LinearLayout.LayoutParams(-1, dp(36)).apply { topMargin = dp(8) })
+        lateinit var rBar: SeekBar; lateinit var gBar: SeekBar; lateinit var bBar: SeekBar
+        fun live() {
+            preview.background = roundRect(s.color, 0xFF555555.toInt(), 8, 1)
+            // essai en direct si les lumières sont actives
+            if (Lights.enabled(this)) Lights.Output.play(this, s)
+        }
+        // couleurs toutes prêtes
+        val presets = listOf(
+            intArrayOf(255, 0, 0), intArrayOf(255, 110, 0), intArrayOf(255, 200, 0), intArrayOf(0, 255, 30),
+            intArrayOf(0, 220, 255), intArrayOf(0, 40, 255), intArrayOf(140, 0, 255), intArrayOf(255, 30, 120), intArrayOf(255, 255, 255))
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
+        for (c in presets) row.addView(View(this).apply {
+            background = roundRect(Color.rgb(c[0], c[1], c[2]), 0xFF777777.toInt(), 18, 1)
+            setOnClickListener {
+                s.r = c[0]; s.g = c[1]; s.b = c[2]
+                rBar.progress = s.r; gBar.progress = s.g; bBar.progress = s.b
+                live()
+            }
+        }, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(8) })
+        box.addView(HorizontalScrollView(this).apply { addView(row) })
+        rBar = seek(box, "Rouge", 255, s.r) { s.r = it; live() }
+        gBar = seek(box, "Vert", 255, s.g) { s.g = it; live() }
+        bBar = seek(box, "Bleu", 255, s.b) { s.b = it; live() }
+        seek(box, "Blanc (projecteurs avec LED blanche)", 255, s.w) { s.w = it; live() }
+        seek(box, "Intensité", 100, s.dim) { s.dim = it; live() }
+        val fxBtn = actionButton("Effet : ${Lights.EFFECT_LABELS[Lights.EFFECTS.indexOf(s.effect).coerceAtLeast(0)]}") {}.apply { setMaxLines(2); ellipsize = null }
+        fxBtn.setOnClickListener {
+            AlertDialog.Builder(this).setTitle("Effet").setItems(Lights.EFFECT_LABELS.toTypedArray()) { _, i ->
+                s.effect = Lights.EFFECTS[i]; fxBtn.text = "Effet : ${Lights.EFFECT_LABELS[i]}"; live()
+            }.show()
+        }
+        box.addView(fxBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        seek(box, "Vitesse de l'effet (lent → rapide)", 9, s.speed - 1) { s.speed = it + 1; live() }
+        box.addView(smallHint(if (Lights.enabled(this)) "Les lumières suivent vos réglages en direct." else
+            "Activez l'envoi aux lumières pour voir les réglages en direct.").apply { gravity = Gravity.START })
+        preview.background = roundRect(s.color, 0xFF555555.toInt(), 8, 1)
+
+        formDialog(if (orig == null) "Nouvelle ambiance" else "Ambiance", box,
+            deleteLabel = null, onDelete = if (orig == null) null else ({
+                confirm("Supprimer l'ambiance « ${orig.name} » ? Les pages qui l'utilisent ne changeront plus les lumières.", "Supprimer") {
+                    Lights.saveScenes(this, Lights.scenes(this).filter { it.id != orig.id }); refreshScenes(); refreshDefault()
+                }
+            })) {
+            val n = name.text.toString().trim()
+            if (n.isEmpty()) { toast("Donnez un nom à l'ambiance."); return@formDialog false }
+            s.name = n
+            val list = Lights.scenes(this)
+            val i = list.indexOfFirst { it.id == s.id }
+            if (i >= 0) list[i] = s else list.add(s)
+            Lights.saveScenes(this, list)
+            refreshScenes(); refreshDefault()
+            true
+        }
+    }
+
+    override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean {
+        if (item.itemId == android.R.id.home) { finish(); return true }
+        return super.onOptionsItemSelected(item)
+    }
+}

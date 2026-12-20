@@ -328,6 +328,8 @@ class SetlistActivity : Activity() {
         labels.add(SHARE)
         val PROJ = "📽  Projection (paroles et image sur le projecteur)…"
         labels.add(PROJ)
+        val LIGHTS = "💡  Lumières (ambiances DMX) de ce titre…"
+        labels.add(LIGHTS)
         labels.add("✕  Retirer de la setlist")
         AlertDialog.Builder(this)
             .setTitle(song.title)
@@ -338,6 +340,7 @@ class SetlistActivity : Activity() {
                     labels[1] -> play(pos)
                     SHARE -> Sharing.shareSongs(this, listOf(song))
                     PROJ -> Projection.openEditor(this, song)
+                    LIGHTS -> Lights.openEditor(this, song)
                     FIRST -> moveTo(pos, 0)
                     LAST -> moveTo(pos, setlist.songIds.size - 1)
                     MOVE -> {

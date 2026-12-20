@@ -60,6 +60,7 @@ class ViewerActivity : Activity() {
     private val projTexts = HashMap<Int, List<String>>()          // texte lu dans le PDF, par titre (main)
     private val projTextPending = HashSet<Int>()
     private var projGen = 0
+    private val lightConfigs = HashMap<Int, Lights.Config>()      // ambiances lumière, par titre de la setlist (main)
     private lateinit var info: TextView
     private val hideInfo = Runnable { info.animate().alpha(0f).setDuration(400) }
 
@@ -184,6 +185,7 @@ class ViewerActivity : Activity() {
         // Libère les pages éloignées
         cache.keys.filter { it < index - 2 || it > index + 2 }.forEach { cache.remove(it) }
         refreshProjection()
+        refreshLights()
 
         val ref = pages[index]
         val songPages = pages.count { it.song == ref.song }
@@ -337,6 +339,9 @@ class ViewerActivity : Activity() {
         // Projecteur (second écran)
         panel.addView(actionButton("📽  Projecteur (paroles et image sur un 2e écran)…") { projectorDialog() }.apply { minHeight = dp(44) },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        // Lumières (ambiances DMX / Art-Net)
+        panel.addView(actionButton("💡  Lumières (ambiance de cette page)…") { lightsDialog() }.apply { minHeight = dp(44) },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Ligne 2 : curseur rapide
         navSeekLabel = subText().apply { setPadding(dp(4), dp(8), dp(4), 0); setTextColor(TEXT_COLOR) }
         panel.addView(navSeekLabel)
@@ -476,6 +481,8 @@ class ViewerActivity : Activity() {
         // Réglages de projection peut-être modifiés entre-temps (fenêtre « Projection de ce titre »)
         projConfigs.clear()
         refreshProjection()
+        lightConfigs.clear()
+        refreshLights()
     }
 
     override fun onStop() {
@@ -593,6 +600,59 @@ class ViewerActivity : Activity() {
         dlg.show()
     }
 
+    // ---------- Lumières (ambiances DMX via Art-Net) ----------
+
+    private fun lightConfig(songIndex: Int): Lights.Config? {
+        val song = songsShown.getOrNull(songIndex) ?: return null
+        return lightConfigs.getOrPut(songIndex) { Lights.configFor(this, song) }
+    }
+
+    /** Envoie l'ambiance de la page en cours (rien si les lumières sont désactivées ou « ne rien changer »). */
+    private fun refreshLights() {
+        if (!Lights.enabled(this) || pages.isEmpty() || current >= pages.size) return
+        val ref = pages[current]
+        val cfg = lightConfig(ref.song) ?: return
+        Lights.play(this, Lights.sceneIdFor(this, cfg, ref.page))
+    }
+
+    private fun lightsDialog() {
+        val ref = pages.getOrNull(current)
+        val song = ref?.let { songsShown.getOrNull(it.song) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        box.addView(subText().apply {
+            setTextColor(TEXT_COLOR)
+            text = when {
+                !Lights.enabled(this@ViewerActivity) -> "Envoi aux lumières désactivé (« ⚙ Réglages des lumières » pour l'activer). Les ambiances choisies sont tout de même enregistrées."
+                Lights.Output.lastError != null -> "⚠ Envoi impossible : ${Lights.Output.lastError}\nLa tablette est-elle connectée au Wi-Fi du boîtier ?"
+                else -> "✅ Ambiance en cours : " + (Lights.Output.currentName ?: "aucune envoyée")
+            }
+        })
+        var dlg: AlertDialog? = null
+        fun add(label: String, action: () -> Unit) = box.addView(actionButton(label) { dlg?.dismiss(); action() }.apply { minHeight = dp(44) },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        if (ref != null && song != null) {
+            val cfg = lightConfig(ref.song)!!
+            val here = cfg.pages[ref.page]
+            add("💡  Ambiance à partir de cette page (p. ${ref.page + 1}) : " +
+                (if (here != null) Lights.sceneLabel(this, here) else "comme avant") + "…") {
+                Lights.chooseScene(this, "Ambiance à partir de la page ${ref.page + 1}", here ?: SAME_LIGHT, SAME_LIGHT to "Comme avant") { id ->
+                    if (id == SAME_LIGHT) cfg.pages.remove(ref.page) else cfg.pages[ref.page] = id
+                    Lights.save(this, song.id, cfg)
+                    refreshLights()
+                    immersive()
+                }
+            }
+            add("💡  Lumières de « ${song.title} » (toutes les pages)…") { closeNav(); Lights.openEditor(this, song) }
+        }
+        add("⏹  Éteindre les lumières maintenant") { Lights.play(this, Lights.OFF) }
+        add("⚙  Réglages des lumières (boîtier, ambiances)…") { closeNav(); startActivity(Intent(this, LightsActivity::class.java)) }
+        dlg = AlertDialog.Builder(this).setTitle("💡  Lumières")
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setPositiveButton("OK", null).create()
+        dlg.setOnDismissListener { immersive() }
+        dlg.show()
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -609,5 +669,6 @@ class ViewerActivity : Activity() {
         const val EXTRA_TITLE = "title"
         private const val MAX_RESULTS = 20
         private const val REQ_PROJ_IMAGE = 41
+        private const val SAME_LIGHT = "__same"
     }
 }
