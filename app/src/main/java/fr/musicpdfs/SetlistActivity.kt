@@ -326,6 +326,8 @@ class SetlistActivity : Activity() {
         if (pos < setlist.songIds.size - 1) labels.add(LAST)
         val SHARE = "🔗  Partager ce titre"
         labels.add(SHARE)
+        val PROJ = "📽  Projection (paroles et image sur le projecteur)…"
+        labels.add(PROJ)
         labels.add("✕  Retirer de la setlist")
         AlertDialog.Builder(this)
             .setTitle(song.title)
@@ -335,6 +337,7 @@ class SetlistActivity : Activity() {
                         .putExtra(ViewerActivity.EXTRA_IDS, arrayOf(song.id)).putExtra(ViewerActivity.EXTRA_TITLE, song.title))
                     labels[1] -> play(pos)
                     SHARE -> Sharing.shareSongs(this, listOf(song))
+                    PROJ -> Projection.openEditor(this, song)
                     FIRST -> moveTo(pos, 0)
                     LAST -> moveTo(pos, setlist.songIds.size - 1)
                     MOVE -> {

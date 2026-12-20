@@ -283,14 +283,15 @@ class LibraryActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(s.title)
             .setItems(
-                if (s.isPdf) arrayOf("👁  Aperçu", "🏷  Tags…", "✎  Modifier le PDF (pages)", "Renommer", "Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)")
-                else arrayOf("👁  Aperçu", "🏷  Tags…", "Renommer", "Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)")
+                if (s.isPdf) arrayOf("👁  Aperçu", "🏷  Tags…", "✎  Modifier le PDF (pages)", "Renommer", "Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "📽  Projection (paroles et image)…")
+                else arrayOf("👁  Aperçu", "🏷  Tags…", "Renommer", "Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "📽  Projection (paroles et image)…")
             ) { _, w ->
                 val which = if (s.isPdf || w <= 1) w else w + 1
                 when (which) {
                     5 -> compressSongs(listOf(s)) { refresh() }
                     6 -> Sharing.shareSongs(this, listOf(s))
                     7 -> rate(listOf(s)) { refresh() }
+                    8 -> Projection.openEditor(this, s)
                     0 -> preview(s)
                     1 -> Tags.assign(this, s) { refresh() }
                     2 -> {

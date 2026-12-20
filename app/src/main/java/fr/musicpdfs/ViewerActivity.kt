@@ -1,6 +1,8 @@
 package fr.musicpdfs
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Point
@@ -51,6 +53,13 @@ class ViewerActivity : Activity() {
     private var generation = 0                                 // invalide le cache (rotation)
 
     private lateinit var image: ImageView
+    /** Second écran (projecteur) : sans effet tant qu'aucun n'est branché. */
+    private val projector by lazy { Projector(this) { refreshProjection() } }
+    private val projWorker = Executors.newSingleThreadExecutor() // texte des PDF et images du projecteur
+    private val projConfigs = HashMap<Int, Projection.Config>()   // par titre de la setlist (main)
+    private val projTexts = HashMap<Int, List<String>>()          // texte lu dans le PDF, par titre (main)
+    private val projTextPending = HashSet<Int>()
+    private var projGen = 0
     private lateinit var info: TextView
     private val hideInfo = Runnable { info.animate().alpha(0f).setDuration(400) }
 
@@ -174,6 +183,7 @@ class ViewerActivity : Activity() {
         if (index - 1 >= 0) request(index - 1)
         // Libère les pages éloignées
         cache.keys.filter { it < index - 2 || it > index + 2 }.forEach { cache.remove(it) }
+        refreshProjection()
 
         val ref = pages[index]
         val songPages = pages.count { it.song == ref.song }
@@ -321,9 +331,12 @@ class ViewerActivity : Activity() {
             })
         })
         // Mode sombre (couleurs inversées) / mode clair
-        darkButton = actionButton("") { dark = !dark; applyDark(); refreshDarkButton() }.apply { minHeight = dp(44) }
+        darkButton = actionButton("") { dark = !dark; applyDark(); refreshDarkButton(); refreshProjection() }.apply { minHeight = dp(44) }
         refreshDarkButton()
         panel.addView(darkButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        // Projecteur (second écran)
+        panel.addView(actionButton("📽  Projecteur (paroles et image sur un 2e écran)…") { projectorDialog() }.apply { minHeight = dp(44) },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Ligne 2 : curseur rapide
         navSeekLabel = subText().apply { setPadding(dp(4), dp(8), dp(4), 0); setTextColor(TEXT_COLOR) }
         panel.addView(navSeekLabel)
@@ -453,17 +466,148 @@ class ViewerActivity : Activity() {
         if (navOpen()) navSeek.progress = i
     }
 
+    override fun onStart() {
+        super.onStart()
+        projector.start()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Réglages de projection peut-être modifiés entre-temps (fenêtre « Projection de ce titre »)
+        projConfigs.clear()
+        refreshProjection()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        projector.stop()
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         generation++
+        projGen++
+        projector.stop()
         main.removeCallbacksAndMessages(null)
         worker.execute { renderers.forEach { it?.close() }; renderers.clear() }
         worker.shutdown()
+        projWorker.shutdownNow()
+    }
+
+    // ---------- Projecteur (second écran) ----------
+
+    private fun projConfig(songIndex: Int): Projection.Config? {
+        val song = songsShown.getOrNull(songIndex) ?: return null
+        return projConfigs.getOrPut(songIndex) { Projection.configFor(this, song) }
+    }
+
+    /** Met à jour ce que montre le projecteur pour la page en cours. */
+    private fun refreshProjection() {
+        val v = projector.view ?: return
+        val gen = ++projGen
+        if (pages.isEmpty() || current >= pages.size) { showBg(v, Projection.defaultBg(this), "", gen); return }
+        val ref = pages[current]
+        val cfg = projConfig(ref.song) ?: return
+        when (Projection.mode(this)) {
+            Projection.MODE_PAGE -> {
+                val size = projector.size ?: return
+                val filter = if (dark) darkFilter() else null
+                worker.execute {
+                    val bmp = try { render(ref, size.x, size.y) } catch (e: Throwable) { null }
+                    main.post { if (gen == projGen && !isFinishing) projector.view?.setContent(null, "", bmp, filter) }
+                }
+            }
+            Projection.MODE_IMAGE -> showBg(v, Projection.bgFor(this, cfg, ref.page), "", gen)
+            else -> {
+                val custom = cfg.pageText[ref.page]
+                val text = custom ?: projTexts[ref.song]?.getOrNull(ref.page)
+                if (text == null && custom == null) loadProjText(ref.song)
+                showBg(v, Projection.bgFor(this, cfg, ref.page), text ?: "", gen)
+            }
+        }
+    }
+
+    /** Image de fond lue en arrière-plan (la page de la tablette ne doit jamais attendre). */
+    private fun showBg(v: ProjectionView, key: String, text: String, gen: Int) {
+        if (key == Projection.BG_NONE) { v.setContent(null, text); return }
+        projWorker.execute {
+            val bmp = Projection.bitmap(this, key)
+            main.post { if (gen == projGen && !isFinishing) projector.view?.setContent(bmp, text) }
+        }
+    }
+
+    /** Lit une fois le texte de chaque page d'un PDF de la setlist (avec casse et retours à la ligne). */
+    private fun loadProjText(songIndex: Int) {
+        val song = songsShown.getOrNull(songIndex) ?: return
+        if (!song.isPdf) { projTexts[songIndex] = emptyList(); return }
+        if (!projTextPending.add(songIndex)) return
+        val f = Store.file(song)
+        projWorker.execute {
+            val pagesText = Projection.extractPages(this, f)
+            main.post {
+                projTextPending.remove(songIndex)
+                if (isFinishing) return@post
+                projTexts[songIndex] = pagesText
+                if (pages.getOrNull(current)?.song == songIndex) refreshProjection()
+            }
+        }
+    }
+
+    /** Fenêtre « Projecteur » (menu de navigation) : état de l'écran, mode, images. */
+    private fun projectorDialog() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
+        val name = projector.displayName
+        box.addView(subText().apply {
+            setTextColor(TEXT_COLOR)
+            text = if (name != null) "✅ Écran détecté : $name" else
+                "Aucun projecteur détecté pour l'instant.\nBranchez-le en HDMI (adaptateur USB-C vers HDMI) ou connectez-le " +
+                "sans fil (Smart View, Miracast, Cast…) : il est détecté tout seul, même pendant la lecture."
+        })
+        box.addView(subText().apply { text = "Ce que montre le projecteur :"; setPadding(0, dp(12), 0, dp(4)) })
+        var dlg: AlertDialog? = null
+        val modeButtons = ArrayList<android.widget.Button>()
+        fun refreshModes() {
+            val m = Projection.mode(this)
+            Projection.MODES.forEachIndexed { i, k -> modeButtons[i].text = (if (k == m) "● " else "○ ") + Projection.MODE_LABELS[i] }
+        }
+        Projection.MODES.forEachIndexed { i, k ->
+            val b = actionButton("") { Projection.setMode(this, k); refreshModes(); projector.update() }.apply { minHeight = dp(44) }
+            modeButtons.add(b)
+            box.addView(b, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        }
+        refreshModes()
+        box.addView(actionButton("🖼  Image par défaut (tous les titres)…") {
+            Projection.chooseImage(this, "Image par défaut", Projection.defaultBg(this), null,
+                importer = { dlg?.dismiss(); startActivityForResult(Projection.pickIntent(), REQ_PROJ_IMAGE) }) {
+                Projection.setDefaultBg(this, it); refreshProjection()
+            }
+        }.apply { minHeight = dp(44) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+        val song = pages.getOrNull(current)?.let { songsShown.getOrNull(it.song) }
+        if (song != null) box.addView(actionButton("📽  Projection de « ${song.title} »…") {
+            dlg?.dismiss(); closeNav(); Projection.openEditor(this, song)
+        }.apply { minHeight = dp(44) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        dlg = AlertDialog.Builder(this).setTitle("📽  Projecteur")
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setPositiveButton("OK", null).create()
+        dlg.setOnDismissListener { immersive() }
+        dlg.show()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode != REQ_PROJ_IMAGE || resultCode != RESULT_OK || uri == null) return
+        val key = Projection.importImage(this, uri)
+        if (key == null) { toast("Image illisible."); return }
+        Projection.setDefaultBg(this, key)
+        refreshProjection()
     }
 
     companion object {
         const val EXTRA_IDS = "song_ids"
         const val EXTRA_TITLE = "title"
         private const val MAX_RESULTS = 20
+        private const val REQ_PROJ_IMAGE = 41
     }
 }

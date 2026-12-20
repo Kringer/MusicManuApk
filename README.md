@@ -158,6 +158,22 @@ Les titres de la bibliothèque peuvent être notés de 1 à 5 étoiles (appréci
 - Badge « Sûr / Possible / Difficile / Jamais pris » choisi sur la fiche, affiché sur la ligne, filtre « Voir : » dans la liste.
 - Colonnes `inactive`, `inactive_reason`, `chance` (DB v11), incluses dans la sauvegarde.
 
+## Projecteur : paroles et image sur un 2e écran (`Projection.kt`, `ProjectionEditorActivity.kt`)
+
+Brancher un projecteur ou une télé (HDMI via adaptateur USB-C, ou sans fil : Smart View, Miracast, Cast).
+Pendant la lecture, la tablette garde la partition et le projecteur montre sa propre vue (API `Presentation`),
+qui suit la pédale. Sans second écran, rien ne change.
+
+- Lecteur → appui long → « 📽 Projecteur… » : écran détecté, ce que montre le projecteur
+  (**Paroles + image**, Image seule, Page du PDF, Recopie de la tablette = comportement d'avant),
+  image par défaut de tous les titres, et réglages du titre en cours.
+- Bibliothèque ⋮ ou appui long dans une setlist → « 📽 Projection… » : image de fond du titre,
+  et pour chaque page « Image à partir d'ici » (reste jusqu'à la prochaine page qui en change)
+  et « Texte… » (texte lu dans le PDF par défaut, modifiable, ou aucun). Aperçu 16/9 de chaque page.
+- Paroles en blanc avec contour noir, taille calculée pour remplir l'écran ; image recadrée et assombrie.
+- Réglages rangés dans les préférences `settings` (clés `proj_*`) : inclus dans les sauvegardes.
+- Pour tester sans projecteur : Options pour les développeurs → « Simuler des écrans secondaires ».
+
 ## Sauvegarde (⚙ Réglages / sauvegarde)
 
 - « Exporter tout » : un seul fichier `.zip` avec tous les documents, les setlists (et leur ordre),

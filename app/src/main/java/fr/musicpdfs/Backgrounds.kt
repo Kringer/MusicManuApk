@@ -44,7 +44,7 @@ object Backgrounds {
 
     private val cache = HashMap<String, Bitmap?>()
 
-    fun bitmapFor(ctx: Context, key: String): Bitmap? = cache.getOrPut(key) {
+    @Synchronized fun bitmapFor(ctx: Context, key: String): Bitmap? = cache.getOrPut(key) {
         try {
             when {
                 key.startsWith("res:") -> builtins.firstOrNull { it.key == key.removePrefix("res:") }
@@ -58,8 +58,8 @@ object Backgrounds {
         } catch (e: Throwable) { null }
     }
 
-    fun forget(key: String) { cache.remove(key) }
-    fun clearCache() = cache.clear()
+    @Synchronized fun forget(key: String) { cache.remove(key) }
+    @Synchronized fun clearCache() = cache.clear()
 
     fun drawable(ctx: Context, defaultLogoRes: Int): Drawable {
         val c = choice(ctx)
