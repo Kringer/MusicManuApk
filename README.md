@@ -214,6 +214,9 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   ils se choisissent partout comme une ambiance (titre, page, pastille). Clés `dmx_seqs`.
 - **Pastilles** dans le lecteur (en haut, en bas ou masquées, clé `dmx_dots`) : un appui lance l'ambiance ou l'enchaînement ;
   elle reste jusqu'à la prochaine page qui change d'ambiance. On coche « Pastille dans le lecteur » dans chaque ambiance.
+  (v7.4) Chaque pastille porte son nom ; **appui long** = l'enregistrer « à partir de cette page » ; « 🎬 Programmer »
+  (mode répétition, jamais gardé) : un simple appui l'enregistre sur la page. Un repère « 💡 … à partir d'ici » en bas à
+  gauche signale les pages qui changent la lumière (appui long dessus : enlever ce changement).
 - **Appareils** (v7.2, `RigEditorActivity.kt`) : plusieurs appareils branchés à la suite sur le câble DMX (PAR LED, barre LED
   à segments, lettres / enseigne, autre), chacun avec ses canaux, son nombre de projecteurs ou segments, son adresse
   (automatique = juste après le précédent, ou fixe) et son univers. Éditeur visuel : on fait glisser les appareils,

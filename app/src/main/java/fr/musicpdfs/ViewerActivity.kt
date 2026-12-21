@@ -66,6 +66,10 @@ class ViewerActivity : Activity() {
     private var lightAuto: String? = null
     private lateinit var dotsScroll: android.widget.HorizontalScrollView
     private lateinit var dots: LinearLayout
+    /** Repère « 💡 Rouge à partir d'ici » sur les pages qui changent la lumière. */
+    private lateinit var lightMark: TextView
+    /** Mode « 🎬 Programmer les lumières » (répétition) : un appui sur une pastille s'enregistre sur la page. Jamais gardé d'une lecture à l'autre. */
+    private var lightProgram = false
     private lateinit var info: TextView
     private val hideInfo = Runnable { info.animate().alpha(0f).setDuration(400) }
     /** Bandeau « Suivant : … » sur la dernière page d'un titre. */
@@ -165,6 +169,17 @@ class ViewerActivity : Activity() {
             visibility = View.GONE
         }
         root.addView(dotsScroll, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        lightMark = TextView(this).apply {
+            setTextColor(Color.WHITE); textSize = 13f
+            setPadding(dp(10), dp(5), dp(12), dp(5))
+            visibility = View.GONE
+            setOnClickListener {
+                if (lightProgram) removePageLight()
+                else flashInfo("Cette page change la lumière. Appui long pour enlever ce changement.")
+            }
+            setOnLongClickListener { removePageLight(); true }
+        }
+        root.addView(lightMark, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(10); bottomMargin = dp(10) })
         nav = buildNavPanel()
         root.addView(nav, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
@@ -294,6 +309,7 @@ class ViewerActivity : Activity() {
         cache.keys.filter { it < current - 4 || it > current + 4 }.forEach { cache.remove(it) }
         refreshProjection()
         refreshLights()
+        refreshLightMark()
 
         val ref = pages[current]
         val songPages = pages.count { it.song == ref.song }
@@ -972,46 +988,143 @@ class ViewerActivity : Activity() {
         highlightDots()
     }
 
-    /** Rangée de pastilles (en haut ou en bas, selon les réglages des lumières). */
+    /** Affiche le repère si la page en cours change la lumière (ou, en mode programmation, toujours). */
+    private fun refreshLightMark() {
+        if (!::lightMark.isInitialized) return
+        val ref = pages.getOrNull(current)
+        val cfg = ref?.let { lightConfig(it.song) }
+        if (!Lights.enabled(this) || ref == null || cfg == null) { lightMark.visibility = View.GONE; return }
+        val here = cfg.pages[ref.page]
+        when {
+            here != null -> {
+                lightMark.text = "💡 " + Lights.sceneLabel(this, here) + " à partir d'ici" + if (lightProgram) "  ✕" else ""
+                lightMark.background = roundRect(0xCC000000.toInt(), if (lightProgram) RED else 0xFF777777.toInt(), 14, if (lightProgram) 2 else 1)
+                lightMark.visibility = View.VISIBLE
+            }
+            lightProgram -> {
+                lightMark.text = "🎬 Page ${ref.page + 1} : comme avant (" + Lights.sceneLabel(this, Lights.sceneIdFor(this, cfg, ref.page)) + ")"
+                lightMark.background = roundRect(0xCC000000.toInt(), RED, 14, 2)
+                lightMark.visibility = View.VISIBLE
+            }
+            else -> lightMark.visibility = View.GONE
+        }
+    }
+
+    /** Enregistre [id] comme ambiance « à partir de cette page » et l'envoie. */
+    private fun setPageLight(id: String) {
+        val ref = pages.getOrNull(current) ?: return
+        val song = songsShown.getOrNull(ref.song) ?: return
+        val cfg = lightConfig(ref.song) ?: return
+        cfg.pages[ref.page] = id
+        Lights.save(this, song.id, cfg)
+        lightManual = false
+        lightAuto = null
+        refreshLights()
+        refreshLightMark()
+        flashInfo("💡 " + Lights.sceneLabel(this, id) + " enregistrée à partir de la page ${ref.page + 1}")
+    }
+
+    /** Enlève le changement de lumière de la page en cours (elle reprend celle d'avant). */
+    private fun removePageLight() {
+        val ref = pages.getOrNull(current) ?: return
+        val song = songsShown.getOrNull(ref.song) ?: return
+        val cfg = lightConfig(ref.song) ?: return
+        if (cfg.pages.remove(ref.page) == null) return
+        Lights.save(this, song.id, cfg)
+        lightManual = false
+        lightAuto = null
+        refreshLights()
+        refreshLightMark()
+        flashInfo("💡 Page ${ref.page + 1} : comme avant (" + Lights.sceneLabel(this, Lights.sceneIdFor(this, cfg, ref.page)) + ")")
+    }
+
+    private fun setLightProgram(on: Boolean) {
+        if (on && !Lights.enabled(this)) { flashInfo("Activez d'abord l'envoi aux lumières (⚙ Réglages des lumières)."); return }
+        lightProgram = on
+        buildDots()
+        refreshLightMark()
+        flashInfo(if (on) "🎬 Programmation : tournez les pages et touchez une pastille pour l'enregistrer sur la page."
+            else "Programmation terminée : les pastilles changent la lumière sans rien enregistrer.")
+    }
+
+    /**
+     * Rangée de pastilles (en haut ou en bas, selon les réglages des lumières), chacune avec son nom.
+     * Appui : changer la lumière maintenant (en mode programmation : l'enregistrer sur la page).
+     * Appui long : l'enregistrer « à partir de cette page ». « 🎬 » au début : mode programmation.
+     */
     private fun buildDots() {
         dots.removeAllViews()
         val mode = Lights.dotsMode(this)
-        if (!Lights.enabled(this) || mode == Lights.DOTS_OFF) { dotsScroll.visibility = View.GONE; return }
-        val size = dp(if (isPhone) 34 else 42)
+        // en mode programmation, les pastilles s'affichent même si elles sont masquées d'habitude
+        if (!Lights.enabled(this) || (mode == Lights.DOTS_OFF && !lightProgram)) { dotsScroll.visibility = View.GONE; refreshLightMark(); return }
+        val size = dp(if (isPhone) 40 else 50)
+        val itemW = dp(if (isPhone) 62 else 76)
+        fun item(id: String?, circle: View, label: String): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            tag = id
+            addView(circle, LinearLayout.LayoutParams(size, size))
+            addView(TextView(context).apply {
+                text = label
+                setTextColor(Color.WHITE); textSize = if (isPhone) 10f else 12f
+                gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(0, dp(2), 0, 0)
+            }, LinearLayout.LayoutParams(itemW, -2))
+        }
+        // 🎬 mode programmation
+        val prog = TextView(this).apply {
+            gravity = Gravity.CENTER; textSize = if (isPhone) 18f else 22f; text = "🎬"
+            background = roundRect(if (lightProgram) RED_DARK else 0xFF222222.toInt(), if (lightProgram) RED else 0xFF777777.toInt(), 30, if (lightProgram) 3 else 1)
+        }
+        dots.addView(item(null, prog, if (lightProgram) "Programmer ✓" else "Programmer").apply {
+            setOnClickListener { setLightProgram(!lightProgram) }
+            setOnLongClickListener { flashInfo("🎬 Mode programmation : un appui sur une pastille l'enregistre sur la page affichée."); true }
+        })
+        dots.addView(View(this).apply { setBackgroundColor(0xFF555555.toInt()) }, LinearLayout.LayoutParams(dp(1), size).apply { leftMargin = dp(2); rightMargin = dp(4) })
         for (id in Lights.dotIds(this)) {
-            val v = TextView(this).apply {
-                tag = id
+            val circle = TextView(this).apply {
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE); textSize = 14f
                 text = if (id == Lights.OFF) "⏹" else if (Lights.isSequence(context, id)) "🔁" else if (Lights.isScenario(context, id)) "🎛" else ""
-                helpTip(Lights.sceneLabel(context, id))
+            }
+            val name = if (id == Lights.OFF) "Éteint" else Lights.sceneLabel(this, id).removePrefix("🔁 ").removePrefix("🎛 ")
+            dots.addView(item(id, circle, name).apply {
+                contentDescription = Lights.sceneLabel(context, id)
                 setOnClickListener {
+                    if (lightProgram) { setPageLight(id); return@setOnClickListener }
                     lightManual = true
                     Lights.play(this@ViewerActivity, id)
                     highlightDots()
-                    flashInfo("💡 " + Lights.sceneLabel(this@ViewerActivity, id))
+                    flashInfo("💡 " + Lights.sceneLabel(this@ViewerActivity, id) + "  (appui long : l'enregistrer sur cette page)")
                 }
-            }
-            dots.addView(v, LinearLayout.LayoutParams(size, size).apply { leftMargin = dp(5); rightMargin = dp(5) })
+                setOnLongClickListener { setPageLight(id); true }
+            }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(2); rightMargin = dp(2) })
         }
+        dots.background = roundRect(0xAA000000.toInt(), if (lightProgram) RED else 0, 24, if (lightProgram) 2 else 0)
         (dotsScroll.layoutParams as FrameLayout.LayoutParams).apply {
             gravity = (if (mode == Lights.DOTS_BOTTOM) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
-            topMargin = if (mode == Lights.DOTS_TOP) dp(10) else 0
+            topMargin = if (mode != Lights.DOTS_BOTTOM) dp(10) else 0
             bottomMargin = if (mode == Lights.DOTS_BOTTOM) dp(56) else 0
             dotsScroll.layoutParams = this
         }
         dotsScroll.visibility = View.VISIBLE
         highlightDots()
+        refreshLightMark()
     }
 
-    /** Entoure la pastille de l'ambiance en cours. */
+    /** Entoure la pastille de l'ambiance en cours et met son nom en évidence. */
     private fun highlightDots() {
         if (!::dots.isInitialized) return
         val cur = Lights.Output.currentId
         for (i in 0 until dots.childCount) {
-            val v = dots.getChildAt(i)
-            val on = v.tag == cur
-            v.background = Lights.swatch(this, v.tag as String, 30, if (on) Color.WHITE else 0xFF777777.toInt(), if (on) 3 else 1)
+            val item = dots.getChildAt(i) as? LinearLayout ?: continue
+            val id = item.tag as? String ?: continue
+            val on = id == cur
+            item.getChildAt(0).background = Lights.swatch(this, id, 30, if (on) Color.WHITE else 0xFF777777.toInt(), if (on) 4 else 1)
+            (item.getChildAt(1) as TextView).apply {
+                setTypeface(null, if (on) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                setTextColor(if (on) Color.WHITE else 0xFFBBBBBB.toInt())
+            }
         }
     }
 
@@ -1040,8 +1153,12 @@ class ViewerActivity : Activity() {
                     Lights.save(this, song.id, cfg)
                     lightManual = false
                     refreshLights()
+                    refreshLightMark()
                     immersive()
                 }
+            }
+            add(if (lightProgram) "🎬  Terminer la programmation des lumières" else "🎬  Programmer les lumières (répétition : un appui sur une pastille l'enregistre sur la page)") {
+                setLightProgram(!lightProgram)
             }
             add("💡  Lumières de « ${song.title} » (toutes les pages)…") { closeNav(); Lights.openEditor(this, song) }
         }
