@@ -10,6 +10,8 @@
     <!-- Lumières : envoi des ambiances au boîtier Art-Net vers DMX, sur le Wi-Fi local uniquement -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Mode concert (facultatif) : activer « Ne pas déranger » pendant la lecture, une fois autorisé dans Android -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <application
         android:allowBackup="true"
