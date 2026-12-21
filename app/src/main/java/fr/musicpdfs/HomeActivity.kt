@@ -11,13 +11,14 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-/** Écran de démarrage de MusicManu : un grand bouton par module (Setlists, Contacts, Agenda, Groupes, Statistiques). */
+/** Écran de démarrage de MusicManu : un grand bouton par module (Setlists, Contacts, Agenda, Groupes, Statistiques, Éclairage). */
 class HomeActivity : Activity() {
     private lateinit var setlistsInfo: TextView
     private lateinit var contactsInfo: TextView
     private lateinit var agendaInfo: TextView
     private lateinit var bandsInfo: TextView
     private lateinit var statsInfo: TextView
+    private lateinit var lightsInfo: TextView
     /** Raccourcis du moment : setlist du prochain concert, rappel de sauvegarde. */
     private lateinit var shortcuts: LinearLayout
 
@@ -34,6 +35,7 @@ class HomeActivity : Activity() {
         agendaInfo = smallHint("")
         bandsInfo = smallHint("")
         statsInfo = smallHint("")
+        lightsInfo = smallHint("")
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             if (isPhone) setPadding(dp(10), dp(10), dp(10), dp(10)) else setPadding(dp(16), dp(24), dp(16), dp(24))
@@ -54,6 +56,9 @@ class HomeActivity : Activity() {
             addView(module("📊", "Statistiques", "Concerts et cachets par groupe, par lieu, par année ; titres les plus joués", statsInfo) {
                 startActivity(Intent(this@HomeActivity, StatsActivity::class.java))
             })
+            addView(module("💡", "Éclairage", "Boîtier Art-Net, appareils (PAR, barres, lettres…), ambiances et scénarios", lightsInfo) {
+                startActivity(Intent(this@HomeActivity, LightsActivity::class.java))
+            })
         }
         setContentView(ScrollView(this).apply { addView(content) })
     }
@@ -73,6 +78,10 @@ class HomeActivity : Activity() {
         val ofYear = Store.contactEvents.filter { it.date.startsWith(y) }
         statsInfo.text = "$y : ${ofYear.size} concert(s)" + ofYear.mapNotNull { it.fee }.takeIf { it.isNotEmpty() }?.let { " • 💶 " + Concerts.money(it.sum()) }.orEmpty()
         refreshShortcuts()
+        val nDev = Lights.devices(this).size
+        val nTab = Lights.scenarios(this).size
+        lightsInfo.text = (if (Lights.enabled(this)) "Envoi activé" else "Envoi désactivé") +
+            " • $nDev appareil(s) • $nTab scénario(s)"
         bandsInfo.text = if (Store.bands.isEmpty()) "Aucun groupe pour l'instant"
             else Store.bands.sortedBy { it.name.lowercase() }.joinToString(" • ") { b -> b.name + " (" + Store.eventsOfBand(b.id).size + ")" }
     }
