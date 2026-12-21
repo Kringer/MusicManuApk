@@ -70,13 +70,7 @@ class MainActivity : Activity() {
     }
 
     /** ▶ : lance directement la lecture de la setlist (comme « Lire » dans le détail). */
-    private fun play(s: Setlist) {
-        val ids = s.songIds.filter { Store.song(it) != null }
-        if (ids.isEmpty()) { toast("Cette setlist est vide."); return }
-        startActivity(Intent(this, ViewerActivity::class.java)
-            .putExtra(ViewerActivity.EXTRA_IDS, ids.toTypedArray())
-            .putExtra(ViewerActivity.EXTRA_TITLE, s.name))
-    }
+    private fun play(s: Setlist) = Stage.play(this, s)
 
     private fun row(convert: View?, s: Setlist): View {
         val shell = (convert as? FrameLayout) ?: run {

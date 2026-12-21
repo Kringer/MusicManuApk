@@ -29,6 +29,59 @@ class SettingsActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(8), 0, dp(40))
+        }
+        // ---------- Scène : tout ce qui sert en concert ----------
+        content.addView(section("🎤 Scène (lecture en concert)"))
+        fun check(label: String, on: Boolean, onChange: (Boolean) -> Unit) = content.addView(android.widget.CheckBox(this).apply {
+            text = label
+            setTextColor(TEXT_COLOR)
+            isChecked = on
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setOnCheckedChangeListener { _, c -> onChange(c) }
+        })
+        check("PDF en mode sombre par défaut : fond noir, texte blanc (couleurs inversées)", readerDark(this)) { setReaderDark(this, it) }
+        check("Rogner les marges blanches (paroles plus grosses)", Stage.crop(this)) { Stage.setCrop(this, it) }
+        check("En paysage : 2 pages côte à côte", Stage.twoPages(this)) { Stage.setTwoPages(this, it) }
+        check("Annoncer le titre suivant sur la dernière page d'un morceau", Stage.showNext(this)) { Stage.setShowNext(this, it) }
+        check("Mode concert : luminosité au maximum pendant la lecture", Stage.maxBrightness(this)) { Stage.setMaxBrightness(this, it) }
+        if (Stage.dndSupported()) content.addView(android.widget.CheckBox(this).apply {
+            text = "Mode concert : « Ne pas déranger » pendant la lecture (rétabli en sortant)"
+            setTextColor(TEXT_COLOR)
+            isChecked = Stage.dnd(context) && Stage.dndAllowed(context)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setOnCheckedChangeListener { b, c ->
+                Stage.setDnd(context, c)
+                if (c && !Stage.dndAllowed(context)) {
+                    AlertDialog.Builder(this@SettingsActivity).setTitle("« Ne pas déranger »")
+                        .setMessage("Android doit autoriser MusicManu à activer « Ne pas déranger ». Dans l'écran qui s'ouvre, choisissez MusicManu et autorisez, puis revenez ici.")
+                        .setPositiveButton("Ouvrir") { _, _ -> Stage.askDndAccess(this@SettingsActivity) }
+                        .setNegativeButton("Annuler") { _, _ -> b.isChecked = false }
+                        .setCancelable(false).show()
+                }
+            }
+        })
+        content.addView(smallHint("Pendant la lecture, appui long sur la page : titres, verrou du tactile, marges, 2 pages, mode clair / sombre, projecteur, lumières et répétition à blanc.").apply { gravity = android.view.Gravity.START })
+        content.addView(buttonRow(actionButton("💡 Lumières : boîtier et ambiances…") { startActivity(Intent(this, LightsActivity::class.java)) }))
+        content.addView(smallHint("Ambiances des projecteurs LED (couleur, clignotement…) par titre ou à partir d'une page, envoyées en Wi-Fi à un boîtier Art-Net vers DMX. Le projecteur (2e écran) se règle depuis le lecteur.").apply { gravity = android.view.Gravity.START })
+        val backupSection = section("Sauvegarde")
+        content.addView(backupSection)
+        content.addView(smallHint("Exporte TOUT (documents, setlists et leur ordre, tags, contacts et leurs concerts, fonds d'écran, réglages) dans un seul fichier .zip, à réimporter sur une autre tablette ou un téléphone pour retrouver exactement la même chose."))
+        content.addView(smallHint(Stage.lastBackupLabel(this)).apply { setTextColor(TEXT_COLOR) })
+        content.addView(buttonRow(
+            actionButton("📤 Exporter tout") { pickExport() },
+            actionButton("📥 Importer") { pickRestore() }
+        ))
+        content.addView(smallHint("En Bluetooth, d'un appareil à l'autre sans fichier ni Internet : sur l'un « 📶 Recevoir », sur l'autre « 📲 Envoyer ». Les deux appareils doivent être associés en Bluetooth (une seule fois, dans les paramètres d'Android)."))
+        content.addView(buttonRow(
+            actionButton("📲 Envoyer") { BtTransfer.send(this) },
+            actionButton("📶 Recevoir") { BtTransfer.receive(this) { doRestore(it) } }
+        ))
+        tagList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(section("Tags"))
+        content.addView(smallHint("Les tags servent à classer et filtrer la bibliothèque. Chaque tag a une icône et/ou un texte. Appui : modifier."))
+        content.addView(tagList)
+        content.addView(buttonRow(actionButton("＋ Nouveau tag", primary = true) { Tags.edit(this, null) { refreshTags() } }))
+        content.apply {
             addView(section("Fond d'écran"))
             addView(smallHint("Le fond s'applique à l'accueil, à la bibliothèque et aux setlists. Appui long sur une image importée pour la supprimer."))
             addView(choices)
@@ -51,23 +104,6 @@ class SettingsActivity : Activity() {
                 })
             })
         }
-        tagList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(section("Tags"))
-        content.addView(smallHint("Les tags servent à classer et filtrer la bibliothèque. Chaque tag a une icône et/ou un texte. Appui : modifier."))
-        content.addView(tagList)
-        content.addView(buttonRow(actionButton("＋ Nouveau tag", primary = true) { Tags.edit(this, null) { refreshTags() } }))
-        content.addView(section("Lecteur"))
-        content.addView(android.widget.CheckBox(this).apply {
-            text = "PDF en mode sombre par défaut : fond noir, texte blanc (couleurs inversées)"
-            setTextColor(TEXT_COLOR)
-            isChecked = readerDark(context)
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            setOnCheckedChangeListener { _, c -> setReaderDark(context, c) }
-        })
-        content.addView(smallHint("Mode utilisé à chaque ouverture du lecteur. Pendant la lecture, appui long › « mode clair / mode sombre » pour basculer le temps de la lecture.").apply { gravity = android.view.Gravity.START })
-        content.addView(section("Lumières (DMX / Art-Net)"))
-        content.addView(smallHint("Ambiances des projecteurs LED (couleur, clignotement…) par titre ou à partir d'une page, envoyées en Wi-Fi à un boîtier Art-Net vers DMX.").apply { gravity = android.view.Gravity.START })
-        content.addView(buttonRow(actionButton("💡 Lumières : boîtier et ambiances…") { startActivity(Intent(this, LightsActivity::class.java)) }))
         content.addView(section("Contacts : relances"))
         val months = listOf(0, 3, 6, 9, 12, 18, 24)
         fun monthsLabel(m: Int) = if (m == 0) "Jamais (seulement les relances programmées)" else "Après $m mois sans concert ni échange"
@@ -95,18 +131,6 @@ class SettingsActivity : Activity() {
                 compressSongs(Store.songs.toList())
             }
         }))
-        val backupSection = section("Sauvegarde")
-        content.addView(backupSection)
-        content.addView(smallHint("Exporte TOUT (documents, setlists et leur ordre, tags, contacts et leurs concerts, fonds d'écran, réglages) dans un seul fichier .zip, à réimporter sur une autre tablette ou un téléphone pour retrouver exactement la même chose."))
-        content.addView(buttonRow(
-            actionButton("📤 Exporter tout") { pickExport() },
-            actionButton("📥 Importer") { pickRestore() }
-        ))
-        content.addView(smallHint("En Bluetooth, d'un appareil à l'autre sans fichier ni Internet : sur l'un « 📶 Recevoir », sur l'autre « 📲 Envoyer ». Les deux appareils doivent être associés en Bluetooth (une seule fois, dans les paramètres d'Android)."))
-        content.addView(buttonRow(
-            actionButton("📲 Envoyer") { BtTransfer.send(this) },
-            actionButton("📶 Recevoir") { BtTransfer.receive(this) { doRestore(it) } }
-        ))
         content.addView(section("À propos"))
         content.addView(smallHint("MusicManu — version ${appVersion()}\nApplication 100 % hors ligne (les lumières passent seulement par le Wi-Fi local). Lecture du texte des PDF : PdfBox-Android (licence Apache 2.0).\nMises à jour : github.com/Kringer/MusicManuApk (Releases), à suivre avec Obtainium.").apply {
             textSize = 14f; setTextColor(TEXT_COLOR)
@@ -249,6 +273,7 @@ class SettingsActivity : Activity() {
                     Backup.BANDS -> " : ${Store.bands.size} groupe(s)"
                     else -> ""
                 } } + "\nTaille du fichier : $mo"
+                if (problems.isEmpty() && parts.containsAll(Backup.ALL)) Stage.markBackupDone(this)
                 if (problems.isEmpty()) "✅ Sauvegarde créée et vérifiée (relue et comparée à l'application) :\n$counts"
                 else "⚠️ Sauvegarde créée mais la vérification a trouvé des problèmes :\n• " + problems.take(10).joinToString("\n• ")
             } catch (e: Throwable) { "❌ Échec de l'export : ${e.message ?: e.javaClass.simpleName}\n\nAucune sauvegarde valide n'a été créée. Essayez un autre dossier (par ex. Téléchargements, sur la mémoire de la tablette)." }

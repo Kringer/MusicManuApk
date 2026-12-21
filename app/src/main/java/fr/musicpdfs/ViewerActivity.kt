@@ -68,11 +68,58 @@ class ViewerActivity : Activity() {
     private lateinit var dots: LinearLayout
     private lateinit var info: TextView
     private val hideInfo = Runnable { info.animate().alpha(0f).setDuration(400) }
+    /** Bandeau « Suivant : … » sur la dernière page d'un titre. */
+    private lateinit var nextInfo: TextView
+    /** Première page de chaque titre (index global). */
+    private val songFirst = ArrayList<Int>()
+
+    // Réglages « Scène » (gardés pour les prochaines lectures quand on les change ici)
+    private var crop = false
+    private var twoPages = false
+    /** Zone utile de chaque page (fractions gauche, haut, droite, bas) : accès uniquement depuis worker. */
+    private val cropBoxes = HashMap<Long, FloatArray?>()
+
+    /** Clé de la position de reprise (setlist ou liste de titres). */
+    private var resumeKey = ""
+    private var backPressedAt = 0L
+
+    // Verrou du tactile : seule la pédale tourne les pages
+    private var touchLocked = false
+    /** Appareils (pédale, boutons de volume…) qui ont tourné une page pendant cette lecture. */
+    private val pedalDevices = HashSet<Int>()
+    private val unlockByHold = Runnable { unlockTouch("🔓 Tactile déverrouillé") }
+    private var holdUnlocked = false
+    private val inputListener = object : android.hardware.input.InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) {}
+        override fun onInputDeviceChanged(deviceId: Int) {}
+        override fun onInputDeviceRemoved(deviceId: Int) {
+            if (pedalDevices.remove(deviceId) && touchLocked) unlockTouch("🔓 Pédale déconnectée : tactile déverrouillé")
+        }
+    }
+
+    // Répétition à blanc : les pages défilent seules (lumières et projecteur suivent)
+    private var rehearsing = false
+    private val rehearsalStep = object : Runnable {
+        override fun run() {
+            if (!rehearsing) return
+            if (spreadEnd(current) >= pages.size - 1) { stopRehearsal("Répétition terminée"); return }
+            next()
+            main.postDelayed(this, Stage.rehearsalSeconds(this@ViewerActivity) * 1000L)
+        }
+    }
+
+    /** Mode « Ne pas déranger » d'avant la lecture (à rétablir en sortant), null si rien n'a été changé. */
+    private var dndBefore: Int? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Store.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_FULLSCREEN)
+        // Mode concert (⚙ Réglages › Scène) : luminosité au maximum, « Ne pas déranger »
+        if (Stage.maxBrightness(this)) window.attributes = window.attributes.apply { screenBrightness = 1f }
+        if (Stage.dnd(this)) dndBefore = Stage.dndOn(this)
+        crop = Stage.crop(this)
+        twoPages = Stage.twoPages(this)
 
         image = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -87,11 +134,23 @@ class ViewerActivity : Activity() {
             setPadding(dp(14), dp(6), dp(14), dp(6))
             text = "Chargement…"
         }
+        nextInfo = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            background = roundRect(0xC0000000.toInt(), 0x99E53935.toInt(), 10, 1)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            maxWidth = resources.displayMetrics.widthPixels / 2
+            visibility = View.GONE
+        }
         val root = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
             addView(image, FrameLayout.LayoutParams(-1, -1))
             addView(info, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                 bottomMargin = dp(12)
+            })
+            addView(nextInfo, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(8); rightMargin = dp(8)
             })
         }
         // Pastilles de couleur des lumières (visibles seulement si les lumières sont activées)
@@ -122,15 +181,20 @@ class ViewerActivity : Activity() {
             }
             override fun onLongPress(e: MotionEvent) { openNav() }
         })
-        image.setOnTouchListener { _, ev -> gestures.onTouchEvent(ev); true }
+        image.setOnTouchListener { _, ev -> onPageTouch(ev, gestures); true }
+        (getSystemService(INPUT_SERVICE) as android.hardware.input.InputManager).registerInputDeviceListener(inputListener, main)
 
         TextIndex.indexMissing(this)
         val ids = intent.getStringArrayExtra(EXTRA_IDS) ?: emptyArray()
+        resumeKey = intent.getStringExtra(EXTRA_KEY) ?: ("ids_" + ids.joinToString(",").hashCode())
+        val startSong = intent.getIntExtra(EXTRA_START, 0)
+        val askResume = intent.getBooleanExtra(EXTRA_ASK_RESUME, false)
         worker.execute {
             val loadedTitles = ArrayList<String>()
             val loadedSongs = ArrayList<Song>()
             val loadedPages = ArrayList<PageRef>()
-            for (id in ids) {
+            val loadedFrom = ArrayList<Int>() // place de chaque titre chargé dans la liste reçue
+            for ((idx, id) in ids.withIndex()) {
                 val song = Store.song(id) ?: continue
                 val f = Store.file(song)
                 if (!f.exists()) continue
@@ -147,12 +211,22 @@ class ViewerActivity : Activity() {
                 }
                 loadedTitles.add(song.title)
                 loadedSongs.add(song)
+                loadedFrom.add(idx)
             }
             main.post {
+                if (isFinishing) return@post
                 titles.addAll(loadedTitles)
                 songsShown.addAll(loadedSongs)
                 pages.addAll(loadedPages)
-                if (pages.isEmpty()) { toast("Aucune page à afficher."); finish() } else show(0)
+                for (i in titles.indices) songFirst.add(pages.indexOfFirst { it.song == i })
+                if (pages.isEmpty()) { toast("Aucune page à afficher."); finish(); return@post }
+                // Lecture depuis un titre de la setlist : les titres d'avant restent accessibles
+                val startLoaded = loadedFrom.indexOfFirst { it >= startSong }
+                val start = songFirst.getOrNull(startLoaded)?.takeIf { it >= 0 } ?: 0
+                // Position d'avant lue AVANT d'afficher la 1re page (qui l'écrase)
+                val saved = if (askResume) Stage.resume(this, resumeKey) else null
+                show(start)
+                if (saved != null) offerResume(saved)
             }
         }
     }
@@ -174,40 +248,68 @@ class ViewerActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        // Rotation : on redessine à la nouvelle taille
-        generation++
-        cache.clear()
-        if (pages.isNotEmpty()) image.post { show(current) }
+        // Rotation : on redessine à la nouvelle taille (et 2 pages côte à côte en paysage)
+        redraw()
     }
 
     // ---------- Navigation ----------
 
+    /** Deux pages côte à côte : réglage activé et tablette en paysage. */
+    private fun spread() = twoPages && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    /** Page de gauche de la double page qui contient [i] (les doubles pages partent du début de chaque titre). */
+    private fun spreadStart(i: Int): Int {
+        if (!spread() || i !in pages.indices) return i
+        val first = songFirst.getOrNull(pages[i].song) ?: return i
+        return first + ((i - first) / 2) * 2
+    }
+
+    /** Dernière page affichée quand [i] est la page de gauche. */
+    private fun spreadEnd(i: Int): Int {
+        val s = spreadStart(i)
+        return if (spread() && s + 1 < pages.size && pages[s + 1].song == pages[s].song) s + 1 else s
+    }
+
     private fun next() {
         if (pages.isEmpty()) return
-        if (current < pages.size - 1) show(current + 1) else flashInfo("Fin de la setlist")
+        val e = spreadEnd(current)
+        if (e < pages.size - 1) show(e + 1) else flashInfo("Fin de la setlist")
     }
 
     private fun previous() {
         if (pages.isEmpty()) return
-        if (current > 0) show(current - 1) else flashInfo("Début")
+        if (current > 0) show(spreadStart(current - 1)) else flashInfo("Début")
     }
 
     private fun show(index: Int) {
-        current = index
-        val cached = cache[index]
-        if (cached != null) image.setImageBitmap(cached) else request(index)
+        if (pages.isEmpty()) return
+        current = spreadStart(index.coerceIn(0, pages.size - 1))
+        val cached = cache[current]
+        if (cached != null) image.setImageBitmap(cached) else request(current)
         // Pré-calcule les pages voisines pour un changement instantané
-        if (index + 1 < pages.size) request(index + 1)
-        if (index - 1 >= 0) request(index - 1)
+        val e = spreadEnd(current)
+        if (e + 1 < pages.size) request(spreadStart(e + 1))
+        if (current - 1 >= 0) request(spreadStart(current - 1))
         // Libère les pages éloignées
-        cache.keys.filter { it < index - 2 || it > index + 2 }.forEach { cache.remove(it) }
+        cache.keys.filter { it < current - 4 || it > current + 4 }.forEach { cache.remove(it) }
         refreshProjection()
         refreshLights()
 
-        val ref = pages[index]
+        val ref = pages[current]
         val songPages = pages.count { it.song == ref.song }
-        val pageInfo = if (songPages > 1) "  •  page ${ref.page + 1}/$songPages" else ""
+        val pageInfo = when {
+            songPages <= 1 -> ""
+            e > current -> "  •  pages ${ref.page + 1}-${pages[e].page + 1}/$songPages"
+            else -> "  •  page ${ref.page + 1}/$songPages"
+        }
         flashInfo("${ref.song + 1}/${titles.size}  •  ${titles[ref.song]}$pageInfo")
+        // Dernière page d'un titre : on annonce le suivant
+        val nextSong = pages.getOrNull(e + 1)?.song
+        if (Stage.showNext(this) && nextSong != null && nextSong != pages[e].song) {
+            nextInfo.text = "▶ Suivant : ${nextSong + 1}. ${titles[nextSong]}"
+            nextInfo.visibility = View.VISIBLE
+        } else nextInfo.visibility = View.GONE
+        Stage.saveResume(this, resumeKey, songsShown[ref.song].id, ref.page)
     }
 
     private val pending = HashSet<Int>()
@@ -216,30 +318,77 @@ class ViewerActivity : Activity() {
         if (cache.containsKey(index) || !pending.add(index)) return
         val gen = generation
         val size = screenSize()
-        val ref = pages[index]
+        val left = pages[index]
+        val right = spreadEnd(index).takeIf { it > index }?.let { pages[it] }
+        val cropNow = crop
         worker.execute {
-            val bmp = try { render(ref, size.x, size.y) } catch (e: Throwable) { null }
+            val bmp = try {
+                if (right == null) render(left, size.x, size.y, cropNow)
+                else renderSpread(left, right, size.x, size.y, cropNow)
+            } catch (e: Throwable) { null }
             main.post {
                 pending.remove(index)
-                if (bmp == null || gen != generation || isFinishing) return@post
-                if (Math.abs(index - current) <= 2) cache[index] = bmp
+                if (isFinishing) return@post
+                // Dessinée avec d'anciens réglages (rotation, marges…) : on la redessine si elle est à l'écran
+                if (gen != generation) { if (index == current) request(index); return@post }
+                if (bmp == null) return@post
+                if (Math.abs(index - current) <= 4) cache[index] = bmp
                 if (index == current) image.setImageBitmap(bmp)
             }
         }
     }
 
-    /** Dessine une page à la taille de l'écran (appelé sur le thread worker). */
-    private fun render(ref: PageRef, maxW: Int, maxH: Int): Bitmap? {
-        imageFiles.getOrNull(ref.song)?.let { return Docs.decodeImage(it, maxW, maxH) }
+    /** Deux pages côte à côte sur une seule image (appelé sur le thread worker). */
+    private fun renderSpread(left: PageRef, right: PageRef, maxW: Int, maxH: Int, crop: Boolean): Bitmap? {
+        val gap = dp(6)
+        val half = (maxW - gap) / 2
+        val a = render(left, half, maxH, crop) ?: return null
+        val b = render(right, half, maxH, crop) ?: return a
+        val out = Bitmap.createBitmap(a.width + gap + b.width, maxOf(a.height, b.height), Bitmap.Config.ARGB_8888)
+        out.eraseColor(Color.WHITE)
+        val c = android.graphics.Canvas(out)
+        c.drawBitmap(a, 0f, ((out.height - a.height) / 2).toFloat(), null)
+        c.drawBitmap(b, (a.width + gap).toFloat(), ((out.height - b.height) / 2).toFloat(), null)
+        a.recycle(); b.recycle()
+        return out
+    }
+
+    /** Dessine une page à la taille de l'écran, marges blanches rognées si [crop] (appelé sur le thread worker). */
+    private fun render(ref: PageRef, maxW: Int, maxH: Int, crop: Boolean = false): Bitmap? {
+        imageFiles.getOrNull(ref.song)?.let { f ->
+            val bmp = Docs.decodeImage(f, maxW, maxH) ?: return null
+            if (!crop) return bmp
+            val box = contentBox(bmp) ?: return bmp
+            val x = (box[0] * bmp.width).toInt(); val y = (box[1] * bmp.height).toInt()
+            val w = ((box[2] - box[0]) * bmp.width).toInt().coerceIn(1, bmp.width - x)
+            val h = ((box[3] - box[1]) * bmp.height).toInt().coerceIn(1, bmp.height - y)
+            return Bitmap.createBitmap(bmp, x, y, w, h)
+        }
         val r = renderers.getOrNull(ref.song) ?: return null
         val page = r.openPage(ref.page)
         try {
-            val scale = minOf(maxW.toFloat() / page.width, maxH.toFloat() / page.height)
-            val w = maxOf(1, (page.width * scale).toInt())
-            val h = maxOf(1, (page.height * scale).toInt())
+            val pw = page.width.toFloat(); val ph = page.height.toFloat()
+            val box = if (crop) cropBoxes.getOrPut(ref.song.toLong() shl 32 or ref.page.toLong()) {
+                // Petite image d'essai pour trouver où se trouve le texte
+                val tw = 300; val th = maxOf(1, (300 * ph / pw).toInt())
+                val probe = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888)
+                probe.eraseColor(Color.WHITE)
+                page.render(probe, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                contentBox(probe).also { probe.recycle() }
+            } else null
+            val l = (box?.get(0) ?: 0f) * pw; val t = (box?.get(1) ?: 0f) * ph
+            val cw = ((box?.get(2) ?: 1f) - (box?.get(0) ?: 0f)) * pw
+            val ch = ((box?.get(3) ?: 1f) - (box?.get(1) ?: 0f)) * ph
+            val scale = minOf(maxW / cw, maxH / ch)
+            val w = maxOf(1, (cw * scale).toInt())
+            val h = maxOf(1, (ch * scale).toInt())
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             bmp.eraseColor(Color.WHITE)
-            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            val m = if (box == null) null else android.graphics.Matrix().apply {
+                postScale(scale, scale)
+                postTranslate(-l * scale, -t * scale)
+            }
+            page.render(bmp, null, m, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             return bmp
         } finally {
             page.close()
@@ -287,9 +436,131 @@ class ViewerActivity : Activity() {
         val isNext = isNextKey(keyCode)
         val isPrev = isPrevKey(keyCode)
         if (!isNext && !isPrev) return super.onKeyDown(keyCode, event)
+        // Appareil qui tourne les pages (pédale…) : s'il se déconnecte, le tactile est déverrouillé
+        event.device?.let { if (!it.isVirtual) pedalDevices.add(it.id) }
+        // Pendant la répétition à blanc : la pédale arrête le défilement
+        if (rehearsing) { if (event.repeatCount == 0) stopRehearsal("Répétition arrêtée"); return true }
         // Pédale maintenue appuyée : on ne tourne qu'une seule page
         if (event.repeatCount == 0) { if (isNext) next() else previous() }
         return true
+    }
+
+    /** Retour : il faut appuyer deux fois pour quitter (un appui par erreur en concert ne coupe pas la lecture). */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (navOpen()) { closeNav(); return }
+        if (rehearsing) { stopRehearsal("Répétition arrêtée"); return }
+        val now = System.currentTimeMillis()
+        if (pages.isEmpty() || now - backPressedAt < 2500) { @Suppress("DEPRECATION") super.onBackPressed(); return }
+        backPressedAt = now
+        flashInfo("Appuyez encore sur Retour pour quitter la lecture")
+    }
+
+    // ---------- Tactile : appuis, verrou ----------
+
+    private fun onPageTouch(ev: MotionEvent, gestures: GestureDetector) {
+        if (rehearsing) {
+            if (ev.actionMasked == MotionEvent.ACTION_UP) stopRehearsal("Répétition arrêtée")
+            return
+        }
+        if (!touchLocked) { gestures.onTouchEvent(ev); return }
+        // Verrouillé : seul un appui maintenu 2 secondes déverrouille
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { holdUnlocked = false; main.postDelayed(unlockByHold, 2000) }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                main.removeCallbacks(unlockByHold)
+                if (!holdUnlocked) flashInfo("🔒 Tactile verrouillé : gardez le doigt appuyé 2 s pour déverrouiller")
+            }
+        }
+    }
+
+    /** Pédales et claviers branchés (Bluetooth, USB). */
+    private fun externalKeyDevices(): List<Int> = android.view.InputDevice.getDeviceIds().filter { id ->
+        val d = android.view.InputDevice.getDevice(id) ?: return@filter false
+        !d.isVirtual && d.keyboardType != android.view.InputDevice.KEYBOARD_TYPE_NONE &&
+            (android.os.Build.VERSION.SDK_INT < 29 || d.isExternal)
+    }
+
+    /** Une pédale (ou un clavier) est-elle connectée ? On retient alors ses appareils pour le déverrouillage automatique. */
+    private fun pedalConnected(): Boolean {
+        pedalDevices.retainAll { android.view.InputDevice.getDevice(it) != null }
+        pedalDevices.addAll(externalKeyDevices())
+        return pedalDevices.isNotEmpty()
+    }
+
+    private fun lockTouch() {
+        if (!pedalConnected()) {
+            AlertDialog.Builder(this).setTitle("🔒 Verrouiller le tactile")
+                .setMessage("Aucune pédale détectée.\n\nAppuyez une fois sur la pédale pour tourner une page, puis réessayez : " +
+                    "le verrou n'est possible que si la pédale répond.")
+                .setPositiveButton("OK", null).create().apply { setOnDismissListener { immersive() } }.show()
+            return
+        }
+        touchLocked = true
+        refreshLockButton()
+        closeNav()
+        flashInfo("🔒 Tactile verrouillé : seule la pédale tourne les pages. Doigt appuyé 2 s pour déverrouiller.")
+    }
+
+    private fun unlockTouch(msg: String) {
+        main.removeCallbacks(unlockByHold)
+        if (!touchLocked) return
+        touchLocked = false
+        holdUnlocked = true
+        flashInfo(msg)
+        refreshLockButton()
+    }
+
+    // ---------- Répétition à blanc ----------
+
+    private fun rehearsalDialog() {
+        val secs = listOf(3, 5, 8, 12, 20, 30)
+        val cur = Stage.rehearsalSeconds(this)
+        AlertDialog.Builder(this).setTitle("⏯  Répétition à blanc")
+            .setSingleChoiceItems(secs.map { "$it secondes par page" }.toTypedArray(), secs.indexOf(cur).coerceAtLeast(0)) { d, i ->
+                Stage.setRehearsalSeconds(this, secs[i]); d.dismiss(); startRehearsal()
+            }
+            .setNegativeButton("Annuler", null)
+            .create().apply { setOnDismissListener { immersive() } }.show()
+    }
+
+    private fun startRehearsal() {
+        closeNav()
+        rehearsing = true
+        flashInfo("⏯ Répétition : les pages défilent seules (lumières et projecteur suivent). Touchez l'écran ou la pédale pour arrêter.")
+        main.removeCallbacks(rehearsalStep)
+        main.postDelayed(rehearsalStep, Stage.rehearsalSeconds(this) * 1000L)
+    }
+
+    private fun stopRehearsal(msg: String) {
+        rehearsing = false
+        main.removeCallbacks(rehearsalStep)
+        flashInfo(msg)
+    }
+
+    // ---------- Reprise ----------
+
+    /** Propose de reprendre là où la lecture s'était arrêtée (moins de 24 h avant). */
+    private fun offerResume(r: Stage.Resume) {
+        if (System.currentTimeMillis() - r.time > 24 * 3_600_000L) return
+        val songIndex = songsShown.indexOfFirst { it.id == r.songId }
+        if (songIndex < 0) return
+        val count = pages.count { it.song == songIndex }
+        val target = songFirst[songIndex] + r.page.coerceIn(0, maxOf(0, count - 1))
+        if (target <= current || target >= pages.size - 1) return
+        val mins = ((System.currentTimeMillis() - r.time) / 60_000L).toInt()
+        val ago = when { mins < 1 -> "à l'instant"; mins < 60 -> "il y a $mins min"; else -> "il y a ${mins / 60} h" }
+        val dlg = AlertDialog.Builder(this).setTitle("Reprendre la lecture ?")
+            .setMessage("Arrêtée $ago à « ${titles[songIndex]} », page ${pages[target].page + 1}.")
+            .setPositiveButton("Reprendre") { _, _ -> show(target) }
+            .setNegativeButton("Depuis le début", null)
+            .create()
+        // La pédale ferme la question (on reste au début) sans cliquer un bouton par erreur
+        dlg.setOnKeyListener { d, code, ev ->
+            if (isNextKey(code) || isPrevKey(code)) { if (ev.action == KeyEvent.ACTION_UP) d.dismiss(); true } else false
+        }
+        dlg.setOnDismissListener { immersive() }
+        dlg.show()
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
@@ -318,6 +589,39 @@ class ViewerActivity : Activity() {
     private var darkButton: android.widget.Button? = null
     /** Mode du moment : part du réglage par défaut (Réglages › Lecteur), bascule rapide ici. */
     private var dark = true
+
+    private var lockButton: android.widget.Button? = null
+    private var cropButton: android.widget.Button? = null
+    private var twoButton: android.widget.Button? = null
+
+    private fun refreshLockButton() {
+        lockButton?.text = if (touchLocked) "🔓 Déverrouiller" else "🔒 Verrouiller le tactile"
+    }
+
+    private fun refreshViewButtons() {
+        cropButton?.text = (if (crop) "✅" else "⬜") + " Rogner les marges"
+        twoButton?.text = (if (twoPages) "✅" else "⬜") + " 2 pages (paysage)"
+    }
+
+    /** Redessine tout (rotation, marges, 2 pages). */
+    private fun redraw() {
+        generation++
+        cache.clear()
+        if (pages.isNotEmpty()) image.post { show(current) }
+    }
+
+    /** Liste des titres : un appui va au début du morceau. */
+    private fun titlesDialog() {
+        if (titles.isEmpty()) return
+        val curSong = pages.getOrNull(current)?.song ?: -1
+        val labels = titles.mapIndexed { i, t -> (if (i == curSong) "▶ " else "") + "${i + 1}. $t" }
+        val dlg = AlertDialog.Builder(this).setTitle("🎵  Titres")
+            .setItems(labels.toTypedArray()) { _, i -> jump(songFirst[i]); closeNav() }
+            .setNegativeButton("Annuler", null).create()
+        dlg.setOnDismissListener { immersive() }
+        dlg.show()
+        if (curSong > 2) dlg.listView?.setSelection(curSong - 2)
+    }
 
     private fun refreshDarkButton() {
         darkButton?.text = if (dark) "☀ Passer en mode clair (fond blanc)" else "🌙 Passer en mode sombre (fond noir)"
@@ -349,6 +653,28 @@ class ViewerActivity : Activity() {
                 setOnClickListener { closeNav() }
             })
         })
+        // Titres de la setlist / verrou du tactile
+        lockButton = actionButton("") { if (touchLocked) unlockTouch("🔓 Tactile déverrouillé") else lockTouch() }.apply { minHeight = dp(44) }
+        refreshLockButton()
+        panel.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(actionButton("🎵 Titres…") { titlesDialog() }.apply { minHeight = dp(44) }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(lockButton, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        // Affichage : marges rognées / 2 pages côte à côte (gardés pour les prochaines lectures)
+        cropButton = actionButton("") {
+            crop = !crop; Stage.setCrop(this, crop); refreshViewButtons(); redraw()
+        }.apply { minHeight = dp(44) }
+        twoButton = actionButton("") {
+            twoPages = !twoPages; Stage.setTwoPages(this, twoPages); refreshViewButtons(); redraw()
+            if (twoPages && !spread()) flashInfo("2 pages côte à côte : tournez la tablette en paysage")
+        }.apply { minHeight = dp(44) }
+        refreshViewButtons()
+        panel.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(cropButton, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(twoButton, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Mode sombre (couleurs inversées) / mode clair
         darkButton = actionButton("") { dark = !dark; applyDark(); refreshDarkButton(); refreshProjection() }.apply { minHeight = dp(44) }
         refreshDarkButton()
@@ -358,6 +684,9 @@ class ViewerActivity : Activity() {
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Lumières (ambiances DMX / Art-Net)
         panel.addView(actionButton("💡  Lumières (ambiance de cette page)…") { lightsDialog() }.apply { minHeight = dp(44) },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        // Répétition à blanc
+        panel.addView(actionButton("⏯  Répétition à blanc (les pages défilent seules)…") { rehearsalDialog() }.apply { minHeight = dp(44) },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Ligne 2 : curseur rapide
         navSeekLabel = subText().apply { setPadding(dp(4), dp(8), dp(4), 0); setTextColor(TEXT_COLOR) }
@@ -483,9 +812,8 @@ class ViewerActivity : Activity() {
 
     private fun jump(index: Int) {
         if (pages.isEmpty()) return
-        val i = index.coerceIn(0, pages.size - 1)
-        show(i)
-        if (navOpen()) navSeek.progress = i
+        show(index.coerceIn(0, pages.size - 1))
+        if (navOpen()) navSeek.progress = current
     }
 
     override fun onStart() {
@@ -513,6 +841,9 @@ class ViewerActivity : Activity() {
         generation++
         projGen++
         projector.stop()
+        rehearsing = false
+        (getSystemService(INPUT_SERVICE) as android.hardware.input.InputManager).unregisterInputDeviceListener(inputListener)
+        dndBefore?.let { Stage.dndRestore(this, it) }
         main.removeCallbacksAndMessages(null)
         worker.execute { renderers.forEach { it?.close() }; renderers.clear() }
         worker.shutdown()
@@ -737,6 +1068,43 @@ class ViewerActivity : Activity() {
     companion object {
         const val EXTRA_IDS = "song_ids"
         const val EXTRA_TITLE = "title"
+        /** Titre (place dans EXTRA_IDS) où commencer ; les titres d'avant restent accessibles. */
+        const val EXTRA_START = "start"
+        /** Clé de la position de reprise (par défaut : la liste des titres). */
+        const val EXTRA_KEY = "resume_key"
+        /** Proposer de reprendre là où la lecture s'était arrêtée. */
+        const val EXTRA_ASK_RESUME = "ask_resume"
+
+        /**
+         * Zone utile d'une page (fractions gauche, haut, droite, bas), avec une petite marge ;
+         * null si rogner ne fait presque rien gagner ou si la page est (presque) vide.
+         */
+        fun contentBox(bmp: Bitmap): FloatArray? {
+            val w = bmp.width; val h = bmp.height
+            if (w < 8 || h < 8) return null
+            val px = IntArray(w * h)
+            bmp.getPixels(px, 0, w, 0, 0, w, h)
+            val rows = IntArray(h); val cols = IntArray(w)
+            for (y in 0 until h) {
+                val o = y * w
+                for (x in 0 until w) {
+                    val c = px[o + x]
+                    val lum = (((c shr 16) and 0xFF) * 3 + ((c shr 8) and 0xFF) * 6 + (c and 0xFF)) / 10
+                    if (lum < 200) { rows[y]++; cols[x]++ }
+                }
+            }
+            // Quelques points isolés (poussière d'un scan) ne comptent pas
+            val rowMin = maxOf(1, w / 150); val colMin = maxOf(1, h / 150)
+            val top = rows.indexOfFirst { it >= rowMin }; val bottom = rows.indexOfLast { it >= rowMin }
+            val left = cols.indexOfFirst { it >= colMin }; val right = cols.indexOfLast { it >= colMin }
+            if (top < 0 || left < 0) return null
+            val mx = 0.02f * w; val my = 0.02f * h
+            val l = ((left - mx) / w).coerceAtLeast(0f); val r = ((right + 1 + mx) / w).coerceAtMost(1f)
+            val t = ((top - my) / h).coerceAtLeast(0f); val b = ((bottom + 1 + my) / h).coerceAtMost(1f)
+            if (r - l < 0.15f || b - t < 0.1f) return null      // presque rien sur la page
+            if ((r - l) * (b - t) > 0.9f) return null            // rien à gagner
+            return floatArrayOf(l, t, r, b)
+        }
         private const val MAX_RESULTS = 20
         private const val REQ_PROJ_IMAGE = 41
         private const val SAME_LIGHT = "__same"
