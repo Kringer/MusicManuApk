@@ -429,13 +429,8 @@ class SetlistActivity : Activity() {
     private fun validIds() = setlist.songIds.filter { Store.song(it) != null }
 
     private fun play(fromIndex: Int) {
-        val ids = setlist.songIds.drop(fromIndex).filter { Store.song(it) != null }
-        if (ids.isEmpty()) { toast("Ajoutez d'abord des titres."); return }
-        startActivity(
-            Intent(this, ViewerActivity::class.java)
-                .putExtra(ViewerActivity.EXTRA_IDS, ids.toTypedArray())
-                .putExtra(ViewerActivity.EXTRA_TITLE, setlist.name)
-        )
+        if (validIds().isEmpty()) { toast("Ajoutez d'abord des titres."); return }
+        Stage.play(this, setlist, fromIndex)
     }
 
     // ---------- Export d'un PDF unique ----------

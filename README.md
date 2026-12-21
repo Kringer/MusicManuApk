@@ -26,7 +26,7 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
    titres. On réordonne en faisant glisser la poignée ≡, on retire avec ✕.
    
 3. **▶ Lire** : tous les documents de la setlist s'enchaînent comme un seul document, en plein écran.
-   Appuyer sur un titre de la liste lance la lecture à partir de ce titre.
+   Appuyer sur un titre de la liste lance la lecture à partir de ce titre (les titres d'avant restent accessibles).
    Dans le lecteur : appui court ou glissement = page suivante / précédente ;
    **appui long = menu de navigation** (début, fin, curseur rapide sur toutes les pages,
    recherche d'un mot : 3 lettres minimum, jusqu'à 20 miniatures des pages trouvées,
@@ -46,6 +46,31 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
 - Fenêtre « Ajouter » d'une setlist : recherche + filtre par type, on touche les documents à ajouter.
 - Appui long sur une ligne (bibliothèque ou setlists) : mode sélection multiple,
   avec « Tout » et « Supprimer » (et « Renommer » / « Dupliquer » quand une seule ligne est cochée).
+
+## Scène (v7.1)
+
+- **Retour sécurisé** : dans le lecteur, il faut appuyer deux fois sur Retour pour quitter.
+- **Reprise** : la position est retenue ; en relançant une setlist depuis le début (moins de 24 h après),
+  l'app propose « Reprendre » à la page où la lecture s'était arrêtée.
+- **Lire à partir d'un titre** : toute la setlist est chargée, on peut revenir aux titres d'avant.
+- **Verrou du tactile** (appui long › « 🔒 Verrouiller le tactile ») : seule la pédale (et les boutons de volume)
+  tourne les pages. Possible seulement si une pédale est connectée. Déverrouillage : doigt appuyé 2 s sur la page,
+  ou automatiquement si la pédale se déconnecte (piles vides…). Retour reste utilisable.
+- **Titre suivant** : bandeau « ▶ Suivant : … » en haut à droite sur la dernière page d'un morceau.
+- **🎵 Titres…** dans le menu du lecteur : aller directement au début d'un morceau.
+- **Rogner les marges** : les marges blanches des pages sont coupées, le texte est plus gros (zone utile détectée
+  sur une petite image d'essai de chaque page).
+- **2 pages côte à côte** en paysage (doubles pages à partir du début de chaque titre ; la pédale avance de 2 pages).
+- **⏯ Répétition à blanc** : les pages défilent seules (3 à 30 s par page) pour vérifier lumières et projecteur ;
+  un appui ou la pédale arrête.
+- **Mode concert** (Réglages › Scène) : luminosité au maximum et/ou « Ne pas déranger » pendant la lecture
+  (autorisation Android demandée une fois ; le mode d'avant est rétabli en sortant).
+- **Accueil** : bouton « ▶ Ce soir / date : setlist » qui lance la setlist du prochain concert ; rappel de sauvegarde
+  après 30 jours sans « Exporter tout » (repoussable de 7 jours).
+- Réglages regroupés : « 🎤 Scène » en premier, puis Sauvegarde, puis le reste.
+- Clés : `reader_crop`, `reader_two_pages`, `reader_next_title`, `reader_max_brightness`, `reader_dnd`,
+  `reader_rehearsal_s` (préférences `settings`, sauvegardées) ; reprise et date de sauvegarde dans les
+  préférences `local` (propres à l'appareil, non sauvegardées). Code : `Stage.kt`.
 
 ## Pédale Bluetooth
 

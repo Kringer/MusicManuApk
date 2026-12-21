@@ -18,6 +18,8 @@ class HomeActivity : Activity() {
     private lateinit var agendaInfo: TextView
     private lateinit var bandsInfo: TextView
     private lateinit var statsInfo: TextView
+    /** Raccourcis du moment : setlist du prochain concert, rappel de sauvegarde. */
+    private lateinit var shortcuts: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,6 +37,8 @@ class HomeActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             if (isPhone) setPadding(dp(10), dp(10), dp(10), dp(10)) else setPadding(dp(16), dp(24), dp(16), dp(24))
+            shortcuts = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            addView(shortcuts)
             addView(module("🎵", "Setlists", "Bibliothèque de PDF et d'images, setlists, lecture sur scène", setlistsInfo) {
                 startActivity(Intent(this@HomeActivity, MainActivity::class.java))
             })
@@ -68,8 +72,49 @@ class HomeActivity : Activity() {
         val y = Concerts.today().take(4)
         val ofYear = Store.contactEvents.filter { it.date.startsWith(y) }
         statsInfo.text = "$y : ${ofYear.size} concert(s)" + ofYear.mapNotNull { it.fee }.takeIf { it.isNotEmpty() }?.let { " • 💶 " + Concerts.money(it.sum()) }.orEmpty()
+        refreshShortcuts()
         bandsInfo.text = if (Store.bands.isEmpty()) "Aucun groupe pour l'instant"
             else Store.bands.sortedBy { it.name.lowercase() }.joinToString(" • ") { b -> b.name + " (" + Store.eventsOfBand(b.id).size + ")" }
+    }
+
+    private fun refreshShortcuts() {
+        shortcuts.removeAllViews()
+        // ▶ Setlist du prochain concert (aujourd'hui ou plus tard)
+        val t = Concerts.today()
+        val next = Store.contactEvents
+            .filter { it.date >= t && it.setlistId.isNotEmpty() && Store.setlist(it.setlistId) != null }
+            .minWithOrNull(compareBy({ it.date }, { it.time }))
+        if (next != null) {
+            val sl = Store.setlist(next.setlistId)!!
+            val whenLabel = if (next.date == t) "Ce soir" else ContactsActivity.displayDate(next.date)
+            shortcuts.addView(actionButton("▶  $whenLabel : ${sl.name}", primary = true) { Stage.play(this, sl) }.apply {
+                minHeight = dp(if (isPhone) 52 else 64)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 17f else 20f)
+                maxLines = 2
+                helpTip("Lire la setlist du concert : " + Concerts.title(next))
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(if (isPhone) 8 else 14) })
+        }
+        // 💾 Rappel de sauvegarde (plus de 30 jours)
+        val days = Stage.backupReminderDays(this)
+        if (days != null) {
+            val msg = if (Stage.hasBackup(this)) "💾 Dernière sauvegarde complète il y a $days jours."
+                else "💾 Aucune sauvegarde complète sur cette tablette."
+            shortcuts.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = cardBackground()
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                addView(TextView(context).apply {
+                    text = "$msg Pensez à « Exporter tout » pour ne rien perdre (partitions, setlists, contacts…)."
+                    setTextColor(TEXT_COLOR); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                })
+                addView(buttonRow(
+                    actionButton("💾 Sauvegarder", primary = true) {
+                        startActivity(Intent(this@HomeActivity, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_BACKUP, true))
+                    },
+                    actionButton("Plus tard (7 jours)") { Stage.snoozeBackup(this@HomeActivity); refreshShortcuts() }
+                ))
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(if (isPhone) 8 else 14) })
+        }
     }
 
     private fun module(icon: String, name: String, desc: String, info: TextView, onClick: () -> Unit): LinearLayout =
