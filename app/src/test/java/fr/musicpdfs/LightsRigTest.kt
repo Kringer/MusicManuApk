@@ -1,0 +1,74 @@
+package fr.musicpdfs
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Calcul des adresses des appareils chaînés et des valeurs DMX envoyées (sans appareil Android). */
+class LightsRigTest {
+    private fun u(b: Byte) = b.toInt() and 0xFF
+
+    private val par = Lights.Device("p", "PAR", Lights.KIND_PAR, listOf("dim", "r", "g", "b", "strobe"))
+    private val bar = Lights.Device("b", "Barre", Lights.KIND_BAR, listOf("r", "g", "b"), count = 4)
+    private val letters = Lights.Device("l", "Lettres", Lights.KIND_LETTERS, listOf("r", "g", "b"), count = 1, address = 100, auto = false)
+    private val other = Lights.Device("o", "Sortie 2", Lights.KIND_OTHER, listOf("r", "g", "b"), universe = 1)
+
+    @Test fun addressesFollowTheChain() {
+        val rig = Lights.buildRig(listOf(par, bar, letters, other), 0)
+        assertEquals(listOf(1, 6, 100, 1), rig.patches.map { it.address })
+        assertEquals(listOf(5, 17, 102, 3), rig.patches.map { it.last })
+        assertEquals(setOf(0, 1), rig.universes)
+        assertEquals(1 + 4 + 1 + 1, rig.units)
+        assertTrue(Lights.overlaps(rig).isEmpty())
+    }
+
+    @Test fun overlapIsDetected() {
+        val clash = Lights.Device("c", "Doublon", layout = listOf("r", "g", "b"), address = 3, auto = false)
+        assertEquals(1, Lights.overlaps(Lights.buildRig(listOf(par, clash), 0)).size)
+    }
+
+    @Test fun sceneLightsEveryDevice() {
+        val rig = Lights.buildRig(listOf(par, bar), 0)
+        val red = Lights.Scene("red", "Rouge", 255, 0, 0)
+        val f = red.frame(0.0, rig, 100)[0]!!
+        assertEquals(listOf(255, 255, 0, 0, 0), (0..4).map { u(f[it]) })        // PAR : dim, r, g, b, strobe
+        for (seg in 0 until 4) assertEquals(listOf(255, 0, 0), (0..2).map { u(f[5 + seg * 3 + it]) }) // 4 segments
+    }
+
+    @Test fun scenarioGivesEachDeviceItsOwnLook() {
+        val rig = Lights.buildRig(listOf(par, bar, other), 0)
+        val look = Lights.ScenarioLook("t", "Test", mapOf(
+            "p" to Lights.Scene("red", "Rouge", 255, 0, 0),
+            "o" to Lights.Scene("blue", "Bleu", 0, 0, 255, dim = 50)))
+        val f = look.frame(0.0, rig, 100)
+        val u0 = f[0]!!; val u1 = f[1]!!
+        assertEquals(listOf(255, 255, 0, 0, 0), (0..4).map { u(u0[it]) })
+        assertTrue((5..16).all { u0[it].toInt() == 0 })            // barre sans ambiance : éteinte
+        assertEquals(listOf(0, 0, 128), (0..2).map { u(u1[it]) })   // univers 1, pas de canal dimmer : couleur × 50 %
+    }
+
+    @Test fun masterScalesColoursWithoutDimmer() {
+        val rig = Lights.buildRig(listOf(bar), 0)
+        val f = Lights.Scene("w", "Blanc", 200, 200, 200).frame(0.0, rig, 50)[0]!!
+        assertEquals(100, u(f[0]))
+    }
+
+    @Test fun legacySingleFixtureKeepsItsAddress() {
+        val legacy = Lights.Device("d1", "Projecteurs", Lights.KIND_PAR, listOf("r", "g", "b"), count = 2, address = 10, auto = false)
+        val rig = Lights.buildRig(listOf(legacy), 0)
+        val f = Lights.Scene("g", "Vert", 0, 255, 0).frame(0.0, rig, 100)[0]!!
+        assertEquals(listOf(0, 255, 0, 0, 255, 0), (9..14).map { u(f[it]) })
+        assertTrue((0..8).all { f[it].toInt() == 0 })
+    }
+
+    @Test fun chaseRunsAcrossAllDevices() {
+        val a = Lights.Device("a", "A", layout = listOf("r", "g", "b"))
+        val b = Lights.Device("b", "B", layout = listOf("r", "g", "b"))
+        val rig = Lights.buildRig(listOf(a, b), 0)
+        val chase = Lights.Scene("c", "Chenillard", 255, 0, 0, effect = Lights.FX_CHASE, speed = 1) // 0,5 pas / s
+        val t0 = chase.frame(0.0, rig, 100)[0]!!
+        val t1 = chase.frame(2.1, rig, 100)[0]!!
+        assertEquals(255 to 0, u(t0[0]) to u(t0[3]))
+        assertEquals(0 to 255, u(t1[0]) to u(t1[3]))
+    }
+}
