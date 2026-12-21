@@ -26,6 +26,7 @@ class LightsActivity : Activity() {
     private lateinit var boxInfo: LinearLayout
     private lateinit var sceneList: LinearLayout
     private lateinit var seqList: LinearLayout
+    private lateinit var scenarioList: LinearLayout
     private lateinit var defaultBtn: android.widget.Button
     private val main = Handler(Looper.getMainLooper())
     private val refreshStatus = object : Runnable {
@@ -52,7 +53,7 @@ class LightsActivity : Activity() {
         status = subText().apply { setPadding(dp(18), dp(2), dp(18), dp(6)) }
         content.addView(status)
 
-        content.addView(section("Boîtier et projecteurs"))
+        content.addView(section("Boîtier et appareils"))
         boxInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(boxInfo)
         content.addView(section("Intensité générale"))
@@ -74,6 +75,12 @@ class LightsActivity : Activity() {
             actionButton("＋ Nouvelle ambiance", primary = true) { editScene(null) },
             actionButton("⏹ Éteindre (noir)") { tryScene(Lights.OFF) }
         ))
+        content.addView(section("Scénarios"))
+        content.addView(smallHint("Une ambiance par appareil : par exemple le PAR de gauche en rouge, la barre en bleu qui clignote, les lettres en rose. " +
+            "Un scénario se choisit comme une ambiance : pour un titre, à partir d'une page, dans un enchaînement ou d'un appui sur sa pastille.").apply { gravity = Gravity.START })
+        scenarioList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(scenarioList)
+        content.addView(buttonRow(actionButton("＋ Nouveau scénario", primary = true) { RigEditorActivity.openScenario(this, null) }))
         content.addView(section("Enchaînements"))
         content.addView(smallHint("Des ambiances l'une après l'autre, chacune pendant sa durée, avec un fondu entre deux si vous voulez, en boucle ou non. " +
             "Un enchaînement se choisit comme une ambiance : pour un titre, à partir d'une page, ou d'un appui sur sa pastille.").apply { gravity = Gravity.START })
@@ -93,10 +100,16 @@ class LightsActivity : Activity() {
 
         setContentView(ScrollView(this).apply { addView(content) })
         applyBackground(R.drawable.logo_poultries_rooster)
-        refreshBox(); refreshScenes(); refreshSequences(); refreshDefault()
+        refreshBox(); refreshScenes(); refreshScenarios(); refreshSequences(); refreshDefault()
     }
 
-    override fun onResume() { super.onResume(); main.post(refreshStatus) }
+    private var started = false
+    override fun onResume() {
+        super.onResume(); main.post(refreshStatus)
+        // retour de l'éditeur visuel : appareils et scénarios ont pu changer
+        if (started) { refreshBox(); refreshScenarios(); refreshSequences(); refreshDefault() }
+        started = true
+    }
     override fun onPause() { super.onPause(); main.removeCallbacks(refreshStatus) }
 
     private fun section(t: String) = titleText(18f).apply { text = t; setTextColor(RED); setPadding(dp(16), dp(18), dp(16), dp(4)) }
@@ -138,22 +151,44 @@ class LightsActivity : Activity() {
         infoRow("Univers Art-Net (0 en général ; certains boîtiers comptent à partir de 1)", "Univers ${Lights.universe(this)}") {
             askNumber("Univers Art-Net", Lights.universe(this), 0, 32767) { save(universe = it) }
         }
-        infoRow("Adresse DMX du premier projecteur (réglée sur le projecteur, souvent « d001 » = 1)", "Adresse ${Lights.address(this)}") {
-            askNumber("Adresse DMX (1 à 512)", Lights.address(this), 1, 512) { save(address = it) }
-        }
-        val l = Lights.layout(this)
-        infoRow("Canaux d'un projecteur, dans l'ordre (voir sa notice : « 3CH », « 5CH », « 7CH »…)",
-            Lights.layoutLabel(l) + "\n" + l.mapIndexed { i, r -> "${i + 1} ${Lights.roleLabel(r).substringBefore(" (")}" }.joinToString(" • ")) { chooseLayout() }
-        val n = Lights.count(this)
-        infoRow("Projecteurs identiques à la suite (adresses consécutives), ou segments d'une barre LED",
-            if (n == 1) "1 projecteur" else "$n projecteurs (adresses ${Lights.address(this)} à ${Lights.address(this) + n * l.size - 1})") {
-            askNumber("Nombre de projecteurs (ou de segments)", n, 1, 64) { save(count = it) }
-        }
+        val rig = Lights.rig(this)
+        infoRow("Appareils branchés à la suite (PAR LED, barres, lettres…) : appui pour les placer, les relier et régler leurs canaux",
+            "💡 " + (if (rig.patches.size == 1) "1 appareil" else "${rig.patches.size} appareils") + " : " +
+                rig.patches.mapIndexed { i, p -> "${i + 1}. ${p.device.name}" }.joinToString(" › ").ifEmpty { "aucun" } +
+                (if (Lights.overlaps(rig).isNotEmpty()) "\n⚠ Adresses DMX qui se chevauchent" else "")) { RigEditorActivity.openRig(this) }
+        val profiles = Lights.profiles(this)
+        infoRow("Configurations enregistrées (boîtier + appareils) : pour changer de salle ou de matériel sans tout ressaisir",
+            "💾 " + if (profiles.isEmpty()) "Aucune configuration enregistrée" else profiles.joinToString(", ") { it.name }) { profilesMenu() }
     }
 
-    private fun save(ip: String = Lights.ip(this), universe: Int = Lights.universe(this), address: Int = Lights.address(this),
-                     layout: List<String> = Lights.layout(this), count: Int = Lights.count(this)) {
-        Lights.saveOutput(this, ip, universe, address, layout, count)
+    private fun profilesMenu() {
+        val profiles = Lights.profiles(this)
+        val items = ArrayList<String>()
+        items.add("💾 Enregistrer la configuration actuelle…")
+        profiles.forEach { items.add("↩ Reprendre « ${it.name} » (${it.ip}, ${it.devices.size} appareil(s))") }
+        if (profiles.isNotEmpty()) items.add("🗑 Supprimer une configuration…")
+        AlertDialog.Builder(this).setTitle("Configurations enregistrées")
+            .setItems(items.toTypedArray()) { _, i ->
+                when {
+                    i == 0 -> askText("Nom de la configuration", "", "Enregistrer") { n ->
+                        if (n.isBlank()) toast("Donnez un nom.") else { Lights.saveCurrentAsProfile(this, n.trim()); refreshBox(); toast("Configuration « ${n.trim()} » enregistrée.") }
+                    }
+                    i <= profiles.size -> {
+                        val p = profiles[i - 1]
+                        confirm("Reprendre « ${p.name} » ? Le boîtier et les appareils actuels seront remplacés (pensez à les enregistrer avant si besoin).", "Reprendre") {
+                            Lights.applyProfile(this, p); refreshBox(); refreshScenarios(); toast("Configuration « ${p.name} » reprise.")
+                        }
+                    }
+                    else -> AlertDialog.Builder(this).setTitle("Supprimer une configuration")
+                        .setItems(profiles.map { it.name }.toTypedArray()) { _, k ->
+                            Lights.saveProfiles(this, profiles.filterIndexed { j, _ -> j != k }); refreshBox()
+                        }.setNegativeButton("Annuler", null).show()
+                }
+            }.setNegativeButton("Fermer", null).show()
+    }
+
+    private fun save(ip: String = Lights.ip(this), universe: Int = Lights.universe(this)) {
+        Lights.saveBox(this, ip, universe)
         refreshBox()
     }
 
@@ -215,36 +250,6 @@ class LightsActivity : Activity() {
         }.start()
     }
 
-    private fun chooseLayout() {
-        val labels = Lights.LAYOUT_PRESETS.map { it.first } + "Personnalisé (canal par canal)…"
-        AlertDialog.Builder(this).setTitle("Canaux d'un projecteur")
-            .setItems(labels.toTypedArray()) { _, i ->
-                if (i < Lights.LAYOUT_PRESETS.size) save(layout = Lights.parseLayout(Lights.LAYOUT_PRESETS[i].second))
-                else customLayout(Lights.layout(this).toMutableList())
-            }.setNegativeButton("Annuler", null).show()
-    }
-
-    /** Rôle de chaque canal, un par un. */
-    private fun customLayout(l: MutableList<String>) {
-        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
-        fun build() {
-            rows.removeAllViews()
-            rows.addView(subText().apply { text = "Ordre des canaux donné par la notice du projecteur (tableau « DMX »). Appui sur un canal pour changer son rôle." })
-            l.forEachIndexed { i, r ->
-                rows.addView(actionButton("Canal ${i + 1} : ${Lights.roleLabel(r)}") {
-                    AlertDialog.Builder(this).setTitle("Canal ${i + 1}")
-                        .setItems(Lights.ROLE_LABELS.toTypedArray()) { _, k -> l[i] = Lights.ROLES[k]; build() }.show()
-                }.apply { minHeight = dp(44) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-            }
-            rows.addView(buttonRow(
-                actionButton("＋ Canal") { if (l.size < 32) { l.add("0"); build() } },
-                actionButton("− Canal") { if (l.size > 1) { l.removeAt(l.size - 1); build() } }
-            ))
-        }
-        build()
-        formDialog("Canaux personnalisés", rows) { save(layout = l.toList()); true }
-    }
-
     // ---------- Ambiances ----------
 
     private fun effectLabel(s: Lights.Scene) = Lights.EFFECT_LABELS[Lights.EFFECTS.indexOf(s.effect).coerceAtLeast(0)].substringBefore(" (")
@@ -271,6 +276,35 @@ class LightsActivity : Activity() {
             }
             sceneList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), dp(3), dp(10), dp(3)) })
         }
+    }
+
+    private fun refreshScenarios() {
+        scenarioList.removeAllViews()
+        val devs = Lights.devices(this)
+        for (t in Lights.scenarios(this)) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(8), dp(8), dp(8))
+                background = cardBackground()
+                isClickable = true
+                setOnClickListener { RigEditorActivity.openScenario(this@LightsActivity, t.id) }
+                addView(swatch(t.id), LinearLayout.LayoutParams(dp(40), dp(40)))
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
+                    addView(titleText(15f).apply { text = "🎛 " + t.name })
+                    addView(subText().apply {
+                        text = devs.joinToString(" • ") { d -> d.name + " : " + Lights.sceneLabel(context, t.parts[d.id] ?: Lights.OFF).substringBefore(" (") } +
+                            if (t.dot) " • ● pastille" else ""
+                    })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(actionButton("▶") { tryScene(t.id) }.apply { helpTip("Essayer") }, LinearLayout.LayoutParams(dp(60), dp(48)))
+            }
+            scenarioList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), dp(3), dp(10), dp(3)) })
+        }
+        if (Lights.scenarios(this).isEmpty()) scenarioList.addView(subText().apply {
+            text = "Aucun scénario pour l'instant."; setPadding(dp(18), dp(2), dp(18), dp(2))
+        })
     }
 
     private fun refreshDefault() {
@@ -353,7 +387,7 @@ class LightsActivity : Activity() {
         formDialog(if (orig == null) "Nouvelle ambiance" else "Ambiance", box,
             deleteLabel = null, onDelete = if (orig == null) null else ({
                 confirm("Supprimer l'ambiance « ${orig.name} » ? Les pages qui l'utilisent ne changeront plus les lumières.", "Supprimer") {
-                    Lights.saveScenes(this, Lights.scenes(this).filter { it.id != orig.id }); refreshScenes(); refreshSequences(); refreshDefault()
+                    Lights.saveScenes(this, Lights.scenes(this).filter { it.id != orig.id }); refreshScenes(); refreshScenarios(); refreshSequences(); refreshDefault()
                 }
             })) {
             val n = name.text.toString().trim()
@@ -363,7 +397,7 @@ class LightsActivity : Activity() {
             val i = list.indexOfFirst { it.id == s.id }
             if (i >= 0) list[i] = s else list.add(s)
             Lights.saveScenes(this, list)
-            refreshScenes(); refreshSequences(); refreshDefault()
+            refreshScenes(); refreshScenarios(); refreshSequences(); refreshDefault()
             true
         }
     }
@@ -441,7 +475,7 @@ class LightsActivity : Activity() {
                         setOnClickListener {
                             Lights.chooseScene(this@LightsActivity, "Étape ${i + 1}", st.scene, null) { id ->
                                 // un enchaînement ne peut pas en contenir un autre ; « ne rien changer » n'a pas de sens ici
-                                if (id == Lights.KEEP || Lights.isSequence(this@LightsActivity, id)) toast("Choisissez une ambiance ou « Éteint ».")
+                                if (id == Lights.KEEP || Lights.isSequence(this@LightsActivity, id)) toast("Choisissez une ambiance, un scénario ou « Éteint ».")
                                 else { st.scene = id; buildSteps() }
                             }
                         }

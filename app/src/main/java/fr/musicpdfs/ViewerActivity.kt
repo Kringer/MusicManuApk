@@ -983,7 +983,7 @@ class ViewerActivity : Activity() {
                 tag = id
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE); textSize = 14f
-                text = if (id == Lights.OFF) "⏹" else if (Lights.isSequence(context, id)) "🔁" else ""
+                text = if (id == Lights.OFF) "⏹" else if (Lights.isSequence(context, id)) "🔁" else if (Lights.isScenario(context, id)) "🎛" else ""
                 helpTip(Lights.sceneLabel(context, id))
                 setOnClickListener {
                     lightManual = true

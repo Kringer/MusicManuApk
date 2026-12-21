@@ -199,15 +199,14 @@ qui suit la pédale. Sans second écran, rien ne change.
 - Réglages rangés dans les préférences `settings` (clés `proj_*`) : inclus dans les sauvegardes.
 - Pour tester sans projecteur : Options pour les développeurs → « Simuler des écrans secondaires ».
 
-## Lumières : ambiances DMX par page (`Lights.kt`, `LightsActivity.kt`, `LightsEditorActivity.kt`)
+## Lumières : ambiances DMX par page (`Lights.kt`, `LightsActivity.kt`, `LightsEditorActivity.kt`, `RigEditorActivity.kt`)
 
 La tablette envoie des ambiances (couleur, clignotement, flash, respiration, arc-en-ciel, chenillard) en **Art-Net**
 (UDP, port 6454) par le Wi-Fi à un boîtier « Art-Net vers DMX », relié en câble DMX aux projecteurs LED.
 Désactivé par défaut : sans réglage, l'app n'envoie rien.
 
 - ⚙ Réglages → « 💡 Lumières » : activer l'envoi, adresse du boîtier (ou 255.255.255.255 = diffusion,
-  ou « 🔍 Chercher le boîtier » par ArtPoll), univers, adresse DMX du premier projecteur, canaux d'un projecteur
-  (préréglages 3/4/5/6/7 canaux ou canal par canal), nombre de projecteurs (ou segments d'une barre), intensité générale.
+  ou « 🔍 Chercher le boîtier » par ArtPoll), univers, appareils (voir plus bas), intensité générale.
 - Ambiances modifiables (couleur, blanc, intensité, effet, vitesse), essayées en direct sur les lumières.
 - Bibliothèque ⋮ ou appui long dans une setlist → « 💡 Lumières » : ambiance du titre et, pour chaque page,
   « Ambiance à partir d'ici » (reste jusqu'à la prochaine page qui en change). Aussi depuis le lecteur (appui long).
@@ -215,6 +214,16 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   ils se choisissent partout comme une ambiance (titre, page, pastille). Clés `dmx_seqs`.
 - **Pastilles** dans le lecteur (en haut, en bas ou masquées, clé `dmx_dots`) : un appui lance l'ambiance ou l'enchaînement ;
   elle reste jusqu'à la prochaine page qui change d'ambiance. On coche « Pastille dans le lecteur » dans chaque ambiance.
+- **Appareils** (v7.2, `RigEditorActivity.kt`) : plusieurs appareils branchés à la suite sur le câble DMX (PAR LED, barre LED
+  à segments, lettres / enseigne, autre), chacun avec ses canaux, son nombre de projecteurs ou segments, son adresse
+  (automatique = juste après le précédent, ou fixe) et son univers. Éditeur visuel : on fait glisser les appareils,
+  un trait les relie dans l'ordre du branchement (boîtier › module 1 › module 2…), « 🔗 Relier dans l'ordre » pour
+  changer cet ordre, « 💡 Repérer » fait clignoter un appareil. Alerte si deux appareils ont des adresses qui se chevauchent.
+  Clé `dmx_devices` ; sans elle, un seul appareil est repris des anciennes clés `dmx_address` / `dmx_layout` / `dmx_count`.
+- **Scénarios** (clé `dmx_tabs`) : une ambiance par appareil (ex. PAR rouge, barre bleue qui clignote, lettres roses),
+  composés sur le même dessin ; ils se choisissent partout comme une ambiance (titre, page, pastille, étape d'enchaînement).
+- **Configurations enregistrées** (clé `dmx_profiles`) : boîtier + univers + appareils gardés sous un nom, à reprendre
+  d'un appui (changement de salle ou de boîtier).
 - Ambiance par défaut des titres : « Ne rien changer » (garde celle du titre précédent), « Éteint » ou une ambiance.
 - Les effets sont calculés par l'app (≈ 30 envois/s) ; ambiance fixe renvoyée chaque seconde.
 - Réglages dans les préférences `settings` (clés `dmx_*`) : inclus dans les sauvegardes.

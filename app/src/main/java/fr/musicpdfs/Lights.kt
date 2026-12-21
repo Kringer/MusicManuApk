@@ -30,6 +30,10 @@ import java.net.InetSocketAddress
  *  - dmx_layout    : rôle de chaque canal d'un projecteur (ex. "dim,r,g,b,strobe") ;
  *  - dmx_count     : nombre de projecteurs identiques à la suite (ou de segments d'une barre) ;
  *  - dmx_master    : intensité générale (0 à 100 %) ;
+ *  - dmx_devices   : les appareils branchés à la suite (module 1, 2…), chacun avec ses canaux et son adresse
+ *                    (sans cette clé : un seul appareil repris de dmx_address / dmx_layout / dmx_count) ;
+ *  - dmx_profiles  : configurations enregistrées (boîtier + appareils) à reprendre d'un appui ;
+ *  - dmx_tabs      : les scénarios (une ambiance par appareil) ;
  *  - dmx_scenes    : la liste des ambiances ; dmx_default : ambiance par défaut des titres ;
  *  - dmx_song_<id> : réglages d'un titre.
  */
@@ -94,6 +98,12 @@ object Lights {
         Output.reconfigure(ctx)
     }
 
+    /** Adresse du boîtier et univers (les appareils sont enregistrés à part, voir [saveDevices]). */
+    fun saveBox(ctx: Context, ip: String, universe: Int) {
+        prefs(ctx).edit().putString("dmx_ip", ip.trim()).putInt("dmx_universe", universe.coerceIn(0, 32767)).apply()
+        Output.reconfigure(ctx)
+    }
+
     fun setMaster(ctx: Context, m: Int) {
         prefs(ctx).edit().putInt("dmx_master", m.coerceIn(0, 100)).apply()
         Output.reconfigure(ctx)
@@ -102,16 +112,137 @@ object Lights {
     fun layoutLabel(l: List<String>): String =
         LAYOUT_PRESETS.firstOrNull { parseLayout(it.second) == l }?.first ?: "Personnalisé (${l.size} canaux)"
 
+    // ---------- Appareils (modules d'éclairage branchés à la suite) ----------
+
+    const val KIND_PAR = "par"
+    const val KIND_BAR = "bar"
+    const val KIND_LETTERS = "letters"
+    const val KIND_OTHER = "other"
+    val KINDS = listOf(KIND_PAR, KIND_BAR, KIND_LETTERS, KIND_OTHER)
+    val KIND_LABELS = listOf("PAR LED (projecteur rond)", "Barre LED (plusieurs segments)", "Lettres / enseigne LED", "Autre appareil")
+    fun kindLabel(k: String) = KIND_LABELS.getOrNull(KINDS.indexOf(k))?.substringBefore(" (") ?: "Appareil"
+
+    /**
+     * Un appareil branché sur le câble DMX : ses canaux ([layout]), son nombre de projecteurs / segments
+     * identiques ([count]), son adresse DMX ([auto] : juste après l'appareil précédent du même univers),
+     * son univers (-1 : celui du boîtier) et sa place dans l'éditeur visuel ([x], [y] entre 0 et 1).
+     * L'ordre de la liste est l'ordre du branchement : module 1, module 2…
+     */
+    class Device(var id: String, var name: String, var kind: String = KIND_PAR, var layout: List<String> = listOf("dim", "r", "g", "b", "strobe"),
+                 var count: Int = 1, var address: Int = 1, var auto: Boolean = true, var universe: Int = -1,
+                 var x: Float = 0.5f, var y: Float = 0.5f) {
+        val channels get() = layout.size * count
+        fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("kind", kind).put("layout", layout.joinToString(","))
+            .put("count", count).put("addr", address).put("auto", auto).put("uni", universe).put("x", x.toDouble()).put("y", y.toDouble())
+        fun copy() = Device(id, name, kind, layout.toList(), count, address, auto, universe, x, y)
+        companion object {
+            fun from(o: JSONObject) = Device(o.optString("id"), o.optString("name"), o.optString("kind", KIND_PAR).takeIf { it in KINDS } ?: KIND_OTHER,
+                parseLayout(o.optString("layout", "r,g,b")), o.optInt("count", 1).coerceIn(1, 128), o.optInt("addr", 1).coerceIn(1, 512),
+                o.optBoolean("auto", true), o.optInt("uni", -1).coerceIn(-1, 32767),
+                o.optDouble("x", 0.5).toFloat().coerceIn(0f, 1f), o.optDouble("y", 0.5).toFloat().coerceIn(0f, 1f))
+        }
+    }
+
+    /** Sans appareil enregistré : un seul, repris des réglages d'avant (adresse, canaux, nombre). */
+    private fun legacyDevices(ctx: Context) = listOf(Device("d1", "Projecteurs", KIND_PAR, layout(ctx), count(ctx), address(ctx), auto = false, x = 0.5f, y = 0.5f))
+
+    fun devices(ctx: Context): MutableList<Device> {
+        val raw = prefs(ctx).getString("dmx_devices", null) ?: return legacyDevices(ctx).toMutableList()
+        return try {
+            val a = JSONArray(raw)
+            (0 until a.length()).map { Device.from(a.getJSONObject(it)) }.filter { it.id.isNotEmpty() }.toMutableList()
+        } catch (e: Exception) { legacyDevices(ctx).toMutableList() }
+    }
+
+    fun saveDevices(ctx: Context, list: List<Device>) {
+        prefs(ctx).edit().putString("dmx_devices", JSONArray().apply { list.forEach { put(it.toJson()) } }.toString()).apply()
+        Output.reconfigure(ctx)
+    }
+
+    fun newDeviceId() = "d" + System.currentTimeMillis().toString(36)
+
+    /** Un appareil à sa place : univers et adresse DMX calculés, [first] = rang de son premier projecteur dans tout le montage. */
+    class Patch(val device: Device, val universe: Int, val address: Int, val first: Int) {
+        val last get() = address + device.channels - 1
+    }
+
+    /** Le montage complet : appareils placés, nombre total de projecteurs / segments, univers utilisés. */
+    class Rig(val patches: List<Patch>, val units: Int, val universes: Set<Int>) {
+        fun blank(): HashMap<Int, ByteArray> = HashMap<Int, ByteArray>().apply { universes.forEach { put(it, ByteArray(512)) } }
+    }
+
+    fun buildRig(devices: List<Device>, defaultUniverse: Int): Rig {
+        val next = HashMap<Int, Int>()
+        val out = ArrayList<Patch>()
+        var units = 0
+        for (d in devices) {
+            val u = if (d.universe >= 0) d.universe else defaultUniverse
+            val a = if (d.auto) (next[u] ?: 1) else d.address
+            next[u] = maxOf(next[u] ?: 1, a + d.channels)
+            out.add(Patch(d, u, a, units))
+            units += d.count
+        }
+        return Rig(out, units, out.map { it.universe }.toSet() + defaultUniverse)
+    }
+
+    fun rig(ctx: Context) = buildRig(devices(ctx), universe(ctx))
+
+    /** Appareils qui se chevauchent (mêmes adresses DMX sur le même univers). */
+    fun overlaps(r: Rig): List<Pair<Patch, Patch>> {
+        val res = ArrayList<Pair<Patch, Patch>>()
+        for (i in r.patches.indices) for (j in i + 1 until r.patches.size) {
+            val a = r.patches[i]; val b = r.patches[j]
+            if (a.universe == b.universe && a.address <= b.last && b.address <= a.last) res.add(a to b)
+        }
+        return res
+    }
+
+    // ---------- Configurations enregistrées (boîtier + appareils) ----------
+
+    /** Une configuration complète gardée sous un nom (ex. « Salle des fêtes », « Boîtier Wi-Fi du groupe »). */
+    class Profile(val name: String, val ip: String, val universe: Int, val devices: List<Device>) {
+        fun toJson(): JSONObject = JSONObject().put("name", name).put("ip", ip).put("uni", universe)
+            .put("devices", JSONArray().apply { devices.forEach { put(it.toJson()) } })
+        companion object {
+            fun from(o: JSONObject): Profile {
+                val a = o.optJSONArray("devices") ?: JSONArray()
+                return Profile(o.optString("name"), o.optString("ip", "255.255.255.255"), o.optInt("uni", 0),
+                    (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let { d -> Device.from(d) } })
+            }
+        }
+    }
+
+    fun profiles(ctx: Context): MutableList<Profile> = try {
+        val a = JSONArray(prefs(ctx).getString("dmx_profiles", "[]"))
+        (0 until a.length()).map { Profile.from(a.getJSONObject(it)) }.filter { it.name.isNotEmpty() }.toMutableList()
+    } catch (e: Exception) { ArrayList() }
+
+    fun saveProfiles(ctx: Context, list: List<Profile>) =
+        prefs(ctx).edit().putString("dmx_profiles", JSONArray().apply { list.forEach { put(it.toJson()) } }.toString()).apply()
+
+    /** Garde la configuration actuelle sous [name] (remplace celle du même nom). */
+    fun saveCurrentAsProfile(ctx: Context, name: String) {
+        val list = profiles(ctx).filter { !it.name.equals(name, true) }.toMutableList()
+        list.add(Profile(name, ip(ctx), universe(ctx), devices(ctx)))
+        saveProfiles(ctx, list.sortedBy { it.name.lowercase() })
+    }
+
+    /** Reprend une configuration enregistrée (boîtier, univers et appareils). */
+    fun applyProfile(ctx: Context, p: Profile) {
+        prefs(ctx).edit().putString("dmx_ip", p.ip).putInt("dmx_universe", p.universe.coerceIn(0, 32767)).apply()
+        saveDevices(ctx, p.devices)
+    }
+
     // ---------- Ambiances ----------
 
-    /** Ce que les lumières jouent : une ambiance ou un enchaînement. */
+    /** Ce que les lumières jouent : une ambiance, un scénario ou un enchaînement. */
     interface Look {
         val id: String
         val name: String
         /** True si ça change dans le temps (il faut envoyer souvent). */
         val animated: Boolean
-        /** Les 512 canaux à l'instant [t] (secondes depuis le début). */
-        fun frame(t: Double, layout: List<String>, address: Int, count: Int, master: Int): ByteArray
+        /** Les canaux de chaque univers à l'instant [t] (secondes depuis le début). */
+        fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray>
         /** Identique = même contenu (l'effet continue sans recommencer). */
         fun signature(): String
     }
@@ -127,8 +258,11 @@ object Lights {
         fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot)
         val color get() = android.graphics.Color.rgb(r, g, b)
         override val animated get() = effect != FX_FIXED
-        override fun frame(t: Double, layout: List<String>, address: Int, count: Int, master: Int) =
-            Lights.frame(this, t, layout, address, count, master)
+        override fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray> {
+            val out = rig.blank()
+            for (p in rig.patches) render(this, t, p, out[p.universe]!!, p.first, rig.units, master)
+            return out
+        }
         override fun signature() = toJson().toString()
         companion object {
             fun from(o: JSONObject) = Scene(o.optString("id"), o.optString("name"), o.optInt("r"), o.optInt("g"), o.optInt("b"),
@@ -165,14 +299,75 @@ object Lights {
         }
     }
 
+    // ---------- Scénarios (chaque appareil sa propre ambiance) ----------
+
+    /**
+     * Scénario : pour chaque appareil, son ambiance (ex. module 1 rouge, module 2 bleu qui clignote, module 3 éteint).
+     * [parts] : id de l'appareil → id de l'ambiance ; un appareil absent reste éteint.
+     */
+    class Scenario(var id: String, var name: String, val parts: MutableMap<String, String> = LinkedHashMap(), var dot: Boolean = true) {
+        fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("dot", dot)
+            .put("parts", JSONObject().apply { parts.forEach { (k, v) -> put(k, v) } })
+        fun copy() = Scenario(id, name, LinkedHashMap(parts), dot)
+        companion object {
+            fun from(o: JSONObject): Scenario {
+                val s = Scenario(o.optString("id"), o.optString("name"), dot = o.optBoolean("dot", true))
+                o.optJSONObject("parts")?.let { p -> val k = p.keys(); while (k.hasNext()) { val d = k.next(); s.parts[d] = p.optString(d) } }
+                return s
+            }
+        }
+    }
+
+    /** Un scénario prêt à jouer : chaque appareil reçoit son ambiance (les effets tournent à l'intérieur de l'appareil). */
+    class ScenarioLook(override val id: String, override val name: String, private val parts: Map<String, Scene>) : Look {
+        override val animated get() = parts.values.any { it.animated }
+        override fun signature() = id + name + parts.entries.sortedBy { it.key }.joinToString { it.key + it.value.signature() }
+        override fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray> {
+            val out = rig.blank()
+            for (p in rig.patches) {
+                val s = parts[p.device.id] ?: continue
+                render(s, t, p, out[p.universe]!!, 0, p.device.count, master)
+            }
+            return out
+        }
+    }
+
+    fun scenarios(ctx: Context): MutableList<Scenario> = try {
+        val a = JSONArray(prefs(ctx).getString("dmx_tabs", "[]"))
+        (0 until a.length()).map { Scenario.from(a.getJSONObject(it)) }.filter { it.id.isNotEmpty() }.toMutableList()
+    } catch (e: Exception) { ArrayList() }
+
+    fun saveScenarios(ctx: Context, list: List<Scenario>) {
+        prefs(ctx).edit().putString("dmx_tabs", JSONArray().apply { list.forEach { put(it.toJson()) } }.toString()).apply()
+        Output.reconfigure(ctx)
+    }
+
+    fun newScenarioId() = "t" + System.currentTimeMillis().toString(36)
+
+    fun resolve(ctx: Context, sc: Scenario): ScenarioLook {
+        val all = scenes(ctx)
+        val m = HashMap<String, Scene>()
+        for ((d, sid) in sc.parts) (if (sid == OFF) null else all.firstOrNull { it.id == sid })?.let { m[d] = it }
+        return ScenarioLook(sc.id, sc.name, m)
+    }
+
+    fun isScenario(ctx: Context, id: String?) = id != null && scenarios(ctx).any { it.id == id }
+
+    /** Repérage : l'appareil [deviceId] clignote en blanc, les autres sont éteints. */
+    fun identify(ctx: Context, deviceId: String) {
+        if (!enabled(ctx)) return
+        Output.play(ctx, ScenarioLook("identify", "Repérage d'un appareil",
+            mapOf(deviceId to Scene("identify", "Repérage", 255, 255, 255, 255, effect = FX_BLINK, speed = 7))))
+    }
+
     /** Un enchaînement prêt à jouer (ambiances retrouvées ; les étapes d'une ambiance supprimée sont sautées). */
-    class SequenceLook(private val q: Sequence, private val scenes: List<Scene>, private val durs: List<Double>) : Look {
+    class SequenceLook(private val q: Sequence, private val scenes: List<Look>, private val durs: List<Double>) : Look {
         override val id get() = q.id
         override val name get() = q.name
         override val animated get() = true
         override fun signature() = q.toJson().toString() + scenes.joinToString { it.signature() }
-        override fun frame(t: Double, layout: List<String>, address: Int, count: Int, master: Int): ByteArray {
-            if (scenes.isEmpty()) return ByteArray(512)
+        override fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray> {
+            if (scenes.isEmpty()) return rig.blank()
             val total = durs.sum()
             val n = scenes.size
             var i: Int; var local: Double
@@ -184,15 +379,18 @@ object Lights {
                 while (i < n - 1 && tt >= durs[i]) { tt -= durs[i]; i++ }
                 local = tt
             }
-            val f = scenes[i].frame(local, layout, address, count, master)
+            val out = scenes[i].frame(local, rig, master)
             val fade = minOf(q.fade / 10.0, durs[i])
             if (fade > 0 && local < fade && n > 1 && (i > 0 || wrapped)) {
                 val p = if (i > 0) i - 1 else n - 1
-                val pf = scenes[p].frame(durs[p] + local, layout, address, count, master)
+                val prev = scenes[p].frame(durs[p] + local, rig, master)
                 val m = local / fade
-                for (k in f.indices) f[k] = Math.round((pf[k].toInt() and 0xFF) * (1 - m) + (f[k].toInt() and 0xFF) * m).toInt().toByte()
+                for ((u, f) in out) {
+                    val pf = prev[u] ?: continue
+                    for (k in f.indices) f[k] = Math.round((pf[k].toInt() and 0xFF) * (1 - m) + (f[k].toInt() and 0xFF) * m).toInt().toByte()
+                }
             }
-            return f
+            return out
         }
     }
 
@@ -219,7 +417,11 @@ object Lights {
 
     fun resolve(ctx: Context, q: Sequence): SequenceLook {
         val all = scenes(ctx)
-        val ok = q.steps.mapNotNull { st -> (if (st.scene == OFF) offScene else all.firstOrNull { it.id == st.scene })?.let { it to st.sec.toDouble().coerceAtLeast(0.1) } }
+        val tabs = scenarios(ctx)
+        val ok = q.steps.mapNotNull { st ->
+            val l: Look? = if (st.scene == OFF) offScene else all.firstOrNull { it.id == st.scene } ?: tabs.firstOrNull { it.id == st.scene }?.let { resolve(ctx, it) }
+            l?.let { it to st.sec.toDouble().coerceAtLeast(0.1) }
+        }
         return SequenceLook(q.copy(), ok.map { it.first }, ok.map { it.second })
     }
 
@@ -228,6 +430,7 @@ object Lights {
         null, KEEP -> null
         OFF -> offScene
         else -> scenes(ctx).firstOrNull { it.id == id } ?: sequences(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it) }
+            ?: scenarios(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it) }
     }
 
     // ---------- Pastilles dans le lecteur ----------
@@ -242,7 +445,8 @@ object Lights {
 
     /** Les pastilles du lecteur : ambiances et enchaînements cochés, puis « Éteint ». */
     fun dotIds(ctx: Context): List<String> =
-        scenes(ctx).filter { it.dot }.map { it.id } + sequences(ctx).filter { it.dot }.map { it.id } + OFF
+        scenes(ctx).filter { it.dot }.map { it.id } + scenarios(ctx).filter { it.dot }.map { it.id } +
+            sequences(ctx).filter { it.dot }.map { it.id } + OFF
 
     /** Rond ou carré de couleur qui représente [id] (dégradé des étapes pour un enchaînement). */
     fun swatch(ctx: Context, id: String?, radiusDp: Int = 8, ring: Int = 0xFF777777.toInt(), ringDp: Int = 1): android.graphics.drawable.Drawable {
@@ -250,13 +454,22 @@ object Lights {
         fun colorsOf(s: Scene): IntArray = if (s.effect == FX_RAINBOW)
             intArrayOf(android.graphics.Color.RED, android.graphics.Color.GREEN, android.graphics.Color.BLUE, android.graphics.Color.MAGENTA)
             else intArrayOf(s.color, s.color)
+        val tabs = scenarios(ctx)
+        fun pair(c: IntArray) = if (c.size >= 2) c else if (c.size == 1) intArrayOf(c[0], c[0]) else null
+        /** Couleurs d'un scénario : celles des appareils, dans l'ordre du branchement. */
+        fun tabColors(sc: Scenario): IntArray = devices(ctx).map { d ->
+            sc.parts[d.id]?.let { sid -> all.firstOrNull { it.id == sid }?.color } ?: android.graphics.Color.BLACK
+        }.toIntArray()
         val colors: IntArray? = when (id) {
             null, KEEP -> null
             OFF -> intArrayOf(android.graphics.Color.BLACK, android.graphics.Color.BLACK)
             else -> all.firstOrNull { it.id == id }?.let { colorsOf(it) }
+                ?: tabs.firstOrNull { it.id == id }?.let { pair(tabColors(it)) }
                 ?: sequences(ctx).firstOrNull { it.id == id }?.let { q ->
-                    q.steps.mapNotNull { st -> if (st.scene == OFF) android.graphics.Color.BLACK else all.firstOrNull { it.id == st.scene }?.color }
-                        .toIntArray().let { if (it.size >= 2) it else if (it.size == 1) intArrayOf(it[0], it[0]) else null }
+                    pair(q.steps.mapNotNull { st ->
+                        if (st.scene == OFF) android.graphics.Color.BLACK else all.firstOrNull { it.id == st.scene }?.color
+                            ?: tabs.firstOrNull { it.id == st.scene }?.let { tabColors(it).firstOrNull { c -> c != android.graphics.Color.BLACK } ?: android.graphics.Color.BLACK }
+                    }.toIntArray())
                 }
         }
         return android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
@@ -312,7 +525,8 @@ object Lights {
     fun sceneLabel(ctx: Context, id: String?): String = when (id) {
         null, KEEP -> "Ne rien changer"
         OFF -> offScene.name
-        else -> scene(ctx, id)?.name ?: sequences(ctx).firstOrNull { it.id == id }?.let { "🔁 " + it.name } ?: "Ambiance supprimée"
+        else -> scene(ctx, id)?.name ?: sequences(ctx).firstOrNull { it.id == id }?.let { "🔁 " + it.name }
+            ?: scenarios(ctx).firstOrNull { it.id == id }?.let { "🎛 " + it.name } ?: "Ambiance supprimée"
     }
 
     /** Ambiance par défaut des titres sans réglage : « Ne rien changer » au départ. */
@@ -375,13 +589,17 @@ object Lights {
      * Fenêtre de choix d'une ambiance : [extra] (ex. « Comme la page d'avant »), « Ne rien changer »,
      * « Éteint », puis les ambiances.
      */
-    fun chooseScene(a: android.app.Activity, title: String, current: String?, extra: Pair<String, String>?, onPicked: (String) -> Unit) {
+    fun chooseScene(a: android.app.Activity, title: String, current: String?, extra: Pair<String, String>?,
+                    scenesOnly: Boolean = false, onPicked: (String) -> Unit) {
         val items = ArrayList<Pair<String, String>>()
         extra?.let { items.add(it) }
-        items.add(KEEP to "Ne rien changer (garder l'ambiance précédente)")
+        if (!scenesOnly) items.add(KEEP to "Ne rien changer (garder l'ambiance précédente)")
         items.add(OFF to offScene.name)
         for (s in scenes(a)) items.add(s.id to s.name)
-        for (q in sequences(a)) items.add(q.id to "🔁 " + q.name)
+        if (!scenesOnly) {
+            for (t in scenarios(a)) items.add(t.id to "🎛 " + t.name)
+            for (q in sequences(a)) items.add(q.id to "🔁 " + q.name)
+        }
         val list = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8)) }
         val dialog = android.app.AlertDialog.Builder(a).setTitle(title).setView(android.widget.ScrollView(a).apply { addView(list) })
             .setNegativeButton("Annuler", null).create()
@@ -429,14 +647,16 @@ object Lights {
     }
 
     /**
-     * Les 512 canaux de l'univers pour [s] à l'instant [t] (secondes).
+     * Écrit dans [out] (512 canaux de l'univers de [p]) l'ambiance [s] à l'instant [t] (secondes) pour l'appareil [p].
+     * [first] / [total] : rang du premier projecteur de l'appareil et nombre de projecteurs concernés (chenillard, arc-en-ciel).
      * Intensité finale = intensité de l'ambiance × intensité générale ; s'il n'y a pas de canal « intensité »,
      * elle est appliquée directement aux couleurs.
      */
-    fun frame(s: Scene, t: Double, layout: List<String>, address: Int, count: Int, master: Int): ByteArray {
-        val out = ByteArray(512)
+    fun render(s: Scene, t: Double, p: Patch, out: ByteArray, first: Int, total: Int, master: Int) {
+        val layout = p.device.layout
         val hasDim = "dim" in layout
-        for (fx in 0 until count) {
+        for (fx in 0 until p.device.count) {
+            val g = first + fx
             var rgb = intArrayOf(s.r, s.g, s.b)
             var white = s.w
             var level = s.dim / 100f * master / 100f
@@ -444,14 +664,14 @@ object Lights {
                 FX_BLINK -> if ((t * hz(s.speed, 0.5f, 6f)) % 1.0 >= 0.5) level = 0f
                 FX_STROBE -> if ((t * hz(s.speed, 2f, 16f)) % 1.0 >= 0.25) level = 0f
                 FX_PULSE -> level *= (0.5 - 0.5 * Math.cos(2 * Math.PI * t * hz(s.speed, 0.1f, 1.5f))).toFloat()
-                FX_RAINBOW -> { rgb = hsv((t * hz(s.speed, 0.02f, 0.5f)).toFloat() + fx.toFloat() / maxOf(count, 1) * 0.25f); white = 0 }
+                FX_RAINBOW -> { rgb = hsv((t * hz(s.speed, 0.02f, 0.5f)).toFloat() + g.toFloat() / maxOf(total, 1) * 0.25f); white = 0 }
                 FX_CHASE -> {
                     val step = (t * hz(s.speed, 0.5f, 10f)).toLong()
-                    val n = maxOf(count, 2)
-                    if (count <= 1) { if (step % 2 == 1L) level = 0f } else if ((step % n).toInt() != fx) level = 0f
+                    val n = maxOf(total, 2)
+                    if (total <= 1) { if (step % 2 == 1L) level = 0f } else if ((step % n).toInt() != g) level = 0f
                 }
             }
-            val base = address - 1 + fx * layout.size
+            val base = p.address - 1 + fx * layout.size
             layout.forEachIndexed { i, role ->
                 val ch = base + i
                 if (ch !in 0..511) return@forEachIndexed
@@ -468,7 +688,6 @@ object Lights {
                 out[ch] = v.coerceIn(0, 255).toByte()
             }
         }
-        return out
     }
 
     private fun scale(v: Int, hasDim: Boolean, level: Float) = if (hasDim) (if (level > 0f) v else 0) else Math.round(v * level)
@@ -567,9 +786,7 @@ object Lights {
         // copie des réglages (lus sur le thread principal)
         @Volatile private var target: String = "255.255.255.255"
         @Volatile private var universe = 0
-        @Volatile private var address = 1
-        @Volatile private var layout: List<String> = listOf("r", "g", "b")
-        @Volatile private var count = 1
+        @Volatile private var rig: Rig = buildRig(emptyList(), 0)
         @Volatile private var master = 100
         @Volatile var lastError: String? = null; private set
         private var resolved: InetAddress? = null
@@ -618,8 +835,7 @@ object Lights {
 
         private fun readSettings(ctx: Context) {
             appCtx = ctx.applicationContext
-            target = Lights.ip(ctx); universe = Lights.universe(ctx); address = Lights.address(ctx)
-            layout = Lights.layout(ctx); count = Lights.count(ctx); master = Lights.master(ctx)
+            target = Lights.ip(ctx); universe = Lights.universe(ctx); rig = Lights.rig(ctx); master = Lights.master(ctx)
         }
 
         private fun ensureThread() {
@@ -642,9 +858,11 @@ object Lights {
                 val sock = sockets.get() ?: openSocket(ctx).also { sockets.set(it) }
                 if (resolvedFor != target) { resolved = InetAddress.getByName(target); resolvedFor = target }
                 val t = (SystemClock.elapsedRealtime() - start) / 1000.0
-                seq = if (seq >= 255) 1 else seq + 1
-                val p = artDmx(universe, seq, s.frame(t, layout, address, count, master))
-                sock.send(DatagramPacket(p, p.size, resolved, PORT))
+                for ((u, data) in s.frame(t, rig, master).toSortedMap()) {
+                    seq = if (seq >= 255) 1 else seq + 1
+                    val p = artDmx(u, seq, data)
+                    sock.send(DatagramPacket(p, p.size, resolved, PORT))
+                }
                 lastError = null
             } catch (e: Exception) {
                 lastError = e.message ?: e.javaClass.simpleName

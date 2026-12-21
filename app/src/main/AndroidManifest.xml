@@ -85,6 +85,11 @@
             android:name=".LightsActivity"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />
+        <!-- Lumières : éditeur visuel des appareils branchés à la suite, et des scénarios (une ambiance par appareil) -->
+        <activity
+            android:name=".RigEditorActivity"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />
         <activity
             android:name=".LightsEditorActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />

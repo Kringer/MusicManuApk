@@ -11,8 +11,8 @@ android {
         applicationId = "fr.musicpdfs"
         minSdk = 21          // Android 5.0 Lollipop
         targetSdk = 34
-        versionCode = 55
-        versionName = "7.1"
+        versionCode = 56
+        versionName = "7.2"
     }
 
     // Signature stable (indispensable pour que les mises à jour s'installent par-dessus) :
@@ -46,6 +46,8 @@ android {
 dependencies {
     // Lecture du texte des PDF pour la recherche (gratuit, licence Apache 2.0, hors ligne)
     implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    // Tests du calcul des lumières (sur l'ordinateur, pas dans l'APK)
+    testImplementation("junit:junit:4.13.2")
 }
 
 // Sinon, uniquement le framework Android
