@@ -64,7 +64,7 @@ class ViewerActivity : Activity() {
     /** Ambiance choisie d'un appui sur une pastille : elle reste tant que l'ambiance prévue pour les pages ne change pas. */
     private var lightManual = false
     private var lightAuto: String? = null
-    private lateinit var dotsScroll: android.widget.HorizontalScrollView
+    private lateinit var dotsScroll: android.widget.ScrollView
     /** Barre repliable des pastilles : la rangée + une poignée ≡ (glisser pour la descendre / remonter). */
     private lateinit var dotsBox: LinearLayout
     private lateinit var dotsHandle: TextView
@@ -73,7 +73,7 @@ class ViewerActivity : Activity() {
     private lateinit var fxBar: LinearLayout
     private var fxActive: String? = null
     private var fxBefore: String? = null
-    private lateinit var dots: LinearLayout
+    private lateinit var dots: FlowLayout
     /** Repère « 💡 Rouge à partir d'ici » sur les pages qui changent la lumière. */
     private lateinit var lightMark: TextView
     /** Mode « 🎬 Programmer les lumières » (répétition) : un appui sur une pastille s'enregistre sur la page. Jamais gardé d'une lecture à l'autre. */
@@ -170,14 +170,14 @@ class ViewerActivity : Activity() {
             })
         }
         // Pastilles de couleur des lumières (visibles seulement si les lumières sont activées)
-        dots = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(8), dp(6), dp(8), dp(6))
-            background = roundRect(0x99000000.toInt(), 0, 24, 0)
+        // toute la largeur de l'écran, les pastilles passent à la ligne (plusieurs rangées si besoin)
+        dots = FlowLayout(this).apply {
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            background = roundRect(0xCC000000.toInt(), 0, 18, 0)
         }
-        dotsScroll = android.widget.HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(dots)
+        dotsScroll = android.widget.ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(dots, android.widget.FrameLayout.LayoutParams(-1, -2))
         }
         dotsOpen = Lights.barOpen(this)
         dotsHandle = TextView(this).apply {
@@ -191,7 +191,7 @@ class ViewerActivity : Activity() {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
             visibility = View.GONE
         }
-        root.addView(dotsBox, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        root.addView(dotsBox, FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         fxBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
             setPadding(dp(6), dp(4), dp(6), dp(4))
@@ -1237,7 +1237,6 @@ class ViewerActivity : Activity() {
             setOnClickListener { chooseFxButtons() }
             setOnLongClickListener { flashInfo("⚡ Choisir les boutons d'effet toujours visibles en bas (appui : par-dessus, réappui : retour)."); true }
         })
-        dots.addView(View(this).apply { setBackgroundColor(0xFF555555.toInt()) }, LinearLayout.LayoutParams(dp(1), size).apply { leftMargin = dp(2); rightMargin = dp(4) })
         for (id in Lights.dotIds(this)) {
             val circle = TextView(this).apply {
                 gravity = Gravity.CENTER
@@ -1256,15 +1255,23 @@ class ViewerActivity : Activity() {
                     flashInfo("💡 " + Lights.sceneLabel(this@ViewerActivity, id) + "  (appui long : l'enregistrer sur cette page)")
                 }
                 setOnLongClickListener { setPageLight(id); true }
-            }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(2); rightMargin = dp(2) })
+            })
         }
-        dots.background = roundRect(0xAA000000.toInt(), if (lightProgram) RED else 0, 24, if (lightProgram) 2 else 0)
+        dots.background = roundRect(0xCC000000.toInt(), if (lightProgram) RED else 0, 18, if (lightProgram) 2 else 0)
         val bottom = mode == Lights.DOTS_BOTTOM
         dotsBox.removeAllViews()
         // poignée sous la rangée (en haut) ou au-dessus (en bas) ; un peu loin du bord pour ne pas ouvrir les notifications
-        val hp = LinearLayout.LayoutParams(dp(64), dp(26)).apply { if (bottom) bottomMargin = dp(4) else topMargin = dp(4) }
-        if (bottom) { dotsBox.addView(dotsHandle, hp); dotsBox.addView(dotsScroll) } else { dotsBox.addView(dotsScroll); dotsBox.addView(dotsHandle, hp) }
+        val hp = LinearLayout.LayoutParams(dp(120), dp(32)).apply { if (bottom) bottomMargin = dp(4) else topMargin = dp(4) }
+        // pas plus de la moitié de l'écran en hauteur (au-delà, on fait défiler)
+        val sp = LinearLayout.LayoutParams(-1, -2)
+        dotsScroll.layoutParams = sp
+        val maxH = (resources.displayMetrics.heightPixels * 0.5f).toInt()
+        dots.measure(View.MeasureSpec.makeMeasureSpec(resources.displayMetrics.widthPixels - dp(20), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        if (dots.measuredHeight > maxH) sp.height = maxH
+        if (bottom) { dotsBox.addView(dotsHandle, hp); dotsBox.addView(dotsScroll, sp) } else { dotsBox.addView(dotsScroll, sp); dotsBox.addView(dotsHandle, hp) }
         (dotsBox.layoutParams as FrameLayout.LayoutParams).apply {
+            leftMargin = dp(10); rightMargin = dp(10); width = -1
             gravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
             topMargin = if (!bottom) dp(14) else 0
             bottomMargin = if (bottom) dp(if (fxBar.visibility == View.VISIBLE) 70 else 56) else 0
