@@ -34,6 +34,7 @@ class RigEditorActivity : Activity() {
         /** Id du scénario à modifier, ou [NEW] pour en créer un. Absent : on modifie le montage. */
         const val EXTRA_SCENARIO = "scenario"
         const val NEW = "new"
+        private const val SAME_AS_DEVICE = "__device"
 
         fun openRig(a: Activity) = a.startActivity(Intent(a, RigEditorActivity::class.java))
         fun openScenario(a: Activity, id: String?) =
@@ -84,6 +85,7 @@ class RigEditorActivity : Activity() {
             root.addView(smallHint("Appui sur un appareil : choisir son ambiance (couleur, clignotement…). Les appareils sans ambiance restent éteints.")
                 .apply { gravity = Gravity.START })
             rigView.colorOf = { d -> sc.parts[d.id] }
+            rigView.segColorOf = { d, k -> sc.parts[Lights.segKey(d.id, k)] ?: sc.parts[d.id] }
         }
         root.addView(rigView, LinearLayout.LayoutParams(-1, 0, 1f).apply { setMargins(dp(8), dp(4), dp(8), dp(4)) })
         summary = subText().apply { setPadding(dp(14), dp(2), dp(14), dp(4)) }
@@ -126,7 +128,8 @@ class RigEditorActivity : Activity() {
         summary.text = when {
             devices.isEmpty() -> "Aucun appareil : « ＋ Appareil » pour en ajouter un."
             linkOrder != null -> "🔗 Touchez les appareils dans l'ordre du câble DMX (${linkOrder!!.size}/${devices.size}), puis « ✓ Terminer »."
-            sc != null -> rig.patches.mapIndexed { i, p -> "${i + 1}. ${p.device.name} : ${Lights.sceneLabel(this, sc.parts[p.device.id] ?: Lights.OFF)}" }
+            sc != null -> rig.patches.mapIndexed { i, p -> "${i + 1}. ${p.device.name} : " +
+                (if (hasSegs(sc, p.device)) "LED par LED" else Lights.sceneLabel(this, sc.parts[p.device.id] ?: Lights.OFF)) }
                 .joinToString("   •   ")
             else -> {
                 val o = Lights.overlaps(rig)
@@ -308,12 +311,85 @@ class RigEditorActivity : Activity() {
 
     // ---------- Scénario ----------
 
+    private fun hasSegs(sc: Lights.Scenario, d: Lights.Device) = (0 until d.count).any { sc.parts.containsKey(Lights.segKey(d.id, it)) }
+
+    private fun clearSegs(sc: Lights.Scenario, d: Lights.Device) { for (k in 0 until 128) sc.parts.remove(Lights.segKey(d.id, k)) }
+
     private fun pickForDevice(d: Lights.Device) {
+        val sc = scenario ?: return
+        if (d.count <= 1) { pickWhole(d); return }
+        val unit = if (d.kind == Lights.KIND_BAR) "LED (segment)" else if (d.kind == Lights.KIND_LETTERS) "lettre / zone" else "projecteur"
+        AlertDialog.Builder(this).setTitle(d.name)
+            .setItems(arrayOf("Une ambiance pour tout l'appareil…", "Choisir $unit par $unit…" + if (hasSegs(sc, d)) "  (réglé)" else "")) { _, i ->
+                if (i == 0) pickWhole(d) else editSegments(d)
+            }.setNegativeButton("Annuler", null).show()
+    }
+
+    private fun pickWhole(d: Lights.Device) {
         val sc = scenario ?: return
         Lights.chooseScene(this, "Ambiance de « ${d.name} »", sc.parts[d.id] ?: Lights.OFF, null, scenesOnly = true) { id ->
             if (id == Lights.OFF) sc.parts.remove(d.id) else sc.parts[d.id] = id
+            clearSegs(sc, d)
             refresh(); tryScenario(false)
         }
+    }
+
+    /**
+     * LED par LED : les segments de l'appareil en carrés numérotés, de la couleur de leur ambiance.
+     * On en touche un ou plusieurs (sélection), puis « Couleur de la sélection… ».
+     */
+    private fun editSegments(d: Lights.Device) {
+        val sc = scenario ?: return
+        val scenes = Lights.scenes(this)
+        val selected = HashSet<Int>()
+        val grid = FlowLayout(this).apply { setPadding(dp(4), dp(8), dp(4), dp(8)) }
+        val info = subText()
+        val cells = ArrayList<TextView>()
+        fun sceneOf(k: Int) = sc.parts[Lights.segKey(d.id, k)] ?: sc.parts[d.id]
+        fun paint() {
+            cells.forEachIndexed { k, v ->
+                val sid = sceneOf(k)
+                val col = if (sid == null || sid == Lights.OFF) 0xFF202020.toInt() else scenes.firstOrNull { it.id == sid }?.color ?: 0xFF202020.toInt()
+                val on = k in selected
+                v.background = roundRect(col, if (on) Color.WHITE else 0xFF666666.toInt(), 8, if (on) 4 else 1)
+                // numéro lisible sur fond clair comme foncé
+                v.setTextColor(if (Color.red(col) * 0.3 + Color.green(col) * 0.59 + Color.blue(col) * 0.11 > 150) Color.BLACK else Color.WHITE)
+            }
+            info.text = if (selected.isEmpty()) "Touchez une ou plusieurs LED pour les sélectionner." else
+                "${selected.size} sélectionnée(s) : " + selected.sorted().joinToString(", ") { (it + 1).toString() }
+        }
+        for (k in 0 until d.count) {
+            val v = TextView(this).apply {
+                text = (k + 1).toString(); gravity = Gravity.CENTER; textSize = 15f
+                setTypeface(null, Typeface.BOLD)
+                setOnClickListener { if (!selected.remove(k)) selected.add(k); paint() }
+            }
+            cells.add(v)
+            grid.addView(v, android.view.ViewGroup.LayoutParams(dp(48), dp(48)))
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8))
+            addView(subText().apply { text = "Les LED sans couleur à elles prennent celle de tout l'appareil : " +
+                Lights.sceneLabel(context, sc.parts[d.id] ?: Lights.OFF) + "." })
+            addView(grid, LinearLayout.LayoutParams(-1, -2))
+            addView(info)
+            addView(buttonRow(
+                actionButton("Tout") { selected.clear(); selected.addAll(0 until d.count); paint() },
+                actionButton("Aucune") { selected.clear(); paint() }
+            ))
+            addView(actionButton("🎨 Couleur de la sélection…", primary = true) {
+                if (selected.isEmpty()) { toast("Sélectionnez d'abord une ou plusieurs LED."); return@actionButton }
+                Lights.chooseScene(this@RigEditorActivity, "Couleur des LED " + selected.sorted().joinToString(", ") { (it + 1).toString() },
+                    null, SAME_AS_DEVICE to "Comme tout l'appareil", scenesOnly = true) { id ->
+                    for (k in selected) if (id == SAME_AS_DEVICE) sc.parts.remove(Lights.segKey(d.id, k)) else sc.parts[Lights.segKey(d.id, k)] = id
+                    selected.clear(); paint(); refresh(); tryScenario(false)
+                }
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        }
+        paint()
+        AlertDialog.Builder(this).setTitle("💡 ${d.name} : LED par LED")
+            .setView(android.widget.ScrollView(this).apply { addView(box) })
+            .setPositiveButton("OK", null).show()
     }
 
     private fun allSame() {
@@ -372,6 +448,8 @@ class RigView(ctx: Context, private val devices: MutableList<Lights.Device>) : V
     var onMoved: () -> Unit = {}
     /** Mode scénario : id de l'ambiance de chaque appareil (null = éteint). */
     var colorOf: ((Lights.Device) -> String?)? = null
+    /** Mode scénario : ambiance de chaque segment (LED par LED). */
+    var segColorOf: ((Lights.Device, Int) -> String?)? = null
     var linkOrder: List<String>? = null
 
     private val nodeW = ctx.dpf(132f)
@@ -474,14 +552,20 @@ class RigView(ctx: Context, private val devices: MutableList<Lights.Device>) : V
         when (d.kind) {
             Lights.KIND_PAR -> {
                 val n = d.count.coerceIn(1, 4)
-                for (k in 0 until n) c.drawCircle(ix + ih / 2 + k * (ih * 0.75f), iy + ih / 2, ih / 2 - context.dpf(1f), fill)
+                for (k in 0 until n) {
+                    fill.color = segColor(d, k, scenes, lit)
+                    c.drawCircle(ix + ih / 2 + k * (ih * 0.75f), iy + ih / 2, ih / 2 - context.dpf(1f), fill)
+                }
             }
             Lights.KIND_BAR -> {
-                val n = d.count.coerceIn(1, 12)
+                val n = d.count.coerceIn(1, 24)
                 val w = context.dpf(88f)
                 val sw = w / n
-                for (k in 0 until n) c.drawRoundRect(RectF(ix + k * sw + 1, iy + ih / 3, ix + (k + 1) * sw - 1, iy + ih * 2 / 3 + 2),
-                    context.dpf(2f), context.dpf(2f), fill)
+                for (k in 0 until n) {
+                    fill.color = segColor(d, k, scenes, lit)
+                    c.drawRoundRect(RectF(ix + k * sw + 1, iy + ih / 3, ix + (k + 1) * sw - 1, iy + ih * 2 / 3 + 2),
+                        context.dpf(2f), context.dpf(2f), fill)
+                }
             }
             Lights.KIND_LETTERS -> {
                 val lp = Paint(text).apply { color = lit; textSize = context.dpf(24f) }
@@ -503,9 +587,17 @@ class RigView(ctx: Context, private val devices: MutableList<Lights.Device>) : V
 
         val maxW = nodeW - context.dpf(16f)
         c.drawText(ellipsize(d.name, text, maxW), r.left + context.dpf(8f), r.bottom - context.dpf(24f), text)
-        val sub = if (colorOf != null) (scene?.name ?: "Éteint")
+        val segs = segColorOf != null && d.count > 1 && (0 until d.count).any { segColorOf!!(d, it) != sceneId }
+        val sub = if (colorOf != null) (if (segs) "LED par LED" else scene?.name ?: "Éteint")
             else (if (p.address == p.last) "Adr. ${p.address}" else "Adr. ${p.address}–${p.last}") + (if (p.device.universe >= 0) " • U${p.universe}" else "")
         c.drawText(ellipsize(sub, small, maxW), r.left + context.dpf(8f), r.bottom - context.dpf(9f), small)
+    }
+
+    /** Couleur d'un segment en mode scénario (LED par LED), sinon celle de l'appareil. */
+    private fun segColor(d: Lights.Device, k: Int, scenes: List<Lights.Scene>, lit: Int): Int {
+        val f = segColorOf ?: return lit
+        val sid = f(d, k) ?: return 0xFF202020.toInt()
+        return scenes.firstOrNull { it.id == sid }?.color ?: 0xFF202020.toInt()
     }
 
     private fun hit(x: Float, y: Float): Lights.Device? = devices.lastOrNull { nodeRect(it).contains(x, y) }

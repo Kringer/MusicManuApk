@@ -301,6 +301,9 @@ object Lights {
 
     // ---------- Scénarios (chaque appareil sa propre ambiance) ----------
 
+    /** Clé d'un segment (une LED d'une barre, un projecteur d'un groupe) dans un scénario : « idAppareil#rang ». */
+    fun segKey(deviceId: String, seg: Int) = "$deviceId#$seg"
+
     /**
      * Scénario : pour chaque appareil, son ambiance (ex. module 1 rouge, module 2 bleu qui clignote, module 3 éteint).
      * [parts] : id de l'appareil → id de l'ambiance ; un appareil absent reste éteint.
@@ -325,8 +328,11 @@ object Lights {
         override fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray> {
             val out = rig.blank()
             for (p in rig.patches) {
-                val s = parts[p.device.id] ?: continue
-                render(s, t, p, out[p.universe]!!, 0, p.device.count, master)
+                val whole = parts[p.device.id]
+                // LED par LED : un segment réglé à part prend son ambiance, les autres celle de l'appareil
+                val segs = (0 until p.device.count).map { parts[segKey(p.device.id, it)] }
+                if (segs.all { it == null }) { whole?.let { render(it, t, p, out[p.universe]!!, 0, p.device.count, master) }; continue }
+                for (k in segs.indices) (segs[k] ?: whole)?.let { render(it, t, p, out[p.universe]!!, 0, p.device.count, master, only = k) }
             }
             return out
         }
@@ -347,7 +353,7 @@ object Lights {
     fun resolve(ctx: Context, sc: Scenario): ScenarioLook {
         val all = scenes(ctx)
         val m = HashMap<String, Scene>()
-        for ((d, sid) in sc.parts) (if (sid == OFF) null else all.firstOrNull { it.id == sid })?.let { m[d] = it }
+        for ((d, sid) in sc.parts) (if (sid == OFF) offScene else all.firstOrNull { it.id == sid })?.let { m[d] = it }
         return ScenarioLook(sc.id, sc.name, m)
     }
 
@@ -457,8 +463,11 @@ object Lights {
         val tabs = scenarios(ctx)
         fun pair(c: IntArray) = if (c.size >= 2) c else if (c.size == 1) intArrayOf(c[0], c[0]) else null
         /** Couleurs d'un scénario : celles des appareils, dans l'ordre du branchement. */
-        fun tabColors(sc: Scenario): IntArray = devices(ctx).map { d ->
-            sc.parts[d.id]?.let { sid -> all.firstOrNull { it.id == sid }?.color } ?: android.graphics.Color.BLACK
+        fun colorOfScene(sid: String?) = sid?.let { x -> all.firstOrNull { it.id == x }?.color } ?: android.graphics.Color.BLACK
+        fun tabColors(sc: Scenario): IntArray = devices(ctx).flatMap { d ->
+            val segs = (0 until d.count).mapNotNull { sc.parts[segKey(d.id, it)] }
+            if (segs.isEmpty()) listOf(colorOfScene(sc.parts[d.id]))
+            else (0 until d.count).map { colorOfScene(sc.parts[segKey(d.id, it)] ?: sc.parts[d.id]) }.take(6)
         }.toIntArray()
         val colors: IntArray? = when (id) {
             null, KEEP -> null
@@ -748,10 +757,11 @@ object Lights {
      * Intensité finale = intensité de l'ambiance × intensité générale ; s'il n'y a pas de canal « intensité »,
      * elle est appliquée directement aux couleurs.
      */
-    fun render(s: Scene, t: Double, p: Patch, out: ByteArray, first: Int, total: Int, master: Int) {
+    fun render(s: Scene, t: Double, p: Patch, out: ByteArray, first: Int, total: Int, master: Int, only: Int = -1) {
         val layout = p.device.layout
         val hasDim = "dim" in layout
         for (fx in 0 until p.device.count) {
+            if (only >= 0 && fx != only) continue
             val g = first + fx
             var rgb = intArrayOf(s.r, s.g, s.b)
             var white = s.w

@@ -233,6 +233,9 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   Clé `dmx_devices` ; sans elle, un seul appareil est repris des anciennes clés `dmx_address` / `dmx_layout` / `dmx_count`.
 - **Scénarios** (clé `dmx_tabs`) : une ambiance par appareil (ex. PAR rouge, barre bleue qui clignote, lettres roses),
   composés sur le même dessin ; ils se choisissent partout comme une ambiance (titre, page, pastille, étape d'enchaînement).
+  (v7.7) **LED par LED** : sur un appareil à plusieurs segments (barre, groupe de PAR, lettres), « Choisir LED par LED »
+  donne une ambiance à chaque segment (sélection multiple) ; clés `<appareil>#<rang>` dans le scénario. Il faut que
+  l'appareil soit dans un mode DMX où chaque segment a ses canaux.
 - **Configurations enregistrées** (clé `dmx_profiles`) : boîtier + univers + appareils gardés sous un nom, à reprendre
   d'un appui (changement de salle ou de boîtier).
 - Ambiance par défaut des titres : « Ne rien changer » (garde celle du titre précédent), « Éteint » ou une ambiance.

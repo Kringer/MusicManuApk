@@ -71,4 +71,32 @@ class LightsRigTest {
         assertEquals(255 to 0, u(t0[0]) to u(t0[3]))
         assertEquals(0 to 255, u(t1[0]) to u(t1[3]))
     }
+
+    @Test fun scenarioLedByLed() {
+        // 2 barres de 6 LED (R, V, B) : 2 rouges, 2 blanches, le reste vert
+        val b1 = Lights.Device("b1", "Barre 1", Lights.KIND_BAR, listOf("r", "g", "b"), count = 6)
+        val b2 = Lights.Device("b2", "Barre 2", Lights.KIND_BAR, listOf("r", "g", "b"), count = 6)
+        val rig = Lights.buildRig(listOf(b1, b2), 0)
+        val red = Lights.Scene("red", "Rouge", 255, 0, 0)
+        val white = Lights.Scene("white", "Blanc", 255, 255, 255)
+        val green = Lights.Scene("green", "Vert", 0, 255, 0)
+        val look = Lights.ScenarioLook("t", "LED", mapOf(
+            "b1" to green, "b2" to green,
+            Lights.segKey("b1", 0) to red, Lights.segKey("b1", 1) to red,
+            Lights.segKey("b1", 2) to white, Lights.segKey("b1", 3) to white))
+        val f = look.frame(0.0, rig, 100)[0]!!
+        fun led(i: Int) = (0..2).map { u(f[i * 3 + it]) }
+        assertEquals(listOf(255, 0, 0), led(0)); assertEquals(listOf(255, 0, 0), led(1))
+        assertEquals(listOf(255, 255, 255), led(2)); assertEquals(listOf(255, 255, 255), led(3))
+        for (i in 4 until 12) assertEquals(listOf(0, 255, 0), led(i))
+    }
+
+    @Test fun segmentTurnedOffInsideALitBar() {
+        val bar4 = Lights.Device("b", "Barre", Lights.KIND_BAR, listOf("r", "g", "b"), count = 4)
+        val rig = Lights.buildRig(listOf(bar4), 0)
+        val off = Lights.Scene(Lights.OFF, "Éteint", 0, 0, 0, dim = 0)
+        val look = Lights.ScenarioLook("t", "x", mapOf("b" to Lights.Scene("blue", "Bleu", 0, 0, 255), Lights.segKey("b", 1) to off))
+        val f = look.frame(0.0, rig, 100)[0]!!
+        assertEquals(listOf(0, 0, 255, 0, 0, 0, 0, 0, 255), (0..8).map { u(f[it]) })
+    }
 }
