@@ -33,8 +33,10 @@ class FlowLayout(ctx: Context) : ViewGroup(ctx) {
         val unbounded = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED
         val maxW = if (unbounded) Int.MAX_VALUE / 2 else MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
         val kids = visibleChildren()
-        val free = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-        kids.forEach { it.measure(free, free) }
+        // chaque enfant garde la taille demandée dans ses LayoutParams (ex. 56 × 56 dp), sinon sa taille naturelle
+        val wSpec = if (unbounded) MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED) else MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.AT_MOST)
+        val hSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        kids.forEach { measureChild(it, wSpec, hSpec) }
         val lines = breakLines(kids.map { it.measuredWidth }, maxW, hGap)
         val widest = lines.maxOfOrNull { l -> l.sumOf { kids[it].measuredWidth } + hGap * (l.size - 1) } ?: 0
         val totalH = lines.sumOf { l -> l.maxOf { kids[it].measuredHeight } } + vGap * maxOf(0, lines.size - 1)

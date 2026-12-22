@@ -236,6 +236,8 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   (v7.7) **LED par LED** : sur un appareil à plusieurs segments (barre, groupe de PAR, lettres), « Choisir LED par LED »
   donne une ambiance à chaque segment (sélection multiple) ; clés `<appareil>#<rang>` dans le scénario. Il faut que
   l'appareil soit dans un mode DMX où chaque segment a ses canaux.
+- (v7.8) **Ambiance LED par LED** : « 🎨 LED par LED » dans une ambiance définit un motif de couleurs (une par LED, 0 = éteinte),
+  répété le long de chaque appareil ; clé `pat` de l'ambiance. Les effets (clignotement, flash…) s'appliquent au motif.
 - **Configurations enregistrées** (clé `dmx_profiles`) : boîtier + univers + appareils gardés sous un nom, à reprendre
   d'un appui (changement de salle ou de boîtier).
 - Ambiance par défaut des titres : « Ne rien changer » (garde celle du titre précédent), « Éteint » ou une ambiance.

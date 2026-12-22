@@ -99,4 +99,18 @@ class LightsRigTest {
         val f = look.frame(0.0, rig, 100)[0]!!
         assertEquals(listOf(0, 0, 255, 0, 0, 0, 0, 0, 255), (0..8).map { u(f[it]) })
     }
+
+    @Test fun ambianceWithLedPatternRepeatsOnEachBar() {
+        val b1 = Lights.Device("b1", "Barre 1", Lights.KIND_BAR, listOf("r", "g", "b"), count = 6)
+        val b2 = Lights.Device("b2", "Barre 2", Lights.KIND_BAR, listOf("r", "g", "b"), count = 6)
+        val rig = Lights.buildRig(listOf(b1, b2), 0)
+        val s = Lights.Scene("p", "Motif", 0, 255, 0, pattern = listOf(0xFF0000, 0xFF0000, 0xFFFFFF, 0xFFFFFF, 0x00FF00, 0x00FF00))
+        val f = s.frame(0.0, rig, 100)[0]!!
+        fun led(i: Int) = (0..2).map { u(f[i * 3 + it]) }
+        for (bar in 0..1) {
+            val o = bar * 6
+            assertEquals(listOf(255, 0, 0), led(o)); assertEquals(listOf(255, 0, 0), led(o + 1))
+            assertEquals(listOf(255, 255, 255), led(o + 2)); assertEquals(listOf(0, 255, 0), led(o + 5))
+        }
+    }
 }
