@@ -217,8 +217,12 @@ object Store {
         }
     }
 
+    /** Pour les réglages par titre rangés dans les préférences (lumières, projection). */
+    private var appCtx: Context? = null
+
     @Synchronized
     fun init(ctx: Context) {
+        appCtx = ctx.applicationContext
         if (loaded) return
         db = Helper(ctx.applicationContext).writableDatabase
         pdfDir = File(ctx.filesDir, "pdfs").apply { mkdirs() }
@@ -669,12 +673,25 @@ object Store {
     /** Duplique une setlist ; ses versions propres sont copiées aussi. */
     fun duplicateSetlist(src: Setlist, name: String): Setlist {
         val d = createSetlist(name)
+        val ids = ArrayList<Pair<String, String>>()
         for (id in src.songIds) {
             val s = song(id) ?: continue
-            d.songIds.add(if (s.owner == src.id) makeCopy(s, d.id, s.origin).id else id)
+            val nid = if (s.owner == src.id) makeCopy(s, d.id, s.origin).also { copySongSettings(s.id, it.id) }.id else id
+            d.songIds.add(nid)
+            ids.add(id to nid)
         }
+        // lumières propres à la setlist : le double les garde
+        appCtx?.let { Lights.copySetlistConfigs(it, src.id, d.id, ids) }
         saveSetlist(d)
         return d
+    }
+
+    /** Les lumières et la projection propres à [from] passent aussi à sa copie [to] (duplication d'une setlist). */
+    private fun copySongSettings(from: String, to: String) {
+        val p = appCtx?.getSharedPreferences("settings", Context.MODE_PRIVATE) ?: return
+        val e = p.edit()
+        for (k in listOf("dmx_song_", "proj_song_")) p.getString(k + from, null)?.let { e.putString(k + to, it) }
+        e.apply()
     }
 
     fun createSetlist(name: String, songIds: List<String> = emptyList()): Setlist {

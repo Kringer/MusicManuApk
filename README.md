@@ -217,6 +217,14 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   (v7.4) Chaque pastille porte son nom ; **appui long** = l'enregistrer « à partir de cette page » ; « 🎬 Programmer »
   (mode répétition, jamais gardé) : un simple appui l'enregistre sur la page. Un repère « 💡 … à partir d'ici » en bas à
   gauche signale les pages qui changent la lumière (appui long dessus : enlever ce changement).
+  (v7.5) La rangée est **repliable** : poignée ≡ (glisser vers le bas pour l'ouvrir, vers le haut pour la fermer ;
+  clé `dmx_bar_open`). Repère des pages en haut à gauche.
+- **Boutons d'effet** (v7.5, clé `dmx_fx_<setlist>` ou `dmx_fx__lib`) : choisis par setlist (« ⚡ Effets » dans la rangée),
+  toujours visibles en bas du lecteur. Appui : l'effet passe par-dessus ; réappui : retour à la lumière d'avant, ou à celle
+  de la page si elle a changé entre-temps.
+- **Lumières propres à une setlist** (v7.5, clé `dmx_sl_<setlist>_<titre>`) : modifiées depuis une setlist (lecteur ou
+  « 💡 Lumières de ce titre »), elles ne valent que pour elle ; en sortant, une fenêtre propose « Appliquer à la bibliothèque ».
+  Dupliquer une setlist garde ses lumières propres, ses boutons d'effet et les lumières de ses versions propres.
 - **Appareils** (v7.2, `RigEditorActivity.kt`) : plusieurs appareils branchés à la suite sur le câble DMX (PAR LED, barre LED
   à segments, lettres / enseigne, autre), chacun avec ses canaux, son nombre de projecteurs ou segments, son adresse
   (automatique = juste après le précédent, ou fixe) et son univers. Éditeur visuel : on fait glisser les appareils,

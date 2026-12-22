@@ -336,11 +336,12 @@ class SetlistActivity : Activity() {
             .setItems(labels.toTypedArray()) { _, w ->
                 when (labels[w]) {
                     labels[0] -> startActivity(Intent(this, ViewerActivity::class.java)
-                        .putExtra(ViewerActivity.EXTRA_IDS, arrayOf(song.id)).putExtra(ViewerActivity.EXTRA_TITLE, song.title))
+                        .putExtra(ViewerActivity.EXTRA_IDS, arrayOf(song.id)).putExtra(ViewerActivity.EXTRA_TITLE, song.title)
+                        .putExtra(ViewerActivity.EXTRA_SETLIST, setlist.id))
                     labels[1] -> play(pos)
                     SHARE -> Sharing.shareSongs(this, listOf(song))
                     PROJ -> Projection.openEditor(this, song)
-                    LIGHTS -> Lights.openEditor(this, song)
+                    LIGHTS -> Lights.openEditor(this, song, setlist.id)
                     FIRST -> moveTo(pos, 0)
                     LAST -> moveTo(pos, setlist.songIds.size - 1)
                     MOVE -> {

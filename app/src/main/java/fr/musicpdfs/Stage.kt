@@ -133,6 +133,7 @@ object Stage {
         a.startActivity(Intent(a, ViewerActivity::class.java)
             .putExtra(ViewerActivity.EXTRA_IDS, valid.map { it.value }.toTypedArray())
             .putExtra(ViewerActivity.EXTRA_TITLE, s.name)
+            .putExtra(ViewerActivity.EXTRA_SETLIST, s.id)
             .putExtra(ViewerActivity.EXTRA_START, start)
             .putExtra(ViewerActivity.EXTRA_KEY, "setlist_" + s.id)
             .putExtra(ViewerActivity.EXTRA_ASK_RESUME, fromIndex == 0))

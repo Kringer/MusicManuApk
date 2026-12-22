@@ -541,9 +541,11 @@ object Lights {
         fun isEmpty() = song == null && pages.isEmpty()
     }
 
-    fun config(ctx: Context, songId: String): Config {
+    fun config(ctx: Context, songId: String): Config = parseConfig(prefs(ctx).getString("dmx_song_$songId", null))
+
+    private fun parseConfig(raw: String?): Config {
         val c = Config()
-        val raw = prefs(ctx).getString("dmx_song_$songId", null) ?: return c
+        if (raw == null) return c
         try {
             val o = JSONObject(raw)
             c.song = o.optString("scene", "").takeIf { it.isNotEmpty() }
@@ -559,13 +561,17 @@ object Lights {
         return c
     }
 
-    fun save(ctx: Context, songId: String, c: Config) {
-        val key = "dmx_song_$songId"
-        if (c.isEmpty()) { prefs(ctx).edit().remove(key).apply(); return }
+    private fun configJson(c: Config): String {
         val o = JSONObject()
         c.song?.let { o.put("scene", it) }
         if (c.pages.isNotEmpty()) o.put("pages", JSONObject().apply { c.pages.toSortedMap().forEach { (k, v) -> put(k.toString(), v) } })
-        prefs(ctx).edit().putString(key, o.toString()).apply()
+        return o.toString()
+    }
+
+    fun save(ctx: Context, songId: String, c: Config) {
+        val key = "dmx_song_$songId"
+        if (c.isEmpty()) { prefs(ctx).edit().remove(key).apply(); return }
+        prefs(ctx).edit().putString(key, configJson(c)).apply()
     }
 
     /** Réglages à utiliser pour [s] : ceux du titre, sinon ceux du document d'origine (version de setlist). */
@@ -575,14 +581,104 @@ object Lights {
         return config(ctx, s.origin!!)
     }
 
+    // ---------- Barre des pastilles et boutons d'effet du lecteur ----------
+
+    /** Barre des pastilles dépliée ou repliée (repliée au départ : juste une poignée ≡). */
+    fun barOpen(ctx: Context) = prefs(ctx).getBoolean("dmx_bar_open", false)
+    fun setBarOpen(ctx: Context, open: Boolean) = prefs(ctx).edit().putBoolean("dmx_bar_open", open).apply()
+
+    private fun fxKey(setlistId: String?) = "dmx_fx_" + (setlistId ?: "_lib")
+
+    /** Boutons d'effet toujours visibles en bas du lecteur, pour une setlist (null : lecture depuis la bibliothèque). */
+    fun fxButtons(ctx: Context, setlistId: String?): List<String> = try {
+        val a = JSONArray(prefs(ctx).getString(fxKey(setlistId), "[]"))
+        (0 until a.length()).map { a.getString(it) }.filter { it == OFF || look(ctx, it) != null }
+    } catch (e: Exception) { emptyList() }
+
+    fun setFxButtons(ctx: Context, setlistId: String?, ids: List<String>) =
+        prefs(ctx).edit().putString(fxKey(setlistId), JSONArray().apply { ids.forEach { put(it) } }.toString()).apply()
+
+    // ---------- Lumières propres à une setlist ----------
+    // Modifiées depuis une setlist, les lumières d'un titre ne valent que pour elle (clé dmx_sl_<setlist>_<titre>),
+    // jusqu'à ce qu'on choisisse « Appliquer aussi à la bibliothèque ».
+
+    private fun slKey(setlistId: String, songId: String) = "dmx_sl_${setlistId}_$songId"
+
+    fun hasSetlistConfig(ctx: Context, setlistId: String, songId: String) = prefs(ctx).contains(slKey(setlistId, songId))
+
+    /** Réglages de [s] dans la setlist [setlistId] : ceux propres à la setlist, sinon ceux du titre. */
+    fun configFor(ctx: Context, s: Song, setlistId: String?): Config {
+        if (setlistId != null) prefs(ctx).getString(slKey(setlistId, s.id), null)?.let { return parseConfig(it) }
+        return configFor(ctx, s)
+    }
+
+    /** Enregistre pour la setlist [setlistId] seulement (ou pour le titre si [setlistId] est null). */
+    fun saveFor(ctx: Context, s: Song, setlistId: String?, c: Config) {
+        if (setlistId == null) save(ctx, s.id, c)
+        else prefs(ctx).edit().putString(slKey(setlistId, s.id), configJson(c)).apply()
+    }
+
+    /** Les lumières propres à la setlist deviennent celles du titre (bibliothèque et toutes les setlists). */
+    fun applyToLibrary(ctx: Context, s: Song, setlistId: String) {
+        val raw = prefs(ctx).getString(slKey(setlistId, s.id), null) ?: return
+        save(ctx, s.id, parseConfig(raw))
+        prefs(ctx).edit().remove(slKey(setlistId, s.id)).apply()
+    }
+
+    /** Oublie les lumières propres à la setlist : le titre reprend celles de la bibliothèque. */
+    fun dropSetlistConfig(ctx: Context, setlistId: String, songId: String) =
+        prefs(ctx).edit().remove(slKey(setlistId, songId)).apply()
+
+    /** Duplication d'une setlist : ses lumières propres passent au double ([ids] : ancien id du titre → id dans le double). */
+    fun copySetlistConfigs(ctx: Context, fromSetlist: String, toSetlist: String, ids: List<Pair<String, String>>) {
+        val p = prefs(ctx); val e = p.edit()
+        for ((from, to) in ids) p.getString(slKey(fromSetlist, from), null)?.let { e.putString(slKey(toSetlist, to), it) }
+        p.getString(fxKey(fromSetlist), null)?.let { e.putString(fxKey(toSetlist), it) }
+        e.apply()
+    }
+
+    /**
+     * Fenêtre « Appliquer aussi à la bibliothèque ? » pour les titres de [songs] dont les lumières ont été modifiées
+     * dans la setlist [setlistId]. [then] est appelé une fois la fenêtre fermée (quel que soit le choix).
+     */
+    fun askApplyToLibrary(a: android.app.Activity, setlistId: String, songs: List<Song>, then: () -> Unit) {
+        val list = songs.filter { hasSetlistConfig(a, setlistId, it.id) }.distinctBy { it.id }
+        if (list.isEmpty()) { then(); return }
+        val name = Store.setlist(setlistId)?.name ?: "cette setlist"
+        val box = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(a.dp(18), a.dp(8), a.dp(18), a.dp(4)) }
+        box.addView(android.widget.TextView(a).apply {
+            setTextColor(TEXT_COLOR); textSize = 15f
+            text = "Vous avez modifié les lumières " + (if (list.size == 1) "de ce titre" else "de ces titres") +
+                " dans « $name ». Pour l'instant, elles ne valent que pour cette setlist.\n\nLes appliquer aussi à la bibliothèque (et donc aux autres setlists) ?"
+        })
+        val checks = list.map { s ->
+            android.widget.CheckBox(a).apply { text = s.title; isChecked = true; setTextColor(TEXT_COLOR) }.also { box.addView(it) }
+        }
+        var done = false
+        fun finish() { if (!done) { done = true; then() } }
+        android.app.AlertDialog.Builder(a).setTitle("💡 Lumières modifiées")
+            .setView(android.widget.ScrollView(a).apply { addView(box) })
+            .setPositiveButton("Appliquer à la bibliothèque") { _, _ ->
+                var n = 0
+                list.forEachIndexed { i, s -> if (checks[i].isChecked) { applyToLibrary(a, s, setlistId); n++ } }
+                if (n > 0) a.toast(if (n == 1) "Lumières appliquées à la bibliothèque." else "Lumières de $n titres appliquées à la bibliothèque.")
+                finish()
+            }
+            .setNegativeButton("Pour cette setlist seulement") { _, _ -> finish() }
+            .setOnCancelListener { finish() }
+            .show()
+    }
+
     /** Ambiance de la page [page] : la dernière page ≤ [page] qui en a choisi une, sinon celle du titre, sinon celle par défaut. */
     fun sceneIdFor(ctx: Context, c: Config, page: Int): String {
         val from = c.pages.keys.filter { it <= page }.maxOrNull()
         return from?.let { c.pages[it] } ?: c.song ?: defaultScene(ctx)
     }
 
-    fun openEditor(a: android.app.Activity, s: Song) {
-        a.startActivity(android.content.Intent(a, LightsEditorActivity::class.java).putExtra(LightsEditorActivity.EXTRA_ID, s.id))
+    /** [setlistId] : ouvert depuis une setlist (les changements ne valent que pour elle). */
+    fun openEditor(a: android.app.Activity, s: Song, setlistId: String? = null) {
+        a.startActivity(android.content.Intent(a, LightsEditorActivity::class.java).putExtra(LightsEditorActivity.EXTRA_ID, s.id)
+            .putExtra(LightsEditorActivity.EXTRA_SETLIST, setlistId))
     }
 
     /**

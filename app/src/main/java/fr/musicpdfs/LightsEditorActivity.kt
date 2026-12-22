@@ -23,6 +23,10 @@ import java.util.concurrent.Executors
 class LightsEditorActivity : Activity() {
     private lateinit var song: Song
     private lateinit var cfg: Lights.Config
+    /** Ouvert depuis une setlist : les changements ne valent que pour elle (question « bibliothèque ? » en sortant). */
+    private var setlistId: String? = null
+    private var changed = false
+    private var asked = false
     private var pageCount = 0
     private val worker = Executors.newSingleThreadExecutor()
     private var renderer: PdfRenderer? = null   // worker uniquement
@@ -40,12 +44,24 @@ class LightsEditorActivity : Activity() {
         setupActionBar(true)
         title = "💡 " + song.title
         // Une version de setlist sans réglages propres part de ceux du document d'origine
-        cfg = Lights.configFor(this, song)
+        setlistId = intent.getStringExtra(EXTRA_SETLIST)?.takeIf { Store.setlist(it) != null }
+        cfg = Lights.configFor(this, song, setlistId)
 
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(6), dp(10), dp(40)) }
         list.addView(smallHint("Ambiance des lumières pendant ce titre, page par page. Une ambiance choisie sur une page reste " +
             "jusqu'à la prochaine page qui en choisit une autre." +
             if (!Lights.enabled(this)) "\n⚠ L'envoi aux lumières est désactivé : bouton « ⚙ Lumières » ci-dessous." else ""))
+        setlistId?.let { sl ->
+            list.addView(smallHint("Setlist « ${Store.setlist(sl)?.name} » : ces lumières ne valent que pour cette setlist. " +
+                "En sortant, vous pourrez les appliquer aussi à la bibliothèque.").apply { setTextColor(TEXT_COLOR) })
+            if (Lights.hasSetlistConfig(this, sl, song.id)) list.addView(buttonRow(actionButton("↺ Reprendre les lumières de la bibliothèque") {
+                confirm("Oublier les lumières propres à cette setlist et reprendre celles de la bibliothèque ?", "Reprendre") {
+                    Lights.dropSetlistConfig(this, sl, song.id)
+                    changed = false
+                    recreate()
+                }
+            }))
+        }
 
         songSwatch = View(this)
         songLabel = titleText(15f)
@@ -84,7 +100,14 @@ class LightsEditorActivity : Activity() {
         if (::songLabel.isInitialized) refreshAll()
     }
 
-    private fun save() = Lights.save(this, song.id, cfg)
+    private fun save() { Lights.saveFor(this, song, setlistId, cfg); changed = true }
+
+    override fun finish() {
+        val sl = setlistId
+        if (sl == null || !changed || asked || isChangingConfigurations) { super.finish(); return }
+        asked = true
+        Lights.askApplyToLibrary(this, sl, listOf(song)) { super.finish() }
+    }
 
     private fun paint(v: View, id: String) { v.background = Lights.swatch(this, id) }
 
@@ -189,6 +212,7 @@ class LightsEditorActivity : Activity() {
 
     companion object {
         const val EXTRA_ID = "song_id"
+        const val EXTRA_SETLIST = "setlist_id"
         private const val DEFAULT = "__default"
         private const val SAME = "__same"
     }
