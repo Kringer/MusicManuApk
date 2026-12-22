@@ -294,7 +294,9 @@ class LightsActivity : Activity() {
                     orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
                     addView(titleText(15f).apply { text = "🎛 " + t.name })
                     addView(subText().apply {
-                        text = devs.joinToString(" • ") { d -> d.name + " : " + Lights.sceneLabel(context, t.parts[d.id] ?: Lights.OFF).substringBefore(" (") } +
+                        text = devs.joinToString(" • ") { d -> d.name + " : " +
+                            (if ((0 until d.count).any { t.parts.containsKey(Lights.segKey(d.id, it)) }) "LED par LED"
+                            else Lights.sceneLabel(context, t.parts[d.id] ?: Lights.OFF).substringBefore(" (")) } +
                             if (t.dot) " • ● pastille" else ""
                     })
                 }, LinearLayout.LayoutParams(0, -2, 1f))
