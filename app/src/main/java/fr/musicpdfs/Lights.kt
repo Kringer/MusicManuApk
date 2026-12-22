@@ -252,10 +252,13 @@ object Lights {
      * [dot] : pastille dans le lecteur, pour la lancer d'un appui.
      */
     class Scene(override var id: String, override var name: String, var r: Int, var g: Int, var b: Int, var w: Int = 0,
-                var dim: Int = 100, var effect: String = FX_FIXED, var speed: Int = 5, var dot: Boolean = true) : Look {
+                var dim: Int = 100, var effect: String = FX_FIXED, var speed: Int = 5, var dot: Boolean = true,
+                /** Motif LED par LED (couleurs 0xRRGGBB, 0 = éteinte), répété le long de chaque appareil ; vide = une seule couleur. */
+                var pattern: List<Int> = emptyList()) : Look {
         fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("r", r).put("g", g).put("b", b)
             .put("w", w).put("dim", dim).put("fx", effect).put("speed", speed).put("dot", dot)
-        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot)
+            .apply { if (pattern.isNotEmpty()) put("pat", JSONArray().apply { pattern.forEach { put(it) } }) }
+        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot, pattern.toList())
         val color get() = android.graphics.Color.rgb(r, g, b)
         override val animated get() = effect != FX_FIXED
         override fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray> {
@@ -267,7 +270,8 @@ object Lights {
         companion object {
             fun from(o: JSONObject) = Scene(o.optString("id"), o.optString("name"), o.optInt("r"), o.optInt("g"), o.optInt("b"),
                 o.optInt("w"), o.optInt("dim", 100), o.optString("fx", FX_FIXED).takeIf { it in EFFECTS } ?: FX_FIXED,
-                o.optInt("speed", 5).coerceIn(1, 10), o.optBoolean("dot", true))
+                o.optInt("speed", 5).coerceIn(1, 10), o.optBoolean("dot", true),
+                o.optJSONArray("pat")?.let { a -> (0 until a.length()).map { a.optInt(it) and 0xFFFFFF } }.orEmpty().take(64))
         }
     }
 
@@ -459,6 +463,7 @@ object Lights {
         val all = scenes(ctx)
         fun colorsOf(s: Scene): IntArray = if (s.effect == FX_RAINBOW)
             intArrayOf(android.graphics.Color.RED, android.graphics.Color.GREEN, android.graphics.Color.BLUE, android.graphics.Color.MAGENTA)
+            else if (s.pattern.size >= 2) s.pattern.map { it or 0xFF000000.toInt() }.toIntArray()
             else intArrayOf(s.color, s.color)
         val tabs = scenarios(ctx)
         fun pair(c: IntArray) = if (c.size >= 2) c else if (c.size == 1) intArrayOf(c[0], c[0]) else null
@@ -765,6 +770,12 @@ object Lights {
             val g = first + fx
             var rgb = intArrayOf(s.r, s.g, s.b)
             var white = s.w
+            if (s.pattern.isNotEmpty()) {
+                // motif LED par LED : la couleur dépend du rang du segment dans l'appareil
+                val c = s.pattern[fx % s.pattern.size]
+                rgb = intArrayOf((c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
+                white = if (c == 0xFFFFFF) s.w else 0
+            }
             var level = s.dim / 100f * master / 100f
             when (s.effect) {
                 FX_BLINK -> if ((t * hz(s.speed, 0.5f, 6f)) % 1.0 >= 0.5) level = 0f

@@ -270,7 +270,7 @@ class LightsActivity : Activity() {
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
                     addView(titleText(15f).apply { text = s.name })
-                    addView(subText().apply { text = effectLabel(s) + (if (s.dim < 100) " • ${s.dim} %" else "") + if (s.dot) " • ● pastille" else "" })
+                    addView(subText().apply { text = effectLabel(s) + (if (s.pattern.isNotEmpty()) " • 🎨 LED par LED" else "") + (if (s.dim < 100) " • ${s.dim} %" else "") + if (s.dot) " • ● pastille" else "" })
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(actionButton("▶") { tryScene(s.id) }.apply { helpTip("Essayer") }, LinearLayout.LayoutParams(dp(60), dp(48)))
             }
@@ -377,6 +377,11 @@ class LightsActivity : Activity() {
             }.show()
         }
         box.addView(fxBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+        val patBtn = actionButton("") {}.apply { setMaxLines(2); ellipsize = null }
+        fun showPat() { patBtn.text = "🎨 LED par LED : " + if (s.pattern.isEmpty()) "non (toutes de la couleur ci-dessus)" else "motif de ${s.pattern.size} LED" }
+        showPat()
+        patBtn.setOnClickListener { editPattern(s) { showPat(); live() } }
+        box.addView(patBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         seek(box, "Vitesse de l'effet (lent → rapide)", 9, s.speed - 1) { s.speed = it + 1; live() }
         box.addView(CheckBox(this).apply {
             text = "Pastille dans le lecteur"; setTextColor(TEXT_COLOR); isChecked = s.dot
@@ -402,6 +407,69 @@ class LightsActivity : Activity() {
             refreshScenes(); refreshScenarios(); refreshSequences(); refreshDefault()
             true
         }
+    }
+
+    /**
+     * Motif LED par LED d'une ambiance : une couleur par LED (segment), répétée le long de chaque barre.
+     * Carrés numérotés à toucher (sélection multiple), puis une couleur pour la sélection.
+     */
+    private fun editPattern(s: Lights.Scene, onChange: () -> Unit) {
+        val maxSeg = Lights.devices(this).maxOfOrNull { it.count }?.coerceIn(1, 64) ?: 6
+        val pat = (if (s.pattern.isNotEmpty()) s.pattern else List(maxOf(maxSeg, 2)) { (s.r shl 16) or (s.g shl 8) or s.b }).toMutableList()
+        val selected = HashSet<Int>()
+        val grid = FlowLayout(this).apply { setPadding(dp(4), dp(8), dp(4), dp(8)); hGap = dp(10); vGap = dp(10) }
+        val info = subText()
+        val cell = dp(if (isPhone) 56 else 64)
+        fun apply() { s.pattern = pat.toList(); onChange() }
+        fun build() {
+            grid.removeAllViews()
+            pat.forEachIndexed { k, c ->
+                val on = k in selected
+                grid.addView(TextView(this).apply {
+                    text = (k + 1).toString(); gravity = Gravity.CENTER; textSize = 20f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    val col = c or 0xFF000000.toInt()
+                    setTextColor(if (Color.red(col) * 0.3 + Color.green(col) * 0.59 + Color.blue(col) * 0.11 > 150) Color.BLACK else Color.WHITE)
+                    background = roundRect(if (c == 0) 0xFF202020.toInt() else col, if (on) Color.WHITE else 0xFF666666.toInt(), 8, if (on) 4 else 1)
+                    setOnClickListener { if (!selected.remove(k)) selected.add(k); build() }
+                }, android.view.ViewGroup.LayoutParams(cell, cell))
+            }
+            info.text = if (selected.isEmpty()) "Touchez une ou plusieurs LED, puis une couleur ci-dessous." else
+                "${selected.size} sélectionnée(s) : " + selected.sorted().joinToString(", ") { (it + 1).toString() }
+        }
+        val palette = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, dp(6)) }
+        val colors = listOf(0xFF0000, 0xFF6E00, 0xFFC800, 0x00FF1E, 0x00DCFF, 0x0028FF, 0x8C00FF, 0xFF1E78, 0xFFFFFF, 0)
+        for (c in colors) palette.addView(TextView(this).apply {
+            gravity = Gravity.CENTER; text = if (c == 0) "✕" else ""; setTextColor(Color.WHITE)
+            background = roundRect(if (c == 0) 0xFF202020.toInt() else c or 0xFF000000.toInt(), 0xFF888888.toInt(), 22, 1)
+            helpTip(if (c == 0) "Éteinte" else "Couleur")
+            setOnClickListener {
+                if (selected.isEmpty()) { toast("Sélectionnez d'abord une ou plusieurs LED."); return@setOnClickListener }
+                for (k in selected) pat[k] = c
+                selected.clear(); build(); apply()
+            }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(8) })
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8))
+            addView(subText().apply { text = "Une couleur par LED (segment). Le motif se répète le long de chaque barre : avec 6 LED, la LED 1 de chaque barre prend la couleur 1, etc. " +
+                "Il faut que la barre soit dans un mode DMX où chaque LED a ses canaux (18CH ou plus). Les effets (clignotement, flash…) s'appliquent au motif." })
+            addView(grid, LinearLayout.LayoutParams(-1, -2))
+            addView(info)
+            addView(android.widget.HorizontalScrollView(context).apply { addView(palette) })
+            addView(buttonRow(
+                actionButton("Tout") { selected.clear(); selected.addAll(pat.indices); build() },
+                actionButton("Aucune") { selected.clear(); build() },
+                actionButton("＋ LED") { if (pat.size < 64) { pat.add(pat.last()); build(); apply() } },
+                actionButton("− LED") { if (pat.size > 1) { pat.removeAt(pat.size - 1); selected.remove(pat.size); build(); apply() } }
+            ))
+        }
+        build()
+        apply()
+        AlertDialog.Builder(this).setTitle("🎨 LED par LED")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("OK", null)
+            .setNeutralButton("Supprimer le motif") { _, _ -> s.pattern = emptyList(); onChange() }
+            .show()
     }
 
     // ---------- Enchaînements ----------

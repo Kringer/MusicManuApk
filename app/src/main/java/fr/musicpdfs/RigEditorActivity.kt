@@ -342,7 +342,7 @@ class RigEditorActivity : Activity() {
         val sc = scenario ?: return
         val scenes = Lights.scenes(this)
         val selected = HashSet<Int>()
-        val grid = FlowLayout(this).apply { setPadding(dp(4), dp(8), dp(4), dp(8)) }
+        val grid = FlowLayout(this).apply { setPadding(dp(4), dp(8), dp(4), dp(8)); hGap = dp(10); vGap = dp(10) }
         val info = subText()
         val cells = ArrayList<TextView>()
         fun sceneOf(k: Int) = sc.parts[Lights.segKey(d.id, k)] ?: sc.parts[d.id]
@@ -360,12 +360,12 @@ class RigEditorActivity : Activity() {
         }
         for (k in 0 until d.count) {
             val v = TextView(this).apply {
-                text = (k + 1).toString(); gravity = Gravity.CENTER; textSize = 15f
+                text = (k + 1).toString(); gravity = Gravity.CENTER; textSize = 20f
                 setTypeface(null, Typeface.BOLD)
                 setOnClickListener { if (!selected.remove(k)) selected.add(k); paint() }
             }
             cells.add(v)
-            grid.addView(v, android.view.ViewGroup.LayoutParams(dp(48), dp(48)))
+            grid.addView(v, android.view.ViewGroup.LayoutParams(dp(if (isPhone) 56 else 64), dp(if (isPhone) 56 else 64)))
         }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8))
