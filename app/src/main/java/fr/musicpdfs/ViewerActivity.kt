@@ -65,11 +65,23 @@ class ViewerActivity : Activity() {
     private var lightManual = false
     private var lightAuto: String? = null
     private lateinit var dotsScroll: android.widget.HorizontalScrollView
+    /** Barre repliable des pastilles : la rangée + une poignée ≡ (glisser pour la descendre / remonter). */
+    private lateinit var dotsBox: LinearLayout
+    private lateinit var dotsHandle: TextView
+    private var dotsOpen = false
+    /** Boutons d'effet permanents en bas (choisis pour la setlist) ; [fxActive] : effet appliqué par-dessus. */
+    private lateinit var fxBar: LinearLayout
+    private var fxActive: String? = null
+    private var fxBefore: String? = null
     private lateinit var dots: LinearLayout
     /** Repère « 💡 Rouge à partir d'ici » sur les pages qui changent la lumière. */
     private lateinit var lightMark: TextView
     /** Mode « 🎬 Programmer les lumières » (répétition) : un appui sur une pastille s'enregistre sur la page. Jamais gardé d'une lecture à l'autre. */
     private var lightProgram = false
+    /** Lecture d'une setlist : les lumières modifiées ne valent que pour elle (question « bibliothèque ? » en sortant). */
+    private var setlistId: String? = null
+    private val lightChanged = LinkedHashSet<String>()
+    private var lightAsked = false
     private lateinit var info: TextView
     private val hideInfo = Runnable { info.animate().alpha(0f).setDuration(400) }
     /** Bandeau « Suivant : … » sur la dernière page d'un titre. */
@@ -166,9 +178,27 @@ class ViewerActivity : Activity() {
         dotsScroll = android.widget.HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(dots)
+        }
+        dotsOpen = Lights.barOpen(this)
+        dotsHandle = TextView(this).apply {
+            text = "≡"; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); textSize = 18f
+            background = roundRect(0x99000000.toInt(), 0xFF777777.toInt(), 14, 1)
+            contentDescription = "Pastilles des lumières : glisser ou appuyer pour les afficher ou les masquer"
+            setOnTouchListener(handleTouch)
+        }
+        dotsBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
             visibility = View.GONE
         }
-        root.addView(dotsScroll, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        root.addView(dotsBox, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        fxBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            visibility = View.GONE
+        }
+        root.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(fxBar) },
+            FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(8) })
         lightMark = TextView(this).apply {
             setTextColor(Color.WHITE); textSize = 13f
             setPadding(dp(10), dp(5), dp(12), dp(5))
@@ -179,7 +209,7 @@ class ViewerActivity : Activity() {
             }
             setOnLongClickListener { removePageLight(); true }
         }
-        root.addView(lightMark, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(10); bottomMargin = dp(10) })
+        root.addView(lightMark, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { leftMargin = dp(10); topMargin = dp(10) })
         nav = buildNavPanel()
         root.addView(nav, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
@@ -201,6 +231,7 @@ class ViewerActivity : Activity() {
 
         TextIndex.indexMissing(this)
         val ids = intent.getStringArrayExtra(EXTRA_IDS) ?: emptyArray()
+        setlistId = intent.getStringExtra(EXTRA_SETLIST)?.takeIf { Store.setlist(it) != null }
         resumeKey = intent.getStringExtra(EXTRA_KEY) ?: ("ids_" + ids.joinToString(",").hashCode())
         val startSong = intent.getIntExtra(EXTRA_START, 0)
         val askResume = intent.getBooleanExtra(EXTRA_ASK_RESUME, false)
@@ -969,7 +1000,7 @@ class ViewerActivity : Activity() {
 
     private fun lightConfig(songIndex: Int): Lights.Config? {
         val song = songsShown.getOrNull(songIndex) ?: return null
-        return lightConfigs.getOrPut(songIndex) { Lights.configFor(this, song) }
+        return lightConfigs.getOrPut(songIndex) { Lights.configFor(this, song, setlistId) }
     }
 
     /**
@@ -984,8 +1015,111 @@ class ViewerActivity : Activity() {
         if (lightManual && id == lightAuto) return
         lightManual = false
         lightAuto = id
+        // un effet est appliqué par-dessus : la lumière prévue avance dessous, elle reviendra au relâchement
+        if (fxActive != null) { if (id != Lights.KEEP) fxBefore = id; return }
         Lights.play(this, id)
         highlightDots()
+    }
+
+    // ---------- Barre repliable et boutons d'effet ----------
+
+    private var handleDownY = 0f
+    private var handleMoved = false
+    private val handleTouch = View.OnTouchListener { v, e ->
+        val bottom = Lights.dotsMode(this) == Lights.DOTS_BOTTOM
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { handleDownY = e.rawY; handleMoved = false; true }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                val dy = e.rawY - handleDownY
+                if (!handleMoved && Math.abs(dy) > dp(18)) {
+                    handleMoved = true
+                    // en haut : vers le bas = ouvrir ; en bas : vers le haut = ouvrir
+                    setDotsOpen(if (bottom) dy < 0 else dy > 0)
+                }
+                true
+            }
+            android.view.MotionEvent.ACTION_UP -> { if (!handleMoved) { v.performClick(); setDotsOpen(!dotsOpen) }; true }
+            else -> true
+        }
+    }
+
+    private fun setDotsOpen(open: Boolean) {
+        if (open == dotsOpen) return
+        dotsOpen = open
+        Lights.setBarOpen(this, open)
+        dotsScroll.visibility = if (open) View.VISIBLE else View.GONE
+        dotsHandle.text = if (open) "︿" else "≡"
+        if (Lights.dotsMode(this) == Lights.DOTS_BOTTOM) dotsHandle.text = if (open) "﹀" else "≡"
+    }
+
+    /** Boutons d'effet de la setlist (ou de la bibliothèque), toujours visibles en bas. */
+    private fun buildFxBar() {
+        fxBar.removeAllViews()
+        if (!Lights.enabled(this)) { fxBar.visibility = View.GONE; return }
+        val ids = Lights.fxButtons(this, setlistId)
+        if (ids.isEmpty()) { fxBar.visibility = View.GONE; return }
+        for (id in ids) {
+            fxBar.addView(TextView(this).apply {
+                tag = id
+                text = "⚡ " + Lights.sceneLabel(context, id).removePrefix("🔁 ").removePrefix("🎛 ")
+                setTextColor(Color.WHITE); textSize = if (isPhone) 13f else 15f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                gravity = Gravity.CENTER
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                setOnClickListener { toggleFx(id) }
+                setOnLongClickListener { chooseFxButtons(); true }
+            }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4); rightMargin = dp(4) })
+        }
+        fxBar.visibility = View.VISIBLE
+        paintFxBar()
+    }
+
+    private fun paintFxBar() {
+        for (i in 0 until fxBar.childCount) {
+            val v = fxBar.getChildAt(i)
+            val on = v.tag == fxActive
+            v.background = roundRect(if (on) RED else 0xCC1A1A1A.toInt(), if (on) Color.WHITE else 0xFF777777.toInt(), 20, if (on) 3 else 1)
+        }
+    }
+
+    /** Appui : l'effet passe par-dessus ce qui joue. Réappui : retour à la lumière d'avant (ou à celle de la page, si elle a changé). */
+    private fun toggleFx(id: String) {
+        if (fxActive == id) {
+            fxActive = null
+            val back = fxBefore
+            fxBefore = null
+            if (back != null) Lights.play(this, back)
+            flashInfo("💡 Retour : " + (back?.let { Lights.sceneLabel(this, it) } ?: "lumière d'avant"))
+        } else {
+            if (fxActive == null) fxBefore = Lights.Output.currentId ?: lightAuto
+            fxActive = id
+            Lights.play(this, id)
+            flashInfo("⚡ " + Lights.sceneLabel(this, id) + "  (réappui pour revenir)")
+        }
+        paintFxBar()
+        highlightDots()
+    }
+
+    /** Choisir les boutons d'effet (pour cette setlist, ou pour la lecture depuis la bibliothèque). */
+    private fun chooseFxButtons() {
+        val items = Lights.scenes(this).map { it.id to it.name } + Lights.scenarios(this).map { it.id to "🎛 " + it.name } +
+            Lights.sequences(this).map { it.id to "🔁 " + it.name } + (Lights.OFF to "Éteint (noir)")
+        val cur = Lights.fxButtons(this, setlistId).toMutableList()
+        val checked = BooleanArray(items.size) { items[it].first in cur }
+        val where = setlistId?.let { "de « ${Store.setlist(it)?.name} »" } ?: "(lecture depuis la bibliothèque)"
+        AlertDialog.Builder(this).setTitle("⚡ Boutons d'effet $where")
+            .setMultiChoiceItems(items.map { it.second }.toTypedArray(), checked) { _, i, c -> checked[i] = c }
+            .setPositiveButton("Enregistrer") { _, _ ->
+                // garde l'ordre déjà choisi, ajoute les nouveaux à la fin
+                val sel = items.indices.filter { checked[it] }.map { items[it].first }
+                val list = cur.filter { it in sel } + sel.filter { it !in cur }
+                Lights.setFxButtons(this, setlistId, list)
+                if (fxActive != null && fxActive !in list) toggleFx(fxActive!!)
+                buildFxBar()
+                immersive()
+            }
+            .setNegativeButton("Annuler") { _, _ -> immersive() }
+            .show()
     }
 
     /** Affiche le repère si la page en cours change la lumière (ou, en mode programmation, toujours). */
@@ -1010,13 +1144,26 @@ class ViewerActivity : Activity() {
         }
     }
 
+    /** Enregistre les lumières d'un titre : pour la setlist seulement si on lit une setlist. */
+    private fun saveLights(song: Song, cfg: Lights.Config) {
+        Lights.saveFor(this, song, setlistId, cfg)
+        if (setlistId != null) lightChanged.add(song.id)
+    }
+
+    override fun finish() {
+        val sl = setlistId
+        if (sl == null || lightChanged.isEmpty() || lightAsked || isChangingConfigurations) { super.finish(); return }
+        lightAsked = true
+        Lights.askApplyToLibrary(this, sl, lightChanged.mapNotNull { Store.song(it) }) { super.finish() }
+    }
+
     /** Enregistre [id] comme ambiance « à partir de cette page » et l'envoie. */
     private fun setPageLight(id: String) {
         val ref = pages.getOrNull(current) ?: return
         val song = songsShown.getOrNull(ref.song) ?: return
         val cfg = lightConfig(ref.song) ?: return
         cfg.pages[ref.page] = id
-        Lights.save(this, song.id, cfg)
+        saveLights(song, cfg)
         lightManual = false
         lightAuto = null
         refreshLights()
@@ -1030,7 +1177,7 @@ class ViewerActivity : Activity() {
         val song = songsShown.getOrNull(ref.song) ?: return
         val cfg = lightConfig(ref.song) ?: return
         if (cfg.pages.remove(ref.page) == null) return
-        Lights.save(this, song.id, cfg)
+        saveLights(song, cfg)
         lightManual = false
         lightAuto = null
         refreshLights()
@@ -1056,7 +1203,8 @@ class ViewerActivity : Activity() {
         dots.removeAllViews()
         val mode = Lights.dotsMode(this)
         // en mode programmation, les pastilles s'affichent même si elles sont masquées d'habitude
-        if (!Lights.enabled(this) || (mode == Lights.DOTS_OFF && !lightProgram)) { dotsScroll.visibility = View.GONE; refreshLightMark(); return }
+        buildFxBar()
+        if (!Lights.enabled(this) || (mode == Lights.DOTS_OFF && !lightProgram)) { dotsBox.visibility = View.GONE; refreshLightMark(); return }
         val size = dp(if (isPhone) 40 else 50)
         val itemW = dp(if (isPhone) 62 else 76)
         fun item(id: String?, circle: View, label: String): LinearLayout = LinearLayout(this).apply {
@@ -1080,6 +1228,15 @@ class ViewerActivity : Activity() {
             setOnClickListener { setLightProgram(!lightProgram) }
             setOnLongClickListener { flashInfo("🎬 Mode programmation : un appui sur une pastille l'enregistre sur la page affichée."); true }
         })
+        // ⚡ choisir les boutons d'effet permanents (en bas)
+        val fx = TextView(this).apply {
+            gravity = Gravity.CENTER; textSize = if (isPhone) 18f else 22f; text = "⚡"
+            background = roundRect(0xFF222222.toInt(), 0xFF777777.toInt(), 30, 1)
+        }
+        dots.addView(item(null, fx, "Effets").apply {
+            setOnClickListener { chooseFxButtons() }
+            setOnLongClickListener { flashInfo("⚡ Choisir les boutons d'effet toujours visibles en bas (appui : par-dessus, réappui : retour)."); true }
+        })
         dots.addView(View(this).apply { setBackgroundColor(0xFF555555.toInt()) }, LinearLayout.LayoutParams(dp(1), size).apply { leftMargin = dp(2); rightMargin = dp(4) })
         for (id in Lights.dotIds(this)) {
             val circle = TextView(this).apply {
@@ -1092,6 +1249,7 @@ class ViewerActivity : Activity() {
                 contentDescription = Lights.sceneLabel(context, id)
                 setOnClickListener {
                     if (lightProgram) { setPageLight(id); return@setOnClickListener }
+                    if (fxActive != null) { fxActive = null; fxBefore = null; paintFxBar() }
                     lightManual = true
                     Lights.play(this@ViewerActivity, id)
                     highlightDots()
@@ -1101,13 +1259,21 @@ class ViewerActivity : Activity() {
             }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(2); rightMargin = dp(2) })
         }
         dots.background = roundRect(0xAA000000.toInt(), if (lightProgram) RED else 0, 24, if (lightProgram) 2 else 0)
-        (dotsScroll.layoutParams as FrameLayout.LayoutParams).apply {
-            gravity = (if (mode == Lights.DOTS_BOTTOM) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
-            topMargin = if (mode != Lights.DOTS_BOTTOM) dp(10) else 0
-            bottomMargin = if (mode == Lights.DOTS_BOTTOM) dp(56) else 0
-            dotsScroll.layoutParams = this
+        val bottom = mode == Lights.DOTS_BOTTOM
+        dotsBox.removeAllViews()
+        // poignée sous la rangée (en haut) ou au-dessus (en bas) ; un peu loin du bord pour ne pas ouvrir les notifications
+        val hp = LinearLayout.LayoutParams(dp(64), dp(26)).apply { if (bottom) bottomMargin = dp(4) else topMargin = dp(4) }
+        if (bottom) { dotsBox.addView(dotsHandle, hp); dotsBox.addView(dotsScroll) } else { dotsBox.addView(dotsScroll); dotsBox.addView(dotsHandle, hp) }
+        (dotsBox.layoutParams as FrameLayout.LayoutParams).apply {
+            gravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
+            topMargin = if (!bottom) dp(14) else 0
+            bottomMargin = if (bottom) dp(if (fxBar.visibility == View.VISIBLE) 70 else 56) else 0
+            dotsBox.layoutParams = this
         }
-        dotsScroll.visibility = View.VISIBLE
+        if (lightProgram) dotsOpen = true
+        dotsScroll.visibility = if (dotsOpen) View.VISIBLE else View.GONE
+        dotsHandle.text = if (!dotsOpen) "≡" else if (bottom) "﹀" else "︿"
+        dotsBox.visibility = View.VISIBLE
         highlightDots()
         refreshLightMark()
     }
@@ -1150,7 +1316,7 @@ class ViewerActivity : Activity() {
                 (if (here != null) Lights.sceneLabel(this, here) else "comme avant") + "…") {
                 Lights.chooseScene(this, "Ambiance à partir de la page ${ref.page + 1}", here ?: SAME_LIGHT, SAME_LIGHT to "Comme avant") { id ->
                     if (id == SAME_LIGHT) cfg.pages.remove(ref.page) else cfg.pages[ref.page] = id
-                    Lights.save(this, song.id, cfg)
+                    saveLights(song, cfg)
                     lightManual = false
                     refreshLights()
                     refreshLightMark()
@@ -1160,7 +1326,8 @@ class ViewerActivity : Activity() {
             add(if (lightProgram) "🎬  Terminer la programmation des lumières" else "🎬  Programmer les lumières (répétition : un appui sur une pastille l'enregistre sur la page)") {
                 setLightProgram(!lightProgram)
             }
-            add("💡  Lumières de « ${song.title} » (toutes les pages)…") { closeNav(); Lights.openEditor(this, song) }
+            add("⚡  Boutons d'effet en bas (" + (if (setlistId != null) "pour cette setlist" else "lecture depuis la bibliothèque") + ")…") { chooseFxButtons() }
+            add("💡  Lumières de « ${song.title} » (toutes les pages)…") { closeNav(); Lights.openEditor(this, song, setlistId) }
         }
         add("⏹  Éteindre les lumières maintenant") { lightManual = true; Lights.play(this, Lights.OFF); highlightDots() }
         add("⚙  Réglages des lumières (boîtier, ambiances)…") { closeNav(); startActivity(Intent(this, LightsActivity::class.java)) }
@@ -1184,6 +1351,8 @@ class ViewerActivity : Activity() {
 
     companion object {
         const val EXTRA_IDS = "song_ids"
+        /** Setlist lue (lumières propres à cette setlist). */
+        const val EXTRA_SETLIST = "setlist_id"
         const val EXTRA_TITLE = "title"
         /** Titre (place dans EXTRA_IDS) où commencer ; les titres d'avant restent accessibles. */
         const val EXTRA_START = "start"
