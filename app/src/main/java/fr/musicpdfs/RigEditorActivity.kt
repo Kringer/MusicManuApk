@@ -222,19 +222,43 @@ class RigEditorActivity : Activity() {
             d.kind = Lights.KINDS[it]; showCountLabel()
         }.apply { setPadding(0, dp(4), 0, dp(4)) }.let { android.widget.HorizontalScrollView(this).apply { addView(it) } })
 
-        val layoutBtn = actionButton("") {}.apply { setMaxLines(3); ellipsize = null }
+        val layoutBtn = actionButton("") {}.apply { setMaxLines(4); ellipsize = null }
+        val generalBtn = actionButton("") {}.apply { setMaxLines(3); ellipsize = null }
+        val count = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(d.count.toString()); setSingleLine() }
+        fun roles(l: List<String>) = l.joinToString(" • ") { Lights.roleLabel(it).substringBefore(" (") }
         fun showLayout() {
-            layoutBtn.text = "Canaux : " + Lights.layoutLabel(d.layout) + "\n" +
-                d.layout.mapIndexed { i, r -> "${i + 1} ${Lights.roleLabel(r).substringBefore(" (")}" }.joinToString(" • ")
+            val prof = Lights.DEVICE_PROFILES.firstOrNull { p -> Lights.parseRoles(p.head) == d.head && Lights.parseLayout(p.seg) == d.layout && Lights.parseRoles(p.tail) == d.tail }
+            layoutBtn.text = "Canaux : " + (prof?.label ?: Lights.layoutLabel(d.layout)) + "\n" +
+                "Par segment : " + d.layout.mapIndexed { i, r -> "${i + 1} ${Lights.roleLabel(r).substringBefore(" (")}" }.joinToString(" • ")
+            generalBtn.text = "Canaux généraux : " + (if (d.head.isEmpty() && d.tail.isEmpty()) "aucun" else
+                (if (d.head.isNotEmpty()) "au début ${roles(d.head)}" else "") + (if (d.head.isNotEmpty() && d.tail.isNotEmpty()) " ; " else "") +
+                    (if (d.tail.isNotEmpty()) "à la fin ${roles(d.tail)}" else ""))
         }
         showLayout()
-        layoutBtn.setOnClickListener { chooseLayout(d.layout) { d.layout = it; showLayout() } }
-        box.addView(subText().apply { text = "Canaux d'un projecteur ou d'un segment, dans l'ordre (voir la notice : « 3CH », « 7CH »…)"; setPadding(0, dp(8), 0, 0) })
+        layoutBtn.setOnClickListener {
+            chooseLayout(d.layout, { prof ->
+                // profil complet (ex. Stairville CLB5 26 canaux) : canaux généraux + segments + nombre
+                d.head = Lights.parseRoles(prof.head); d.layout = Lights.parseLayout(prof.seg); d.tail = Lights.parseRoles(prof.tail)
+                d.count = prof.count; count.setText(prof.count.toString())
+                if (d.kind == Lights.KIND_PAR) d.kind = Lights.KIND_BAR
+                showLayout()
+            }) { d.layout = it; d.head = emptyList(); d.tail = emptyList(); showLayout() }
+        }
+        generalBtn.setOnClickListener {
+            AlertDialog.Builder(this).setTitle("Canaux généraux")
+                .setItems(arrayOf("Au début (avant les segments)…", "À la fin (après les segments)…")) { _, i ->
+                    if (i == 0) customLayout(d.head.toMutableList(), allowEmpty = true) { d.head = it; showLayout() }
+                    else customLayout(d.tail.toMutableList(), allowEmpty = true) { d.tail = it; showLayout() }
+                }.setNegativeButton("Annuler", null).show()
+        }
+        box.addView(subText().apply { text = "Canaux d'un projecteur ou d'un segment, dans l'ordre (voir la notice : « 3CH », « 7CH », « 26CH »…)"; setPadding(0, dp(8), 0, 0) })
         box.addView(layoutBtn, LinearLayout.LayoutParams(-1, -2))
+        box.addView(subText().apply { text = "Canaux qui valent pour tout l'appareil (ex. intensité au début, stroboscope à la fin d'une barre). " +
+            "L'intensité générale reste à fond et la couleur de chaque segment est dosée directement ; le stroboscope reste à 0." })
+        box.addView(generalBtn, LinearLayout.LayoutParams(-1, -2))
 
         showCountLabel()
         box.addView(countLabel.apply { setPadding(0, dp(8), 0, 0) })
-        val count = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(d.count.toString()); setSingleLine() }
         box.addView(count, LinearLayout.LayoutParams(-1, -2))
 
         val addr = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(d.address.toString()); setSingleLine(); isEnabled = !d.auto }
@@ -280,20 +304,27 @@ class RigEditorActivity : Activity() {
         }
     }
 
-    private fun chooseLayout(current: List<String>, onOk: (List<String>) -> Unit) {
-        val labels = Lights.LAYOUT_PRESETS.map { it.first } + "Personnalisé (canal par canal)…"
+    /** Profils complets d'abord (barres à canaux généraux), puis canaux d'un projecteur, puis personnalisé. */
+    private fun chooseLayout(current: List<String>, onProfile: (Lights.DeviceProfile) -> Unit, onOk: (List<String>) -> Unit) {
+        val profiles = Lights.DEVICE_PROFILES
+        val labels = profiles.map { "📦 " + it.label } + Lights.LAYOUT_PRESETS.map { it.first } + "Personnalisé (canal par canal)…"
         AlertDialog.Builder(this).setTitle("Canaux de l'appareil")
             .setItems(labels.toTypedArray()) { _, i ->
-                if (i < Lights.LAYOUT_PRESETS.size) onOk(Lights.parseLayout(Lights.LAYOUT_PRESETS[i].second))
-                else customLayout(current.toMutableList(), onOk)
+                val j = i - profiles.size
+                when {
+                    i < profiles.size -> onProfile(profiles[i])
+                    j < Lights.LAYOUT_PRESETS.size -> onOk(Lights.parseLayout(Lights.LAYOUT_PRESETS[j].second))
+                    else -> customLayout(current.toMutableList(), onOk = onOk)
+                }
             }.setNegativeButton("Annuler", null).show()
     }
 
-    private fun customLayout(l: MutableList<String>, onOk: (List<String>) -> Unit) {
+    private fun customLayout(l: MutableList<String>, allowEmpty: Boolean = false, onOk: (List<String>) -> Unit) {
         val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8)) }
         fun build() {
             rows.removeAllViews()
-            rows.addView(subText().apply { text = "Ordre des canaux donné par la notice (tableau « DMX »). Appui sur un canal pour changer son rôle." })
+            rows.addView(subText().apply { text = "Ordre des canaux donné par la notice (tableau « DMX »). Appui sur un canal pour changer son rôle." +
+                if (allowEmpty && l.isEmpty()) "\nAucun canal pour l'instant : « ＋ Canal » pour en ajouter." else "" })
             l.forEachIndexed { i, r ->
                 rows.addView(actionButton("Canal ${i + 1} : ${Lights.roleLabel(r)}") {
                     AlertDialog.Builder(this).setTitle("Canal ${i + 1}")
@@ -302,7 +333,7 @@ class RigEditorActivity : Activity() {
             }
             rows.addView(buttonRow(
                 actionButton("＋ Canal") { if (l.size < 32) { l.add("0"); build() } },
-                actionButton("− Canal") { if (l.size > 1) { l.removeAt(l.size - 1); build() } }
+                actionButton("− Canal") { if (l.size > (if (allowEmpty) 0 else 1)) { l.removeAt(l.size - 1); build() } }
             ))
         }
         build()

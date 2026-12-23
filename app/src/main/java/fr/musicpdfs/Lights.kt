@@ -130,18 +130,41 @@ object Lights {
      */
     class Device(var id: String, var name: String, var kind: String = KIND_PAR, var layout: List<String> = listOf("dim", "r", "g", "b", "strobe"),
                  var count: Int = 1, var address: Int = 1, var auto: Boolean = true, var universe: Int = -1,
-                 var x: Float = 0.5f, var y: Float = 0.5f) {
-        val channels get() = layout.size * count
+                 var x: Float = 0.5f, var y: Float = 0.5f,
+                 /**
+                  * Canaux généraux de tout l'appareil, avant ([head]) et après ([tail]) les segments.
+                  * Ex. Stairville CLB5 en 26 canaux : [dim] + 6 × [r, g, b, w] + [strobe].
+                  * Avec une intensité générale, elle reste à fond et la couleur de chaque segment est dosée directement.
+                  */
+                 var head: List<String> = emptyList(), var tail: List<String> = emptyList()) {
+        val channels get() = head.size + layout.size * count + tail.size
         fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("kind", kind).put("layout", layout.joinToString(","))
             .put("count", count).put("addr", address).put("auto", auto).put("uni", universe).put("x", x.toDouble()).put("y", y.toDouble())
-        fun copy() = Device(id, name, kind, layout.toList(), count, address, auto, universe, x, y)
+            .put("head", head.joinToString(",")).put("tail", tail.joinToString(","))
+        fun copy() = Device(id, name, kind, layout.toList(), count, address, auto, universe, x, y, head.toList(), tail.toList())
         companion object {
             fun from(o: JSONObject) = Device(o.optString("id"), o.optString("name"), o.optString("kind", KIND_PAR).takeIf { it in KINDS } ?: KIND_OTHER,
                 parseLayout(o.optString("layout", "r,g,b")), o.optInt("count", 1).coerceIn(1, 128), o.optInt("addr", 1).coerceIn(1, 512),
                 o.optBoolean("auto", true), o.optInt("uni", -1).coerceIn(-1, 32767),
-                o.optDouble("x", 0.5).toFloat().coerceIn(0f, 1f), o.optDouble("y", 0.5).toFloat().coerceIn(0f, 1f))
+                o.optDouble("x", 0.5).toFloat().coerceIn(0f, 1f), o.optDouble("y", 0.5).toFloat().coerceIn(0f, 1f),
+                parseRoles(o.optString("head", "")), parseRoles(o.optString("tail", "")))
         }
     }
+
+    /** Comme [parseLayout], mais une liste vide reste vide (canaux généraux facultatifs). */
+    fun parseRoles(s: String): List<String> = if (s.isBlank()) emptyList() else parseLayout(s)
+
+    /**
+     * Appareils complets avec canaux généraux : nom, canaux de début, canaux d'un segment, nombre de segments, canaux de fin.
+     * Choisis dans « Canaux » d'un appareil ; ils règlent aussi le nombre de segments.
+     */
+    class DeviceProfile(val label: String, val head: String, val seg: String, val count: Int, val tail: String)
+    val DEVICE_PROFILES = listOf(
+        DeviceProfile("Stairville CLB5 6P RGB WW — mode 26 canaux (intensité, 6 × RVB+Blanc, strobo)", "dim", "r,g,b,w", 6, "strobe"),
+        DeviceProfile("Barre 6 × RVB avec intensité et strobo (20 canaux)", "dim", "r,g,b", 6, "strobe"),
+        DeviceProfile("Barre 8 × RVB avec intensité (25 canaux)", "dim", "r,g,b", 8, ""),
+        DeviceProfile("Barre 4 × RVB+Blanc avec intensité et strobo (18 canaux)", "dim", "r,g,b,w", 4, "strobe"),
+    )
 
     /** Sans appareil enregistré : un seul, repris des réglages d'avant (adresse, canaux, nombre). */
     private fun legacyDevices(ctx: Context) = listOf(Device("d1", "Projecteurs", KIND_PAR, layout(ctx), count(ctx), address(ctx), auto = false, x = 0.5f, y = 0.5f))
@@ -788,7 +811,7 @@ object Lights {
                     if (total <= 1) { if (step % 2 == 1L) level = 0f } else if ((step % n).toInt() != g) level = 0f
                 }
             }
-            val base = p.address - 1 + fx * layout.size
+            val base = p.address - 1 + p.device.head.size + fx * layout.size
             layout.forEachIndexed { i, role ->
                 val ch = base + i
                 if (ch !in 0..511) return@forEachIndexed
@@ -804,6 +827,17 @@ object Lights {
                 }
                 out[ch] = v.coerceIn(0, 255).toByte()
             }
+        }
+        // canaux généraux : intensité générale à fond (la couleur de chaque segment est déjà dosée), strobo à 0
+        val d = p.device
+        if (d.head.isNotEmpty() || d.tail.isNotEmpty()) {
+            fun put(ch: Int, role: String) {
+                if (ch !in 0..511) return
+                out[ch] = (when (role) { "dim" -> 255; in listOf("r", "g", "b", "w", "a", "strobe") -> 0; else -> role.toIntOrNull() ?: 0 }).coerceIn(0, 255).toByte()
+            }
+            d.head.forEachIndexed { i, r -> put(p.address - 1 + i, r) }
+            val t0 = p.address - 1 + d.head.size + d.layout.size * d.count
+            d.tail.forEachIndexed { i, r -> put(t0 + i, r) }
         }
     }
 

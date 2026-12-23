@@ -240,6 +240,10 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   répété le long de chaque appareil ; clé `pat` de l'ambiance. Les effets (clignotement, flash…) s'appliquent au motif.
 - **Configurations enregistrées** (clé `dmx_profiles`) : boîtier + univers + appareils gardés sous un nom, à reprendre
   d'un appui (changement de salle ou de boîtier).
+- (v8.0) **Canaux généraux d'un appareil** (`head` / `tail`) : canaux qui valent pour tout l'appareil, avant et après les
+  segments (ex. Stairville CLB5 6P RGB WW en 26 canaux : intensité + 6 × R V B Blanc + strobo). L'intensité générale est
+  mise à fond et la couleur de chaque segment dosée directement ; le strobo à 0. Profils complets prêts à choisir
+  (`DEVICE_PROFILES`) dans « Canaux » d'un appareil, ou réglage canal par canal (« Canaux généraux »).
 - (v7.9) Onglets en haut de l'écran Éclairage : « 🎛 DMX » (réglages) et « 🌐 Statut du boîtier » qui affiche dans l'app la page web
   du boîtier (ex. ESP32 sur http://192.168.4.1, adresse saisie dans les réglages). HTTP autorisé (`usesCleartextTraffic`) ;
   tant que l'onglet est ouvert, l'app passe par le Wi-Fi (`bindProcessToNetwork`) pour ne pas partir en 4G.

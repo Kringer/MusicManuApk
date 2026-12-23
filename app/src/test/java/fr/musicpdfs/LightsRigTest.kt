@@ -113,4 +113,52 @@ class LightsRigTest {
             assertEquals(listOf(255, 255, 255), led(o + 2)); assertEquals(listOf(0, 255, 0), led(o + 5))
         }
     }
+
+    // ---------- Stairville CLB5 6P RGB WW, mode 26 canaux : [dim] + 6 × [R, V, B, Blanc] + [strobo] ----------
+
+    private fun clb5(id: String, addr: Int = 1, auto: Boolean = true) = Lights.Device(id, "CLB5 $id", Lights.KIND_BAR,
+        listOf("r", "g", "b", "w"), count = 6, address = addr, auto = auto, head = listOf("dim"), tail = listOf("strobe"))
+
+    @Test fun clb5UniformColour() {
+        val rig = Lights.buildRig(listOf(clb5("a")), 0)
+        assertEquals(26, rig.patches[0].device.channels)
+        val f = Lights.Scene("vb", "Vert bleuté", 0, 255, 30).frame(0.0, rig, 100)[0]!!
+        val expected = listOf(255) + List(6) { listOf(0, 255, 30, 0) }.flatten() + listOf(0)
+        assertEquals(expected, (0 until 26).map { u(f[it]) })
+        assertEquals(0, u(f[26]))
+    }
+
+    @Test fun clb5IndividualColours() {
+        val rig = Lights.buildRig(listOf(clb5("a")), 0)
+        val red = Lights.Scene("red", "Rouge", 255, 0, 0)
+        val white = Lights.Scene("white", "Blanc", 0, 0, 0, w = 255)
+        val blue = Lights.Scene("blue", "Bleu", 0, 0, 255)
+        val violet = Lights.Scene("violet", "Violet", 180, 0, 255)
+        val look = Lights.ScenarioLook("t", "Test 2", mapOf(
+            Lights.segKey("a", 0) to red, Lights.segKey("a", 1) to red,
+            Lights.segKey("a", 2) to white, Lights.segKey("a", 3) to white,
+            Lights.segKey("a", 4) to blue, Lights.segKey("a", 5) to violet))
+        val f = look.frame(0.0, rig, 100)[0]!!
+        val expected = listOf(255, 255, 0, 0, 0, 255, 0, 0, 0, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 255, 0, 180, 0, 255, 0, 0)
+        assertEquals(expected, (0 until 26).map { u(f[it]) })
+    }
+
+    @Test fun twoClb5BarsAreIndependent() {
+        val rig = Lights.buildRig(listOf(clb5("a"), clb5("b")), 0)
+        assertEquals(listOf(1, 27), rig.patches.map { it.address })
+        assertEquals(listOf(26, 52), rig.patches.map { it.last })
+        val look = Lights.ScenarioLook("t", "x", mapOf("b" to Lights.Scene("red", "Rouge", 255, 0, 0)))
+        val f = look.frame(0.0, rig, 100)[0]!!
+        assertTrue((0 until 26).all { f[it].toInt() == 0 })                 // barre 1 intacte (éteinte)
+        assertEquals(listOf(255, 255, 0, 0, 0), (26..30).map { u(f[it]) })  // barre 2 : dim + spot 1 rouge
+        assertEquals(0, u(f[51]))                                            // strobo de la barre 2 à 0
+        assertEquals(0, u(f[52]))                                            // rien au-delà
+    }
+
+    @Test fun clb5MasterDimsColoursNotTheGeneralDimmer() {
+        val rig = Lights.buildRig(listOf(clb5("a")), 0)
+        val f = Lights.Scene("w", "Blanc", 200, 200, 200).frame(0.0, rig, 50)[0]!!
+        assertEquals(255, u(f[0]))
+        assertEquals(100, u(f[1]))
+    }
 }
