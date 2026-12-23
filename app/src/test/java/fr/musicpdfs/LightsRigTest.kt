@@ -161,4 +161,21 @@ class LightsRigTest {
         assertEquals(255, u(f[0]))
         assertEquals(100, u(f[1]))
     }
+
+    @Test fun ambianceOnlySomeLedsBlink() {
+        // 2 rouges fixes, 2 blanches qui clignotent, 2 rouges fixes (barre CLB5 26 canaux)
+        val dev = Lights.Device("a", "CLB5", Lights.KIND_BAR, listOf("r", "g", "b", "w"), count = 6, head = listOf("dim"), tail = listOf("strobe"))
+        val rig = Lights.buildRig(listOf(dev), 0)
+        val s = Lights.Scene("solo", "Solo batterie", 255, 0, 0, effect = Lights.FX_BLINK,
+            pattern = listOf(0xFF0000, 0xFF0000, 0xFFFFFF, 0xFFFFFF, 0xFF0000, 0xFF0000), still = setOf(0, 1, 4, 5))
+        val again = s.copy()
+        assertEquals(setOf(0, 1, 4, 5), again.still)
+        val on = again.frame(0.0, rig, 100)[0]!!
+        val off = again.frame(0.45, rig, 100)[0]!!   // demi-période du clignotement (vitesse 5)
+        fun seg(f: ByteArray, k: Int) = (0 until 4).map { u(f[1 + k * 4 + it]) }
+        assertEquals(listOf(255, 255, 255, 0), seg(on, 2))
+        assertEquals(listOf(255, 0, 0, 0), seg(on, 0))
+        assertEquals(listOf(0, 0, 0, 0), seg(off, 2)); assertEquals(listOf(0, 0, 0, 0), seg(off, 3))
+        assertEquals(listOf(255, 0, 0, 0), seg(off, 0)); assertEquals(listOf(255, 0, 0, 0), seg(off, 5))
+    }
 }
