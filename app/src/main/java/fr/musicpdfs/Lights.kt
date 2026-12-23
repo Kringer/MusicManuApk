@@ -277,11 +277,16 @@ object Lights {
     class Scene(override var id: String, override var name: String, var r: Int, var g: Int, var b: Int, var w: Int = 0,
                 var dim: Int = 100, var effect: String = FX_FIXED, var speed: Int = 5, var dot: Boolean = true,
                 /** Motif LED par LED (couleurs 0xRRGGBB, 0 = éteinte), répété le long de chaque appareil ; vide = une seule couleur. */
-                var pattern: List<Int> = emptyList()) : Look {
+                var pattern: List<Int> = emptyList(),
+                /** LED du motif qui restent fixes (sans l'effet), par rang dans le motif ; vide = toutes suivent l'effet. */
+                var still: Set<Int> = emptySet()) : Look {
         fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("r", r).put("g", g).put("b", b)
             .put("w", w).put("dim", dim).put("fx", effect).put("speed", speed).put("dot", dot)
             .apply { if (pattern.isNotEmpty()) put("pat", JSONArray().apply { pattern.forEach { put(it) } }) }
-        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot, pattern.toList())
+            .apply { if (pattern.isNotEmpty() && still.isNotEmpty()) put("still", JSONArray().apply { still.sorted().forEach { put(it) } }) }
+        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot, pattern.toList(), still.toSet())
+        /** La LED de rang [k] (dans le motif) suit-elle l'effet ? */
+        fun moves(k: Int) = pattern.isEmpty() || (k % pattern.size) !in still
         val color get() = android.graphics.Color.rgb(r, g, b)
         override val animated get() = effect != FX_FIXED
         override fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray> {
@@ -294,7 +299,8 @@ object Lights {
             fun from(o: JSONObject) = Scene(o.optString("id"), o.optString("name"), o.optInt("r"), o.optInt("g"), o.optInt("b"),
                 o.optInt("w"), o.optInt("dim", 100), o.optString("fx", FX_FIXED).takeIf { it in EFFECTS } ?: FX_FIXED,
                 o.optInt("speed", 5).coerceIn(1, 10), o.optBoolean("dot", true),
-                o.optJSONArray("pat")?.let { a -> (0 until a.length()).map { a.optInt(it) and 0xFFFFFF } }.orEmpty().take(64))
+                o.optJSONArray("pat")?.let { a -> (0 until a.length()).map { a.optInt(it) and 0xFFFFFF } }.orEmpty().take(64),
+                o.optJSONArray("still")?.let { a -> (0 until a.length()).map { a.optInt(it) }.toSet() }.orEmpty())
         }
     }
 
@@ -800,7 +806,8 @@ object Lights {
                 white = if (c == 0xFFFFFF) s.w else 0
             }
             var level = s.dim / 100f * master / 100f
-            when (s.effect) {
+            // LED laissée fixe dans le motif : pas d'effet pour elle
+            if (s.moves(fx)) when (s.effect) {
                 FX_BLINK -> if ((t * hz(s.speed, 0.5f, 6f)) % 1.0 >= 0.5) level = 0f
                 FX_STROBE -> if ((t * hz(s.speed, 2f, 16f)) % 1.0 >= 0.25) level = 0f
                 FX_PULSE -> level *= (0.5 - 0.5 * Math.cos(2 * Math.PI * t * hz(s.speed, 0.1f, 1.5f))).toFloat()

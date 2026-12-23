@@ -497,9 +497,11 @@ class LightsActivity : Activity() {
         }
         box.addView(fxBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
         val patBtn = actionButton("") {}.apply { setMaxLines(2); ellipsize = null }
-        fun showPat() { patBtn.text = "🎨 LED par LED : " + if (s.pattern.isEmpty()) "non (toutes de la couleur ci-dessus)" else "motif de ${s.pattern.size} LED" }
+        fun showPat() { patBtn.text = "🎨 LED par LED : " + if (s.pattern.isEmpty()) "non (toutes de la couleur ci-dessus)" else
+            "motif de ${s.pattern.size} LED" + (if (s.still.isNotEmpty() && s.effect != Lights.FX_FIXED)
+                " • effet sur " + s.pattern.indices.filter { s.moves(it) }.joinToString(", ") { (it + 1).toString() } else "") }
         showPat()
-        patBtn.setOnClickListener { editPattern(s) { showPat(); live() } }
+        patBtn.setOnClickListener { editPattern(s) { showPat(); fxBtn.text = "Effet : ${Lights.EFFECT_LABELS[Lights.EFFECTS.indexOf(s.effect).coerceAtLeast(0)]}"; live() } }
         box.addView(patBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         seek(box, "Vitesse de l'effet (lent → rapide)", 9, s.speed - 1) { s.speed = it + 1; live() }
         box.addView(CheckBox(this).apply {
@@ -535,11 +537,12 @@ class LightsActivity : Activity() {
     private fun editPattern(s: Lights.Scene, onChange: () -> Unit) {
         val maxSeg = Lights.devices(this).maxOfOrNull { it.count }?.coerceIn(1, 64) ?: 6
         val pat = (if (s.pattern.isNotEmpty()) s.pattern else List(maxOf(maxSeg, 2)) { (s.r shl 16) or (s.g shl 8) or s.b }).toMutableList()
+        val still = s.still.toMutableSet()
         val selected = HashSet<Int>()
         val grid = FlowLayout(this).apply { setPadding(dp(4), dp(8), dp(4), dp(8)); hGap = dp(10); vGap = dp(10) }
         val info = subText()
         val cell = dp(if (isPhone) 56 else 64)
-        fun apply() { s.pattern = pat.toList(); onChange() }
+        fun apply() { s.pattern = pat.toList(); s.still = still.filter { it < pat.size }.toSet(); onChange() }
         fun build() {
             grid.removeAllViews()
             pat.forEachIndexed { k, c ->
@@ -550,10 +553,12 @@ class LightsActivity : Activity() {
                     val col = c or 0xFF000000.toInt()
                     setTextColor(if (Color.red(col) * 0.3 + Color.green(col) * 0.59 + Color.blue(col) * 0.11 > 150) Color.BLACK else Color.WHITE)
                     background = roundRect(if (c == 0) 0xFF202020.toInt() else col, if (on) Color.WHITE else 0xFF666666.toInt(), 8, if (on) 4 else 1)
+                    // ⚡ : cette LED suit l'effet de l'ambiance (clignotement…) ; sans ⚡ elle reste fixe
+                    if (s.effect != Lights.FX_FIXED && k !in still) text = "${k + 1}⚡"
                     setOnClickListener { if (!selected.remove(k)) selected.add(k); build() }
                 }, android.view.ViewGroup.LayoutParams(cell, cell))
             }
-            info.text = if (selected.isEmpty()) "Touchez une ou plusieurs LED, puis une couleur ci-dessous." else
+            info.text = if (selected.isEmpty()) "Touchez une ou plusieurs LED, puis une couleur ou « ⚡ Effet » / « Fixe »." else
                 "${selected.size} sélectionnée(s) : " + selected.sorted().joinToString(", ") { (it + 1).toString() }
         }
         val palette = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, dp(6)) }
@@ -571,10 +576,25 @@ class LightsActivity : Activity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8))
             addView(subText().apply { text = "Une couleur par LED (segment). Le motif se répète le long de chaque barre : avec 6 LED, la LED 1 de chaque barre prend la couleur 1, etc. " +
-                "Il faut que la barre soit dans un mode DMX où chaque LED a ses canaux (18CH ou plus). Les effets (clignotement, flash…) s'appliquent au motif." })
+                "Il faut que la barre soit dans un mode DMX où chaque LED a ses canaux (18CH ou plus). Les effets (clignotement, flash…) s'appliquent aux LED marquées ⚡ ; « Fixe » les laisse allumées sans effet." })
             addView(grid, LinearLayout.LayoutParams(-1, -2))
             addView(info)
             addView(android.widget.HorizontalScrollView(context).apply { addView(palette) })
+            addView(buttonRow(
+                actionButton("⚡ Effet") {
+                    if (selected.isEmpty()) { toast("Sélectionnez d'abord une ou plusieurs LED."); return@actionButton }
+                    if (s.effect == Lights.FX_FIXED) {
+                        // pas encore d'effet : clignotement, et seules les LED choisies clignotent
+                        s.effect = Lights.FX_BLINK; still.clear(); still.addAll(pat.indices)
+                        toast("Effet de l'ambiance : clignotement (changeable avec « Effet »).")
+                    }
+                    still.removeAll(selected); selected.clear(); build(); apply()
+                },
+                actionButton("Fixe") {
+                    if (selected.isEmpty()) { toast("Sélectionnez d'abord une ou plusieurs LED."); return@actionButton }
+                    still.addAll(selected); selected.clear(); build(); apply()
+                }
+            ))
             addView(buttonRow(
                 actionButton("Tout") { selected.clear(); selected.addAll(pat.indices); build() },
                 actionButton("Aucune") { selected.clear(); build() },
@@ -587,7 +607,7 @@ class LightsActivity : Activity() {
         AlertDialog.Builder(this).setTitle("🎨 LED par LED")
             .setView(ScrollView(this).apply { addView(box) })
             .setPositiveButton("OK", null)
-            .setNeutralButton("Supprimer le motif") { _, _ -> s.pattern = emptyList(); onChange() }
+            .setNeutralButton("Supprimer le motif") { _, _ -> s.pattern = emptyList(); s.still = emptySet(); onChange() }
             .show()
     }
 
