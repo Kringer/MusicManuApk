@@ -13,7 +13,9 @@
     <!-- Mode concert (facultatif) : activer « Ne pas déranger » pendant la lecture, une fois autorisé dans Android -->
     <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
+    <!-- usesCleartextTraffic : la page de statut du boîtier lumières (ESP32) est en http:// sur le Wi-Fi local -->
     <application
+        android:usesCleartextTraffic="true"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"

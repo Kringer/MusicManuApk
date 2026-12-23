@@ -3,6 +3,7 @@ package fr.musicpdfs
 import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -98,7 +99,19 @@ class LightsActivity : Activity() {
         content.addView(smallHint("Ambiance des titres qui n'en ont pas : « Ne rien changer » garde celle du titre précédent.").apply { gravity = Gravity.START })
         content.addView(buttonRow(defaultBtn))
 
-        setContentView(ScrollView(this).apply { addView(content) })
+        // deux onglets : DMX (réglages) et Statut (page web du boîtier, ex. ESP32 en http://192.168.4.1)
+        dmxPage = ScrollView(this).apply { addView(content) }
+        statusPage = buildStatusPage()
+        val pages = android.widget.FrameLayout(this).apply {
+            addView(dmxPage, android.widget.FrameLayout.LayoutParams(-1, -1))
+            addView(statusPage, android.widget.FrameLayout.LayoutParams(-1, -1))
+        }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(chips(listOf("🎛 DMX", "🌐 Statut du boîtier"), 0) { showTab(it) }.apply { setPadding(dp(12), dp(8), dp(12), dp(6)) })
+            addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
+        })
+        showTab(0)
         applyBackground(R.drawable.logo_poultries_rooster)
         refreshBox(); refreshScenes(); refreshScenarios(); refreshSequences(); refreshDefault()
     }
@@ -107,10 +120,115 @@ class LightsActivity : Activity() {
     override fun onResume() {
         super.onResume(); main.post(refreshStatus)
         // retour de l'éditeur visuel : appareils et scénarios ont pu changer
-        if (started) { refreshBox(); refreshScenarios(); refreshSequences(); refreshDefault() }
+        if (started) { refreshBox(); refreshScenarios(); refreshSequences(); refreshDefault(); if (tab == 1) bindWifi() }
         started = true
     }
-    override fun onPause() { super.onPause(); main.removeCallbacks(refreshStatus) }
+    override fun onPause() { super.onPause(); main.removeCallbacks(refreshStatus); unbindWifi() }
+
+    // ---------- Onglet « Statut du boîtier » : sa page web dans l'app ----------
+
+    private lateinit var dmxPage: View
+    private lateinit var statusPage: LinearLayout
+    private var web: android.webkit.WebView? = null
+    private lateinit var webInfo: TextView
+    private var tab = 0
+    private var wifiBound = false
+
+    private fun boxUrl(): String? {
+        val ip = Lights.ip(this)
+        return if (ip == "255.255.255.255" || ip.isBlank()) null else "http://$ip/"
+    }
+
+    private fun buildStatusPage(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        visibility = View.GONE
+        webInfo = subText().apply { setPadding(dp(14), dp(4), dp(14), dp(4)) }
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(webInfo, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(actionButton("↻") { loadStatus(true) }.apply { helpTip("Recharger") }, LinearLayout.LayoutParams(dp(56), dp(44)))
+            addView(actionButton("Adresse…") { editIp() }, LinearLayout.LayoutParams(-2, dp(44)).apply { leftMargin = dp(6); rightMargin = dp(10) })
+        })
+    }
+
+    private fun showTab(i: Int) {
+        tab = i
+        dmxPage.visibility = if (i == 0) View.VISIBLE else View.GONE
+        statusPage.visibility = if (i == 1) View.VISIBLE else View.GONE
+        if (i == 1) loadStatus(false) else unbindWifi()
+    }
+
+    /**
+     * Affiche la page du boîtier. Le Wi-Fi du boîtier n'a pas Internet : Android pourrait envoyer la demande
+     * par la 4G ; tant que l'onglet est ouvert, l'app passe donc par le Wi-Fi.
+     */
+    private fun loadStatus(force: Boolean) {
+        val url = boxUrl()
+        if (url == null) {
+            webInfo.text = "Saisissez d'abord l'adresse du boîtier (ex. 192.168.4.1) : bouton « Adresse… »."
+            web?.visibility = View.GONE
+            return
+        }
+        val wifi = bindWifi()
+        webInfo.text = url + if (!wifi) "   ⚠ Pas de Wi-Fi : connectez la tablette au Wi-Fi du boîtier." else ""
+        var w = web
+        if (w == null) {
+            w = android.webkit.WebView(this).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.loadWithOverviewMode = true
+                settings.useWideViewPort = true
+                settings.builtInZoomControls = true
+                settings.displayZoomControls = false
+                setBackgroundColor(Color.WHITE)
+                webViewClient = object : android.webkit.WebViewClient() {
+                    override fun onReceivedError(v: android.webkit.WebView, req: android.webkit.WebResourceRequest, err: android.webkit.WebResourceError) {
+                        if (Build.VERSION.SDK_INT >= 23 && req.isForMainFrame) {
+                            webInfo.text = "⚠ Boîtier injoignable (${err.description}). Vérifiez qu'il est allumé et que la tablette est sur son Wi-Fi, puis ↻."
+                        }
+                    }
+                    override fun onPageFinished(v: android.webkit.WebView, u: String?) {
+                        if (!webInfo.text.startsWith("⚠")) webInfo.text = (v.title?.takeIf { it.isNotBlank() }?.let { "$it  •  " } ?: "") + (u ?: "")
+                    }
+                }
+            }
+            web = w
+            statusPage.addView(w, LinearLayout.LayoutParams(-1, 0, 1f))
+            w.loadUrl(url)
+        } else {
+            w.visibility = View.VISIBLE
+            if (force || w.url == null || !w.url!!.startsWith(url)) w.loadUrl(url) else w.reload()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun bindWifi(): Boolean {
+        if (Build.VERSION.SDK_INT < 23) return true
+        return try {
+            val cm = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+            val n = cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true }
+            if (n != null) { cm.bindProcessToNetwork(n); wifiBound = true; true } else false
+        } catch (e: Exception) { false }
+    }
+
+    private fun unbindWifi() {
+        if (!wifiBound || Build.VERSION.SDK_INT < 23) return
+        try { (getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).bindProcessToNetwork(null) } catch (e: Exception) {}
+        wifiBound = false
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val w = web
+        if (tab == 1 && w != null && w.canGoBack()) { w.goBack(); return }
+        @Suppress("DEPRECATION") super.onBackPressed()
+    }
+
+    override fun onDestroy() {
+        unbindWifi()
+        web?.destroy(); web = null
+        super.onDestroy()
+    }
 
     private fun section(t: String) = titleText(18f).apply { text = t; setTextColor(RED); setPadding(dp(16), dp(18), dp(16), dp(4)) }
 
@@ -190,6 +308,7 @@ class LightsActivity : Activity() {
     private fun save(ip: String = Lights.ip(this), universe: Int = Lights.universe(this)) {
         Lights.saveBox(this, ip, universe)
         refreshBox()
+        if (tab == 1) loadStatus(true)
     }
 
     private fun askNumber(title: String, value: Int, min: Int, max: Int, onOk: (Int) -> Unit) {

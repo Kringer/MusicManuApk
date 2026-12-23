@@ -240,6 +240,9 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   répété le long de chaque appareil ; clé `pat` de l'ambiance. Les effets (clignotement, flash…) s'appliquent au motif.
 - **Configurations enregistrées** (clé `dmx_profiles`) : boîtier + univers + appareils gardés sous un nom, à reprendre
   d'un appui (changement de salle ou de boîtier).
+- (v7.9) Onglets en haut de l'écran Éclairage : « 🎛 DMX » (réglages) et « 🌐 Statut du boîtier » qui affiche dans l'app la page web
+  du boîtier (ex. ESP32 sur http://192.168.4.1, adresse saisie dans les réglages). HTTP autorisé (`usesCleartextTraffic`) ;
+  tant que l'onglet est ouvert, l'app passe par le Wi-Fi (`bindProcessToNetwork`) pour ne pas partir en 4G.
 - Ambiance par défaut des titres : « Ne rien changer » (garde celle du titre précédent), « Éteint » ou une ambiance.
 - Les effets sont calculés par l'app (≈ 30 envois/s) ; ambiance fixe renvoyée chaque seconde.
 - Réglages dans les préférences `settings` (clés `dmx_*`) : inclus dans les sauvegardes.
