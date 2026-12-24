@@ -260,4 +260,22 @@ class LightsRigTest {
         val on = s.frame(0.2, rig, 100)[0]!!
         assertEquals(listOf(0, 0, 255), (26..28).map { u(on[it]) })
     }
+
+    @Test fun eachLedHasItsOwnEffect() {
+        // 4 PAR : 1 clignote, 2 arc-en-ciel, 3 et 4 en chenillard… et un 5e fixe
+        val pars = (1..5).map { Lights.Device("p$it", "PAR $it", layout = listOf("r", "g", "b")) }
+        val rig = Lights.buildRig(pars, 0)
+        val s = Lights.Scene("x", "Mix", 255, 255, 255, effect = Lights.FX_CHASE, speed = 1, chain = true,
+            pattern = List(5) { 0xFFFFFF }, still = setOf(4), ledFx = mapOf(0 to Lights.FX_BLINK, 1 to Lights.FX_PULSE))
+        assertEquals(listOf(2, 3), s.chaseGroup())
+        fun rgb(f: ByteArray, i: Int) = (i * 3 until i * 3 + 3).map { u(f[it]) }
+        val a = s.frame(0.2, rig, 100)[0]!!; val b = s.frame(1.5, rig, 100)[0]!!
+        assertEquals(listOf(255, 255, 255), rgb(a, 0)); assertEquals(listOf(0, 0, 0), rgb(b, 0))   // PAR 1 clignote
+        assertTrue(rgb(a, 1) != rgb(b, 1))                                                          // PAR 2 respire (arc-en-ciel : Android seulement)
+        assertEquals(listOf(255, 255, 255), rgb(a, 2)); assertEquals(listOf(0, 0, 0), rgb(a, 3))   // chenillard : 3 puis 4
+        val c = s.frame(2.5, rig, 100)[0]!!                                                           // pas suivant du chenillard
+        assertEquals(listOf(0, 0, 0), rgb(c, 2)); assertEquals(listOf(255, 255, 255), rgb(c, 3))
+        assertEquals(listOf(255, 255, 255), rgb(a, 4)); assertEquals(listOf(255, 255, 255), rgb(b, 4)) // PAR 5 fixe
+        assertTrue(s.animated)
+    }
 }

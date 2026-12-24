@@ -20,11 +20,9 @@ class WorkshopView(ctx: Context) : View(ctx) {
     var rig: Lights.Rig = Lights.buildRig(emptyList(), 0)
     /** Couleur de chaque LED du montage (0xRRGGBB, 0 = éteinte), dans l'ordre du plan. */
     var colors = IntArray(0)
-    /** LED qui suivent l'effet (les autres restent fixes). */
-    var anim = BooleanArray(0)
+    /** Effet de chaque LED (Lights.FX_…) : chacune le sien. */
+    var fx = Array(0) { Lights.FX_FIXED }
     val selected = LinkedHashSet<Int>()
-    /** Marque des LED animées (⚡, ou 🎵 pour la musique) ; vide = pas d'effet. */
-    var animMark = ""
     var onSelection: () -> Unit = {}
     var onMoved: () -> Unit = {}
 
@@ -43,7 +41,7 @@ class WorkshopView(ctx: Context) : View(ctx) {
         devices = list; rig = r
         if (colors.size != r.units) {
             colors = IntArray(r.units) { colors.getOrElse(it) { 0 } }
-            anim = BooleanArray(r.units) { anim.getOrElse(it) { true } }
+            fx = Array(r.units) { fx.getOrElse(it) { Lights.FX_FIXED } }
             selected.retainAll { it < r.units }
         }
         requestLayout(); invalidate()
@@ -106,7 +104,8 @@ class WorkshopView(ctx: Context) : View(ctx) {
                 val light = Color.red(fill.color) * 0.3 + Color.green(fill.color) * 0.59 + Color.blue(fill.color) * 0.11 > 150
                 num.color = if (light) Color.BLACK else Color.WHITE
                 c.drawText((g + 1).toString(), cx, cy + context.dpf(5f), num)
-                if (animMark.isNotEmpty() && anim[g]) c.drawText(animMark, cx + cell / 2 - context.dpf(8f), cy - cell / 2 + context.dpf(12f), mark)
+                val m = fxMark(fx[g])
+                if (m.isNotEmpty()) c.drawText(m, cx + cell / 2 - context.dpf(6f), cy - cell / 2 + context.dpf(10f), mark)
             }
         }
     }
@@ -166,6 +165,14 @@ class WorkshopView(ctx: Context) : View(ctx) {
             MotionEvent.ACTION_CANCEL -> { dragging = null; invalidate(); return true }
         }
         return super.onTouchEvent(e)
+    }
+
+    companion object {
+        /** Petit repère de l'effet sur la LED. */
+        fun fxMark(f: String) = when (f) {
+            Lights.FX_BLINK -> "✦"; Lights.FX_STROBE -> "⚡"; Lights.FX_PULSE -> "〰"; Lights.FX_RAINBOW -> "🌈"
+            Lights.FX_CHASE -> "➜"; Lights.FX_MUSIC -> "🎵"; else -> ""
+        }
     }
 
     override fun performClick(): Boolean { super.performClick(); return true }
