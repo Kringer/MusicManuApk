@@ -285,13 +285,16 @@ object Lights {
                 /** LED du motif qui restent fixes (sans l'effet), par rang dans le motif ; vide = toutes suivent l'effet. */
                 var still: Set<Int> = emptySet(),
                 /** Clignotement / flash réglés à la main : durée allumée et éteinte en millisecondes (0 = selon la vitesse). */
-                var onMs: Int = 0, var offMs: Int = 0) : Look {
+                var onMs: Int = 0, var offMs: Int = 0,
+                /** Motif « à la suite » : il continue d'un appareil au suivant (barre de 6 puis 2 PAR = LED 1 à 8) au lieu de se répéter sur chacun. */
+                var chain: Boolean = false) : Look {
         fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("r", r).put("g", g).put("b", b)
             .put("w", w).put("dim", dim).put("fx", effect).put("speed", speed).put("dot", dot)
             .apply { if (pattern.isNotEmpty()) put("pat", JSONArray().apply { pattern.forEach { put(it) } }) }
             .apply { if (pattern.isNotEmpty() && still.isNotEmpty()) put("still", JSONArray().apply { still.sorted().forEach { put(it) } }) }
             .apply { if (onMs > 0 && offMs > 0) put("on_ms", onMs).put("off_ms", offMs) }
-        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot, pattern.toList(), still.toSet(), onMs, offMs)
+            .apply { if (chain) put("chain", true) }
+        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot, pattern.toList(), still.toSet(), onMs, offMs, chain)
         /** Durées réglées à la main ? (sinon la vitesse décide) */
         val timed get() = onMs > 0 && offMs > 0
         /** La LED de rang [k] (dans le motif) suit-elle l'effet ? */
@@ -311,7 +314,7 @@ object Lights {
                 o.optInt("speed", 5).coerceIn(1, 10), o.optBoolean("dot", true),
                 o.optJSONArray("pat")?.let { a -> (0 until a.length()).map { a.optInt(it) and 0xFFFFFF } }.orEmpty().take(64),
                 o.optJSONArray("still")?.let { a -> (0 until a.length()).map { a.optInt(it) }.toSet() }.orEmpty(),
-                o.optInt("on_ms", 0).coerceIn(0, 60000), o.optInt("off_ms", 0).coerceIn(0, 60000))
+                o.optInt("on_ms", 0).coerceIn(0, 60000), o.optInt("off_ms", 0).coerceIn(0, 60000), o.optBoolean("chain", false))
         }
     }
 
@@ -799,6 +802,18 @@ object Lights {
         return (Sound.level * gain).coerceIn(0f, 1f)
     }
 
+    /**
+     * Temps écoulés depuis le début du titre au tempo choisi (« 🥁 Tempo »), ou -1 sans tempo.
+     * Mis à jour par l'envoi juste avant chaque trame ; modifiable dans les tests.
+     */
+    @Volatile var beats: Double = -1.0
+
+    /** Tempo d'un titre en BPM (0 = aucun). Suit les copies du titre comme ses lumières. */
+    fun bpm(ctx: Context, songId: String): Int = prefs(ctx).getString("dmx_bpm_$songId", null)?.toIntOrNull() ?: 0
+    fun setBpm(ctx: Context, songId: String, bpm: Int) {
+        prefs(ctx).edit().apply { if (bpm > 0) putString("dmx_bpm_$songId", bpm.toString()) else remove("dmx_bpm_$songId") }.apply()
+    }
+
     /** Durées (allumé, éteint) en ms du clignotement ou du flash : choisies à la main, sinon d'après la vitesse. */
     fun blinkMs(s: Scene): Pair<Int, Int> = when {
         s.timed -> s.onMs to s.offMs
@@ -825,29 +840,39 @@ object Lights {
             val g = first + fx
             var rgb = intArrayOf(s.r, s.g, s.b)
             var white = s.w
+            // rang dans le motif : dans l'appareil, ou à la suite sur tous les appareils
+            val k = if (s.chain) g else fx
             if (s.pattern.isNotEmpty()) {
-                // motif LED par LED : la couleur dépend du rang du segment dans l'appareil
-                val c = s.pattern[fx % s.pattern.size]
+                // motif LED par LED : la couleur dépend du rang du segment
+                val c = s.pattern[k % s.pattern.size]
                 rgb = intArrayOf((c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
                 white = if (c == 0xFFFFFF) s.w else 0
             }
             var level = s.dim / 100f * master / 100f
             // LED laissée fixe dans le motif : pas d'effet pour elle
-            if (s.moves(fx)) when (s.effect) {
-                FX_BLINK, FX_STROBE -> if (s.timed) {
+            val bt = beats
+            if (s.moves(k)) when (s.effect) {
+                // tempo du titre : clignotement sur chaque temps, flash en doubles-croches, respiration et chenillard au temps
+                FX_BLINK, FX_STROBE, FX_PULSE, FX_CHASE -> if (bt >= 0 && !s.timed && s.effect != FX_CHASE) {
+                    when (s.effect) {
+                        FX_BLINK -> if (bt % 1.0 >= 0.5) level = 0f
+                        FX_STROBE -> if ((bt * 4) % 1.0 >= 0.25) level = 0f
+                        else -> level *= (0.5 + 0.5 * Math.cos(2 * Math.PI * bt)).toFloat()
+                    }
+                } else if (s.effect == FX_CHASE) {
+                    val step = if (bt >= 0) bt.toLong() else (t * hz(s.speed, 0.5f, 10f)).toLong()
+                    val n = maxOf(total, 2)
+                    if (total <= 1) { if (step % 2 == 1L) level = 0f } else if ((step % n).toInt() != g) level = 0f
+                } else if (s.effect == FX_PULSE) {
+                    level *= (0.5 - 0.5 * Math.cos(2 * Math.PI * t * hz(s.speed, 0.1f, 1.5f))).toFloat()
+                } else if (s.timed) {
                     // durées choisies : allumé onMs, puis éteint offMs
                     if ((t * 1000.0) % (s.onMs + s.offMs) >= s.onMs) level = 0f
                 } else if (s.effect == FX_BLINK) { if ((t * hz(s.speed, 0.5f, 6f)) % 1.0 >= 0.5) level = 0f }
                 else if ((t * hz(s.speed, 2f, 16f)) % 1.0 >= 0.25) level = 0f
-                FX_PULSE -> level *= (0.5 - 0.5 * Math.cos(2 * Math.PI * t * hz(s.speed, 0.1f, 1.5f))).toFloat()
                 FX_RAINBOW -> { rgb = hsv((t * hz(s.speed, 0.02f, 0.5f)).toFloat() + g.toFloat() / maxOf(total, 1) * 0.25f); white = 0 }
                 // micro pas autorisé / indisponible : reste allumé fixe
                 FX_MUSIC -> if (Sound.available) level *= music(s.speed)
-                FX_CHASE -> {
-                    val step = (t * hz(s.speed, 0.5f, 10f)).toLong()
-                    val n = maxOf(total, 2)
-                    if (total <= 1) { if (step % 2 == 1L) level = 0f } else if ((step % n).toInt() != g) level = 0f
-                }
             }
             val base = p.address - 1 + p.device.head.size + fx * layout.size
             layout.forEachIndexed { i, role ->
@@ -978,6 +1003,15 @@ object Lights {
         @Volatile private var rig: Rig = buildRig(emptyList(), 0)
         @Volatile private var master = 100
         @Volatile var lastError: String? = null; private set
+        @Volatile var bpm = 0; private set
+        @Volatile private var beatOrigin = 0L
+
+        /** Tempo en cours (0 = aucun). [origin] : instant d'un temps (dernier appui du « tap »), sinon maintenant si le tempo change. */
+        fun setTempo(value: Int, origin: Long = -1L) {
+            if (value == bpm && origin < 0) return
+            bpm = value.coerceIn(0, 300)
+            beatOrigin = if (origin >= 0) origin else SystemClock.elapsedRealtime()
+        }
         private var resolved: InetAddress? = null
         private var resolvedFor: String? = null
 
@@ -1048,7 +1082,10 @@ object Lights {
                 val ctx = appCtx ?: return
                 val sock = sockets.get() ?: openSocket(ctx).also { sockets.set(it) }
                 if (resolvedFor != target) { resolved = InetAddress.getByName(target); resolvedFor = target }
-                val t = (SystemClock.elapsedRealtime() - start) / 1000.0
+                val now = SystemClock.elapsedRealtime()
+                val t = (now - start) / 1000.0
+                val b = bpm
+                beats = if (b > 0) maxOf(0L, now - beatOrigin) / 60000.0 * b else -1.0
                 for ((u, data) in s.frame(t, rig, master).toSortedMap()) {
                     seq = if (seq >= 255) 1 else seq + 1
                     val p = artDmx(u, seq, data)

@@ -240,6 +240,9 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   répété le long de chaque appareil ; clé `pat` de l'ambiance. Les effets (clignotement, flash…) s'appliquent au motif.
 - **Configurations enregistrées** (clé `dmx_profiles`) : boîtier + univers + appareils gardés sous un nom, à reprendre
   d'un appui (changement de salle ou de boîtier).
+- (v8.4) **Motif « à la suite »** (`chain`) : le LED par LED continue d'un appareil au suivant (barre de 6 puis 2 PAR = 8 LED).
+  **🥁 Tempo par titre** (`dmx_bpm_<id>`, BPM ou tap) : clignotement, flash, respiration et chenillard calés sur le temps.
+  **⬛ Noir** toujours visible en bas du lecteur (réappui = retour à la lumière d'avant).
 - (v8.3) **⏱ Durées du clignotement** : temps allumé / éteint en millisecondes pour le clignotement et le flash
   (`on_ms` / `off_ms`), sinon d'après la vitesse comme avant.
 - (v8.2) **🎵 Suit la musique** : effet d'ambiance réglé par le micro de la tablette (`Sound`, gain automatique, rien
