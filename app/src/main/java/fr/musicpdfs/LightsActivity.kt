@@ -504,7 +504,37 @@ class LightsActivity : Activity() {
         showPat()
         patBtn.setOnClickListener { editPattern(s) { showPat(); fxBtn.text = "Effet : ${Lights.EFFECT_LABELS[Lights.EFFECTS.indexOf(s.effect).coerceAtLeast(0)]}"; live() } }
         box.addView(patBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        seek(box, "Vitesse de l'effet (lent → rapide) • avec la musique : sensibilité (fort seulement → au moindre son)", 9, s.speed - 1) { s.speed = it + 1; live() }
+        val msBtn = actionButton("") {}.apply { setMaxLines(2); ellipsize = null }
+        fun showMs() {
+            val (on, off) = Lights.blinkMs(s)
+            msBtn.text = "⏱ Clignotement : " + (if (s.timed) "$on ms allumé / $off ms éteint" else "selon la vitesse (≈ $on ms allumé / $off ms éteint)")
+        }
+        seek(box, "Vitesse de l'effet (lent → rapide) • avec la musique : sensibilité (fort seulement → au moindre son)", 9, s.speed - 1) { s.speed = it + 1; showMs(); live() }
+        showMs()
+        msBtn.setOnClickListener {
+            val (on0, off0) = Lights.blinkMs(s)
+            val onE = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(on0.toString()); setSingleLine() }
+            val offE = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(off0.toString()); setSingleLine() }
+            val f = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8))
+                addView(subText().apply { text = "Pour le clignotement et le flash. 1000 ms = 1 seconde." })
+                addView(subText().apply { text = "Allumé (ms)"; setPadding(0, dp(8), 0, 0) }); addView(onE)
+                addView(subText().apply { text = "Éteint (ms)"; setPadding(0, dp(8), 0, 0) }); addView(offE)
+            }
+            AlertDialog.Builder(this).setTitle("⏱ Durées du clignotement").setView(f)
+                .setPositiveButton("OK") { _, _ ->
+                    val on = onE.text.toString().toIntOrNull()?.coerceIn(20, 60000) ?: on0
+                    val off = offE.text.toString().toIntOrNull()?.coerceIn(20, 60000) ?: off0
+                    s.onMs = on; s.offMs = off
+                    if (s.effect != Lights.FX_BLINK && s.effect != Lights.FX_STROBE) {
+                        s.effect = Lights.FX_BLINK; fxBtn.text = "Effet : ${Lights.EFFECT_LABELS[Lights.EFFECTS.indexOf(s.effect)]}"
+                    }
+                    showMs(); live()
+                }
+                .setNeutralButton("Selon la vitesse") { _, _ -> s.onMs = 0; s.offMs = 0; showMs(); live() }
+                .setNegativeButton("Annuler", null).show()
+        }
+        box.addView(msBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         box.addView(CheckBox(this).apply {
             text = "Pastille dans le lecteur"; setTextColor(TEXT_COLOR); isChecked = s.dot
             setOnCheckedChangeListener { _, c -> s.dot = c }
