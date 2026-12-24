@@ -278,4 +278,13 @@ class LightsRigTest {
         assertEquals(listOf(255, 255, 255), rgb(a, 4)); assertEquals(listOf(255, 255, 255), rgb(b, 4)) // PAR 5 fixe
         assertTrue(s.animated)
     }
+
+    @Test fun ledStateForTheWorkshopPreview() {
+        val s = Lights.Scene("b", "x", 0, 0, 255, effect = Lights.FX_BLINK, speed = 1, chain = true, pattern = listOf(0x00FF00, 0xFF0000),
+            still = setOf(1))
+        assertEquals(1f, Lights.ledState(s, 0.2, 0, 0, 2, 100).level)
+        assertEquals(0f, Lights.ledState(s, 1.5, 0, 0, 2, 100).level)       // LED 1 clignote : éteinte
+        assertEquals(1f, Lights.ledState(s, 1.5, 1, 1, 2, 100).level)       // LED 2 fixe
+        assertEquals(listOf(255, 0, 0), Lights.ledState(s, 1.5, 1, 1, 2, 100).rgb.toList())
+    }
 }

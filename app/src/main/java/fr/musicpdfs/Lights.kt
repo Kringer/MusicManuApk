@@ -839,6 +839,54 @@ object Lights {
         return (slow * Math.pow((fast / slow).toDouble(), t.toDouble())).toFloat()
     }
 
+    /** Couleur, blanc et intensité (0–1) d'une LED à l'instant [t] : [k] rang dans le motif, [g] rang dans le montage. */
+    class LedState(val rgb: IntArray, val white: Int, val level: Float)
+    fun ledState(s: Scene, t: Double, k: Int, g: Int, total: Int, master: Int): LedState {
+        var rgb = intArrayOf(s.r, s.g, s.b)
+        var white = s.w
+        if (s.pattern.isNotEmpty()) {
+            // motif LED par LED : la couleur dépend du rang du segment
+            val c = s.pattern[k % s.pattern.size]
+            rgb = intArrayOf((c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
+            white = if (c == 0xFFFFFF) s.w else 0
+        }
+        var level = s.dim / 100f * master / 100f
+        // LED laissée fixe dans le motif : pas d'effet pour elle
+        val bt = beats
+        // effet de cette LED : le sien (atelier), sinon celui de l'ambiance, sauf LED laissée fixe
+        val eff = s.effectAt(k)
+        when (eff) {
+            // tempo du titre : clignotement sur chaque temps, flash en doubles-croches, respiration et chenillard au temps
+            FX_BLINK, FX_STROBE, FX_PULSE, FX_CHASE -> if (bt >= 0 && !s.timed && eff != FX_CHASE) {
+                when (eff) {
+                    FX_BLINK -> if (bt % 1.0 >= 0.5) level = 0f
+                    FX_STROBE -> if ((bt * 4) % 1.0 >= 0.25) level = 0f
+                    else -> level *= (0.5 + 0.5 * Math.cos(2 * Math.PI * bt)).toFloat()
+                }
+            } else if (eff == FX_CHASE) {
+                val step = if (bt >= 0) bt.toLong() else (t * hz(s.speed, 0.5f, 10f)).toLong()
+                if (s.ledFx.isNotEmpty()) {
+                    // chenillard LED par LED : il passe d'une LED « chenillard » à la suivante ; seule, elle clignote
+                    val grp = s.chaseGroup(); val rank = grp.indexOf(k % s.pattern.size)
+                    if (grp.size <= 1) { if (step % 2 == 1L) level = 0f } else if ((step % grp.size).toInt() != rank) level = 0f
+                } else {
+                    val n = maxOf(total, 2)
+                    if (total <= 1) { if (step % 2 == 1L) level = 0f } else if ((step % n).toInt() != g) level = 0f
+                }
+            } else if (eff == FX_PULSE) {
+                level *= (0.5 - 0.5 * Math.cos(2 * Math.PI * t * hz(s.speed, 0.1f, 1.5f))).toFloat()
+            } else if (s.timed) {
+                // durées choisies : allumé onMs, puis éteint offMs
+                if ((t * 1000.0) % (s.onMs + s.offMs) >= s.onMs) level = 0f
+            } else if (eff == FX_BLINK) { if ((t * hz(s.speed, 0.5f, 6f)) % 1.0 >= 0.5) level = 0f }
+            else if ((t * hz(s.speed, 2f, 16f)) % 1.0 >= 0.25) level = 0f
+            FX_RAINBOW -> { rgb = hsv((t * hz(s.speed, 0.02f, 0.5f)).toFloat() + g.toFloat() / maxOf(total, 1) * 0.25f); white = 0 }
+            // micro pas autorisé / indisponible : reste allumé fixe
+            FX_MUSIC -> if (Sound.available) level *= music(s.speed)
+        }
+        return LedState(rgb, white, level)
+    }
+
     /**
      * Écrit dans [out] (512 canaux de l'univers de [p]) l'ambiance [s] à l'instant [t] (secondes) pour l'appareil [p].
      * [first] / [total] : rang du premier projecteur de l'appareil et nombre de projecteurs concernés (chenillard, arc-en-ciel).
@@ -851,50 +899,9 @@ object Lights {
         for (fx in 0 until p.device.count) {
             if (only >= 0 && fx != only) continue
             val g = first + fx
-            var rgb = intArrayOf(s.r, s.g, s.b)
-            var white = s.w
-            // rang dans le motif : dans l'appareil, ou à la suite sur tous les appareils
             val k = if (s.chain) g else fx
-            if (s.pattern.isNotEmpty()) {
-                // motif LED par LED : la couleur dépend du rang du segment
-                val c = s.pattern[k % s.pattern.size]
-                rgb = intArrayOf((c shr 16) and 0xFF, (c shr 8) and 0xFF, c and 0xFF)
-                white = if (c == 0xFFFFFF) s.w else 0
-            }
-            var level = s.dim / 100f * master / 100f
-            // LED laissée fixe dans le motif : pas d'effet pour elle
-            val bt = beats
-            // effet de cette LED : le sien (atelier), sinon celui de l'ambiance, sauf LED laissée fixe
-            val eff = s.effectAt(k)
-            when (eff) {
-                // tempo du titre : clignotement sur chaque temps, flash en doubles-croches, respiration et chenillard au temps
-                FX_BLINK, FX_STROBE, FX_PULSE, FX_CHASE -> if (bt >= 0 && !s.timed && eff != FX_CHASE) {
-                    when (eff) {
-                        FX_BLINK -> if (bt % 1.0 >= 0.5) level = 0f
-                        FX_STROBE -> if ((bt * 4) % 1.0 >= 0.25) level = 0f
-                        else -> level *= (0.5 + 0.5 * Math.cos(2 * Math.PI * bt)).toFloat()
-                    }
-                } else if (eff == FX_CHASE) {
-                    val step = if (bt >= 0) bt.toLong() else (t * hz(s.speed, 0.5f, 10f)).toLong()
-                    if (s.ledFx.isNotEmpty()) {
-                        // chenillard LED par LED : il passe d'une LED « chenillard » à la suivante ; seule, elle clignote
-                        val grp = s.chaseGroup(); val rank = grp.indexOf(k % s.pattern.size)
-                        if (grp.size <= 1) { if (step % 2 == 1L) level = 0f } else if ((step % grp.size).toInt() != rank) level = 0f
-                    } else {
-                        val n = maxOf(total, 2)
-                        if (total <= 1) { if (step % 2 == 1L) level = 0f } else if ((step % n).toInt() != g) level = 0f
-                    }
-                } else if (eff == FX_PULSE) {
-                    level *= (0.5 - 0.5 * Math.cos(2 * Math.PI * t * hz(s.speed, 0.1f, 1.5f))).toFloat()
-                } else if (s.timed) {
-                    // durées choisies : allumé onMs, puis éteint offMs
-                    if ((t * 1000.0) % (s.onMs + s.offMs) >= s.onMs) level = 0f
-                } else if (eff == FX_BLINK) { if ((t * hz(s.speed, 0.5f, 6f)) % 1.0 >= 0.5) level = 0f }
-                else if ((t * hz(s.speed, 2f, 16f)) % 1.0 >= 0.25) level = 0f
-                FX_RAINBOW -> { rgb = hsv((t * hz(s.speed, 0.02f, 0.5f)).toFloat() + g.toFloat() / maxOf(total, 1) * 0.25f); white = 0 }
-                // micro pas autorisé / indisponible : reste allumé fixe
-                FX_MUSIC -> if (Sound.available) level *= music(s.speed)
-            }
+            val lc = ledState(s, t, k, g, total, master)
+            val rgb = lc.rgb; val white = lc.white; val level = lc.level
             val base = p.address - 1 + p.device.head.size + fx * layout.size
             layout.forEachIndexed { i, role ->
                 val ch = base + i

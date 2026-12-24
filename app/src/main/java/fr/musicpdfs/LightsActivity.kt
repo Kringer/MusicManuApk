@@ -145,6 +145,7 @@ class LightsActivity : Activity() {
         visibility = View.GONE
         ws = WorkshopView(context).apply {
             onSelection = { workshopInfo() }
+            sceneOf = { workshopScene() }
             onMoved = { Lights.saveDevices(this@LightsActivity, wsDevices) }
         }
         addView(ScrollView(context).apply { isFillViewport = true; setPadding(dp(10), dp(4), dp(10), dp(4)); addView(ws) }, LinearLayout.LayoutParams(-1, 0, 1f))
