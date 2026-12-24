@@ -493,6 +493,7 @@ class LightsActivity : Activity() {
         fxBtn.setOnClickListener {
             AlertDialog.Builder(this).setTitle("Effet").setItems(Lights.EFFECT_LABELS.toTypedArray()) { _, i ->
                 s.effect = Lights.EFFECTS[i]; fxBtn.text = "Effet : ${Lights.EFFECT_LABELS[i]}"; live()
+                if (s.effect == Lights.FX_MUSIC) askMic()
             }.show()
         }
         box.addView(fxBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
@@ -503,7 +504,7 @@ class LightsActivity : Activity() {
         showPat()
         patBtn.setOnClickListener { editPattern(s) { showPat(); fxBtn.text = "Effet : ${Lights.EFFECT_LABELS[Lights.EFFECTS.indexOf(s.effect).coerceAtLeast(0)]}"; live() } }
         box.addView(patBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        seek(box, "Vitesse de l'effet (lent → rapide)", 9, s.speed - 1) { s.speed = it + 1; live() }
+        seek(box, "Vitesse de l'effet (lent → rapide) • avec la musique : sensibilité (fort seulement → au moindre son)", 9, s.speed - 1) { s.speed = it + 1; live() }
         box.addView(CheckBox(this).apply {
             text = "Pastille dans le lecteur"; setTextColor(TEXT_COLOR); isChecked = s.dot
             setOnCheckedChangeListener { _, c -> s.dot = c }
@@ -534,6 +535,21 @@ class LightsActivity : Activity() {
      * Motif LED par LED d'une ambiance : une couleur par LED (segment), répétée le long de chaque barre.
      * Carrés numérotés à toucher (sélection multiple), puis une couleur pour la sélection.
      */
+    /** Effet « Suit la musique » : demande l'accès au micro (rien n'est enregistré). */
+    private fun askMic() {
+        if (Sound.allowed(this) || Build.VERSION.SDK_INT < 23) return
+        AlertDialog.Builder(this).setTitle("🎵 Micro")
+            .setMessage("Pour que les lumières suivent la musique, l'appli écoute le micro de la tablette pendant que l'ambiance joue. " +
+                "Rien n'est enregistré ni envoyé. Sans le micro, ces LED restent allumées fixes.")
+            .setPositiveButton("Autoriser") { _, _ -> requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 77) }
+            .setNegativeButton("Plus tard", null).show()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 77 && grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) Lights.Output.reconfigure(this)
+    }
+
     private fun editPattern(s: Lights.Scene, onChange: () -> Unit) {
         val maxSeg = Lights.devices(this).maxOfOrNull { it.count }?.coerceIn(1, 64) ?: 6
         val pat = (if (s.pattern.isNotEmpty()) s.pattern else List(maxOf(maxSeg, 2)) { (s.r shl 16) or (s.g shl 8) or s.b }).toMutableList()
@@ -554,7 +570,7 @@ class LightsActivity : Activity() {
                     setTextColor(if (Color.red(col) * 0.3 + Color.green(col) * 0.59 + Color.blue(col) * 0.11 > 150) Color.BLACK else Color.WHITE)
                     background = roundRect(if (c == 0) 0xFF202020.toInt() else col, if (on) Color.WHITE else 0xFF666666.toInt(), 8, if (on) 4 else 1)
                     // ⚡ : cette LED suit l'effet de l'ambiance (clignotement…) ; sans ⚡ elle reste fixe
-                    if (s.effect != Lights.FX_FIXED && k !in still) text = "${k + 1}⚡"
+                    if (s.effect != Lights.FX_FIXED && k !in still) text = "${k + 1}" + (if (s.effect == Lights.FX_MUSIC) "🎵" else "⚡")
                     setOnClickListener { if (!selected.remove(k)) selected.add(k); build() }
                 }, android.view.ViewGroup.LayoutParams(cell, cell))
             }
@@ -576,7 +592,7 @@ class LightsActivity : Activity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8))
             addView(subText().apply { text = "Une couleur par LED (segment). Le motif se répète le long de chaque barre : avec 6 LED, la LED 1 de chaque barre prend la couleur 1, etc. " +
-                "Il faut que la barre soit dans un mode DMX où chaque LED a ses canaux (18CH ou plus). Les effets (clignotement, flash…) s'appliquent aux LED marquées ⚡ ; « Fixe » les laisse allumées sans effet." })
+                "Il faut que la barre soit dans un mode DMX où chaque LED a ses canaux (18CH ou plus). Les effets (clignotement, flash, musique…) s'appliquent aux LED marquées ⚡ ; « 🎵 Musique » les fait suivre le son du micro ; « Fixe » les laisse allumées sans effet." })
             addView(grid, LinearLayout.LayoutParams(-1, -2))
             addView(info)
             addView(android.widget.HorizontalScrollView(context).apply { addView(palette) })
@@ -589,6 +605,16 @@ class LightsActivity : Activity() {
                         toast("Effet de l'ambiance : clignotement (changeable avec « Effet »).")
                     }
                     still.removeAll(selected); selected.clear(); build(); apply()
+                },
+                actionButton("🎵 Musique") {
+                    if (selected.isEmpty()) { toast("Sélectionnez d'abord une ou plusieurs LED."); return@actionButton }
+                    if (s.effect != Lights.FX_MUSIC) {
+                        // les LED déjà animées passent aussi en musique : l'effet est le même pour toute l'ambiance
+                        if (s.effect == Lights.FX_FIXED) { still.clear(); still.addAll(pat.indices) }
+                        s.effect = Lights.FX_MUSIC
+                        toast("Les LED choisies suivent la musique (micro de la tablette).")
+                    }
+                    still.removeAll(selected); selected.clear(); build(); apply(); askMic()
                 },
                 actionButton("Fixe") {
                     if (selected.isEmpty()) { toast("Sélectionnez d'abord une ou plusieurs LED."); return@actionButton }

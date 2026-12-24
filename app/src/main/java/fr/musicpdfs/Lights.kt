@@ -52,9 +52,11 @@ object Lights {
     const val FX_PULSE = "pulse"
     const val FX_RAINBOW = "rainbow"
     const val FX_CHASE = "chase"
-    val EFFECTS = listOf(FX_FIXED, FX_BLINK, FX_STROBE, FX_PULSE, FX_RAINBOW, FX_CHASE)
+    /** Suit la musique captée par le micro de la tablette (plus fort = plus lumineux). */
+    const val FX_MUSIC = "music"
+    val EFFECTS = listOf(FX_FIXED, FX_BLINK, FX_STROBE, FX_PULSE, FX_RAINBOW, FX_CHASE, FX_MUSIC)
     val EFFECT_LABELS = listOf("Fixe", "Clignotement", "Flash (stroboscope)", "Respiration (monte et descend)",
-        "Arc-en-ciel (couleurs qui défilent)", "Chenillard (un projecteur après l'autre)")
+        "Arc-en-ciel (couleurs qui défilent)", "Chenillard (un projecteur après l'autre)", "🎵 Suit la musique (micro de la tablette)")
 
     // ---------- Canaux d'un projecteur ----------
     val ROLES = listOf("r", "g", "b", "w", "a", "dim", "strobe", "0", "255")
@@ -268,6 +270,8 @@ object Lights {
         fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray>
         /** Identique = même contenu (l'effet continue sans recommencer). */
         fun signature(): String
+        /** True si un effet « Suit la musique » est dedans (il faut écouter le micro). */
+        val listens: Boolean get() = false
     }
 
     /**
@@ -289,6 +293,7 @@ object Lights {
         fun moves(k: Int) = pattern.isEmpty() || (k % pattern.size) !in still
         val color get() = android.graphics.Color.rgb(r, g, b)
         override val animated get() = effect != FX_FIXED
+        override val listens get() = effect == FX_MUSIC
         override fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray> {
             val out = rig.blank()
             for (p in rig.patches) render(this, t, p, out[p.universe]!!, p.first, rig.units, master)
@@ -357,6 +362,7 @@ object Lights {
     /** Un scénario prêt à jouer : chaque appareil reçoit son ambiance (les effets tournent à l'intérieur de l'appareil). */
     class ScenarioLook(override val id: String, override val name: String, private val parts: Map<String, Scene>) : Look {
         override val animated get() = parts.values.any { it.animated }
+        override val listens get() = parts.values.any { it.listens }
         override fun signature() = id + name + parts.entries.sortedBy { it.key }.joinToString { it.key + it.value.signature() }
         override fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray> {
             val out = rig.blank()
@@ -404,6 +410,7 @@ object Lights {
         override val id get() = q.id
         override val name get() = q.name
         override val animated get() = true
+        override val listens get() = scenes.any { it.listens }
         override fun signature() = q.toJson().toString() + scenes.joinToString { it.signature() }
         override fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray> {
             if (scenes.isEmpty()) return rig.blank()
@@ -780,6 +787,12 @@ object Lights {
     }
 
     /** Fréquence de l'effet (Hz) selon la vitesse 1..10. */
+    /** Niveau du micro selon la sensibilité ([speed] 1 = il faut que ça tape fort, 10 = réagit au moindre son). */
+    fun music(speed: Int): Float {
+        val gain = 0.6f + (speed.coerceIn(1, 10) - 1) * 0.18f
+        return (Sound.level * gain).coerceIn(0f, 1f)
+    }
+
     private fun hz(speed: Int, slow: Float, fast: Float): Float {
         val t = (speed.coerceIn(1, 10) - 1) / 9f
         return (slow * Math.pow((fast / slow).toDouble(), t.toDouble())).toFloat()
@@ -812,6 +825,8 @@ object Lights {
                 FX_STROBE -> if ((t * hz(s.speed, 2f, 16f)) % 1.0 >= 0.25) level = 0f
                 FX_PULSE -> level *= (0.5 - 0.5 * Math.cos(2 * Math.PI * t * hz(s.speed, 0.1f, 1.5f))).toFloat()
                 FX_RAINBOW -> { rgb = hsv((t * hz(s.speed, 0.02f, 0.5f)).toFloat() + g.toFloat() / maxOf(total, 1) * 0.25f); white = 0 }
+                // micro pas autorisé / indisponible : reste allumé fixe
+                FX_MUSIC -> if (Sound.available) level *= music(s.speed)
                 FX_CHASE -> {
                     val step = (t * hz(s.speed, 0.5f, 10f)).toLong()
                     val n = maxOf(total, 2)
@@ -980,6 +995,7 @@ object Lights {
         /** Arrête l'envoi (les lumières gardent la dernière valeur reçue). */
         @Synchronized fun stop() {
             scene = null; sceneSig = null
+            Sound.stop()
             handler?.removeCallbacksAndMessages(null)
             val t = thread; val h = handler
             thread = null; handler = null
@@ -1005,6 +1021,7 @@ object Lights {
             override fun run() {
                 val s = scene ?: return
                 val h = handler ?: return
+                if (s.listens) appCtx?.let { Sound.start(it) } else Sound.stop()
                 send(s)
                 h.postDelayed(this, if (s.animated) 33L else 1000L)
             }
