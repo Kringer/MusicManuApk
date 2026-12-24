@@ -219,4 +219,31 @@ class LightsRigTest {
         assertTrue(lit(0.0)); assertTrue(lit(0.29)); assertFalse(lit(0.31)); assertFalse(lit(0.49)); assertTrue(lit(0.51))
         assertEquals(331 to 331, Lights.blinkMs(Lights.Scene("x", "x", 1, 1, 1, effect = Lights.FX_BLINK)))
     }
+
+    @Test fun patternChainsAcrossDevices() {
+        // barre CLB5 de 6 puis 2 PAR : LED 1 à 8 à la suite
+        val bar = Lights.Device("a", "CLB5", Lights.KIND_BAR, listOf("r", "g", "b", "w"), count = 6, head = listOf("dim"), tail = listOf("strobe"))
+        val p1 = Lights.Device("p1", "PAR 1", layout = listOf("r", "g", "b"))
+        val p2 = Lights.Device("p2", "PAR 2", layout = listOf("r", "g", "b"))
+        val rig = Lights.buildRig(listOf(bar, p1, p2), 0)
+        val cols = listOf(0xFF0000, 0xFF0000, 0x0000FF, 0x0000FF, 0xFF0000, 0xFF0000, 0x00FF00, 0xFFFF00)
+        val s = Lights.Scene("c", "8 LED", 0, 0, 0, pattern = cols, chain = true)
+        val f = s.frame(0.0, rig, 100)[0]!!
+        assertEquals(listOf(0, 0, 255), (9..11).map { u(f[it]) })          // LED 3 (barre) bleue
+        assertEquals(listOf(0, 255, 0), (26..28).map { u(f[it]) })         // PAR 1 = LED 7 verte
+        assertEquals(listOf(255, 255, 0), (29..31).map { u(f[it]) })       // PAR 2 = LED 8 jaune
+        val rep = s.copy().apply { chain = false }.frame(0.0, rig, 100)[0]!!
+        assertEquals(listOf(255, 0, 0), (26..28).map { u(rep[it]) })       // sans « à la suite » : LED 1 du motif, comme avant
+    }
+
+    @Test fun blinkFollowsTheSongTempo() {
+        val rig = Lights.buildRig(listOf(Lights.Device("p", "PAR", layout = listOf("r", "g", "b"))), 0)
+        val s = Lights.Scene("b", "Clignote", 255, 255, 255, effect = Lights.FX_BLINK, speed = 1)
+        try {
+            Lights.beats = 2.1; assertTrue(u(s.frame(0.0, rig, 100)[0]!![0]) > 0)    // début du temps : allumé
+            Lights.beats = 2.6; assertEquals(0, u(s.frame(0.0, rig, 100)[0]!![0]))    // 2e moitié : éteint
+            val timed = s.copy().apply { onMs = 1000; offMs = 1000 }
+            Lights.beats = 2.6; assertTrue(u(timed.frame(0.2, rig, 100)[0]!![0]) > 0) // durées en ms prioritaires
+        } finally { Lights.beats = -1.0 }
+    }
 }

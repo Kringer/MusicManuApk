@@ -888,6 +888,7 @@ class ViewerActivity : Activity() {
         generation++
         projGen++
         projector.stop()
+        Lights.Output.setTempo(0)
         rehearsing = false
         (getSystemService(INPUT_SERVICE) as android.hardware.input.InputManager).unregisterInputDeviceListener(inputListener)
         dndBefore?.let { Stage.dndRestore(this, it) }
@@ -1007,10 +1008,16 @@ class ViewerActivity : Activity() {
      * Envoie l'ambiance de la page en cours (rien si les lumières sont désactivées ou « ne rien changer »).
      * Après un appui sur une pastille, rien n'est renvoyé tant que l'ambiance prévue reste la même.
      */
+    private var tempoSong: String? = null
+
     private fun refreshLights() {
         if (!Lights.enabled(this) || pages.isEmpty() || current >= pages.size) return
         val ref = pages[current]
         val cfg = lightConfig(ref.song) ?: return
+        // tempo du titre (les effets tombent sur le temps) ; repart au premier temps quand on change de titre
+        songsShown.getOrNull(ref.song)?.let { sg ->
+            if (sg.id != tempoSong) { tempoSong = sg.id; Lights.Output.setTempo(0); Lights.Output.setTempo(Lights.bpm(this, sg.id)) }
+        }
         val id = Lights.sceneIdFor(this, cfg, ref.page)
         if (lightManual && id == lightAuto) return
         lightManual = false
@@ -1056,12 +1063,12 @@ class ViewerActivity : Activity() {
     private fun buildFxBar() {
         fxBar.removeAllViews()
         if (!Lights.enabled(this)) { fxBar.visibility = View.GONE; return }
-        val ids = Lights.fxButtons(this, setlistId)
-        if (ids.isEmpty()) { fxBar.visibility = View.GONE; return }
+        // « ⬛ Noir » toujours là, en premier : tout éteindre d'un appui, réappui pour rallumer comme avant
+        val ids = listOf(Lights.OFF) + Lights.fxButtons(this, setlistId).filter { it != Lights.OFF }
         for (id in ids) {
             fxBar.addView(TextView(this).apply {
                 tag = id
-                text = "⚡ " + Lights.sceneLabel(context, id).removePrefix("🔁 ").removePrefix("🎛 ")
+                text = if (id == Lights.OFF) "⬛ Noir" else "⚡ " + Lights.sceneLabel(context, id).removePrefix("🔁 ").removePrefix("🎛 ")
                 setTextColor(Color.WHITE); textSize = if (isPhone) 13f else 15f
                 setTypeface(null, android.graphics.Typeface.BOLD)
                 gravity = Gravity.CENTER
@@ -1301,6 +1308,52 @@ class ViewerActivity : Activity() {
         }
     }
 
+    /**
+     * Tempo du titre : saisir le BPM ou le taper du doigt (4 appuis ou plus). Le dernier appui cale le temps :
+     * les clignotements, flashs, respirations et chenillards tombent dessus (sauf durées réglées en ms).
+     */
+    private fun tempoDialog(song: Song) {
+        val taps = ArrayList<Long>()
+        val bpmE = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER; setSingleLine()
+            Lights.bpm(this@ViewerActivity, song.id).takeIf { it > 0 }?.let { setText(it.toString()) }
+            hint = "BPM (ex. 120)"
+        }
+        val tap = TextView(this).apply {
+            text = "TAP\ntapez le rythme ici"; gravity = Gravity.CENTER; textSize = 22f
+            setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.WHITE)
+            background = roundRect(0xFF333333.toInt(), 0xFF999999.toInt(), 16, 2)
+            setOnClickListener {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (taps.isNotEmpty() && now - taps.last() > 2500) taps.clear()  // pause : on recommence
+                taps.add(now); while (taps.size > 8) taps.removeAt(0)
+                if (taps.size >= 2) {
+                    val bpm = Math.round(60000.0 * (taps.size - 1) / (taps.last() - taps.first())).toInt().coerceIn(30, 300)
+                    bpmE.setText(bpm.toString())
+                    Lights.Output.setTempo(bpm, now)
+                }
+            }
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8))
+            addView(subText().apply { setTextColor(TEXT_COLOR); text = "Avec un tempo, les clignotements tombent sur chaque temps, le flash en rapide, " +
+                "la respiration et le chenillard au temps. Les clignotements réglés en millisecondes gardent leurs durées." })
+            addView(bpmE, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            addView(tap, LinearLayout.LayoutParams(-1, dp(120)).apply { topMargin = dp(10) })
+        }
+        AlertDialog.Builder(this).setTitle("🥁 Tempo de « ${song.title} »").setView(box)
+            .setPositiveButton("Enregistrer") { _, _ ->
+                val bpm = bpmE.text.toString().toIntOrNull()?.coerceIn(30, 300) ?: 0
+                Lights.setBpm(this, song.id, bpm)
+                if (bpm != Lights.Output.bpm) Lights.Output.setTempo(bpm)
+                flashInfo(if (bpm > 0) "🥁 $bpm BPM" else "🥁 Sans tempo")
+                immersive()
+            }
+            .setNeutralButton("Sans tempo") { _, _ -> Lights.setBpm(this, song.id, 0); Lights.Output.setTempo(0); immersive() }
+            .setNegativeButton("Annuler") { _, _ -> Lights.Output.setTempo(Lights.bpm(this, song.id)); immersive() }
+            .show()
+    }
+
     private fun lightsDialog() {
         val ref = pages.getOrNull(current)
         val song = ref?.let { songsShown.getOrNull(it.song) }
@@ -1333,6 +1386,7 @@ class ViewerActivity : Activity() {
             add(if (lightProgram) "🎬  Terminer la programmation des lumières" else "🎬  Programmer les lumières (répétition : un appui sur une pastille l'enregistre sur la page)") {
                 setLightProgram(!lightProgram)
             }
+            add("🥁  Tempo de « ${song.title} » : " + Lights.bpm(this, song.id).let { if (it > 0) "$it BPM" else "aucun" } + "…") { tempoDialog(song) }
             add("⚡  Boutons d'effet en bas (" + (if (setlistId != null) "pour cette setlist" else "lecture depuis la bibliothèque") + ")…") { chooseFxButtons() }
             add("💡  Lumières de « ${song.title} » (toutes les pages)…") { closeNav(); Lights.openEditor(this, song, setlistId) }
         }

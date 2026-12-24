@@ -582,7 +582,8 @@ class LightsActivity : Activity() {
 
     private fun editPattern(s: Lights.Scene, onChange: () -> Unit) {
         val maxSeg = Lights.devices(this).maxOfOrNull { it.count }?.coerceIn(1, 64) ?: 6
-        val pat = (if (s.pattern.isNotEmpty()) s.pattern else List(maxOf(maxSeg, 2)) { (s.r shl 16) or (s.g shl 8) or s.b }).toMutableList()
+        val allUnits = Lights.rig(this).units.coerceIn(1, 64)
+        val pat = (if (s.pattern.isNotEmpty()) s.pattern else List(maxOf(if (s.chain) allUnits else maxSeg, 2)) { (s.r shl 16) or (s.g shl 8) or s.b }).toMutableList()
         val still = s.still.toMutableSet()
         val selected = HashSet<Int>()
         val grid = FlowLayout(this).apply { setPadding(dp(4), dp(8), dp(4), dp(8)); hGap = dp(10); vGap = dp(10) }
@@ -622,7 +623,18 @@ class LightsActivity : Activity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(8))
             addView(subText().apply { text = "Une couleur par LED (segment). Le motif se répète le long de chaque barre : avec 6 LED, la LED 1 de chaque barre prend la couleur 1, etc. " +
+                "Cochez « À la suite » pour qu'il continue d'un appareil au suivant. " +
                 "Il faut que la barre soit dans un mode DMX où chaque LED a ses canaux (18CH ou plus). Les effets (clignotement, flash, musique…) s'appliquent aux LED marquées ⚡ ; « 🎵 Musique » les fait suivre le son du micro ; « Fixe » les laisse allumées sans effet." })
+            addView(CheckBox(context).apply {
+                text = "À la suite sur tous les appareils (ex. barre de 6 puis 2 PAR = LED 1 à 8, dans l'ordre du plan)"
+                setTextColor(TEXT_COLOR); isChecked = s.chain
+                setOnCheckedChangeListener { _, c ->
+                    s.chain = c
+                    // assez de cases pour tout le montage
+                    if (c) while (pat.size < allUnits) pat.add(pat.last())
+                    build(); apply()
+                }
+            })
             addView(grid, LinearLayout.LayoutParams(-1, -2))
             addView(info)
             addView(android.widget.HorizontalScrollView(context).apply { addView(palette) })
