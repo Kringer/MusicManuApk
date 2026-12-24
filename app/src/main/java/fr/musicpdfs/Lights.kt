@@ -287,21 +287,32 @@ object Lights {
                 /** Clignotement / flash réglés à la main : durée allumée et éteinte en millisecondes (0 = selon la vitesse). */
                 var onMs: Int = 0, var offMs: Int = 0,
                 /** Motif « à la suite » : il continue d'un appareil au suivant (barre de 6 puis 2 PAR = LED 1 à 8) au lieu de se répéter sur chacun. */
-                var chain: Boolean = false) : Look {
+                var chain: Boolean = false,
+                /** Effet propre à certaines LED du motif (rang → effet), choisi dans l'atelier ; prioritaire sur [effect] et [still]. */
+                var ledFx: Map<Int, String> = emptyMap()) : Look {
         fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("r", r).put("g", g).put("b", b)
             .put("w", w).put("dim", dim).put("fx", effect).put("speed", speed).put("dot", dot)
             .apply { if (pattern.isNotEmpty()) put("pat", JSONArray().apply { pattern.forEach { put(it) } }) }
             .apply { if (pattern.isNotEmpty() && still.isNotEmpty()) put("still", JSONArray().apply { still.sorted().forEach { put(it) } }) }
             .apply { if (onMs > 0 && offMs > 0) put("on_ms", onMs).put("off_ms", offMs) }
             .apply { if (chain) put("chain", true) }
-        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot, pattern.toList(), still.toSet(), onMs, offMs, chain)
+            .apply { if (pattern.isNotEmpty() && ledFx.isNotEmpty()) put("ledfx", JSONObject().apply { ledFx.forEach { (k, v) -> put(k.toString(), v) } }) }
+        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot, pattern.toList(), still.toSet(), onMs, offMs, chain, ledFx.toMap())
+        /** Effet de la LED de rang [k] (dans le motif). */
+        fun effectAt(k: Int): String {
+            if (pattern.isEmpty()) return effect
+            ledFx[k % pattern.size]?.let { return it }
+            return if (moves(k)) effect else FX_FIXED
+        }
+        /** Rangs du motif en chenillard, dans l'ordre (le chenillard passe de l'une à l'autre). */
+        fun chaseGroup(): List<Int> = pattern.indices.filter { effectAt(it) == FX_CHASE }
         /** Durées réglées à la main ? (sinon la vitesse décide) */
         val timed get() = onMs > 0 && offMs > 0
         /** La LED de rang [k] (dans le motif) suit-elle l'effet ? */
         fun moves(k: Int) = pattern.isEmpty() || (k % pattern.size) !in still
         val color get() = android.graphics.Color.rgb(r, g, b)
-        override val animated get() = effect != FX_FIXED
-        override val listens get() = effect == FX_MUSIC
+        override val animated get() = effect != FX_FIXED || ledFx.values.any { it != FX_FIXED }
+        override val listens get() = effect == FX_MUSIC || FX_MUSIC in ledFx.values
         override fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray> {
             val out = rig.blank()
             for (p in rig.patches) render(this, t, p, out[p.universe]!!, p.first, rig.units, master)
@@ -314,7 +325,9 @@ object Lights {
                 o.optInt("speed", 5).coerceIn(1, 10), o.optBoolean("dot", true),
                 o.optJSONArray("pat")?.let { a -> (0 until a.length()).map { a.optInt(it) and 0xFFFFFF } }.orEmpty().take(64),
                 o.optJSONArray("still")?.let { a -> (0 until a.length()).map { a.optInt(it) }.toSet() }.orEmpty(),
-                o.optInt("on_ms", 0).coerceIn(0, 60000), o.optInt("off_ms", 0).coerceIn(0, 60000), o.optBoolean("chain", false))
+                o.optInt("on_ms", 0).coerceIn(0, 60000), o.optInt("off_ms", 0).coerceIn(0, 60000), o.optBoolean("chain", false),
+                o.optJSONObject("ledfx")?.let { j -> j.keys().asSequence().mapNotNull { key -> key.toIntOrNull()?.let { it to j.optString(key) } }
+                    .filter { it.second in EFFECTS }.toMap() }.orEmpty())
         }
     }
 
@@ -851,24 +864,32 @@ object Lights {
             var level = s.dim / 100f * master / 100f
             // LED laissée fixe dans le motif : pas d'effet pour elle
             val bt = beats
-            if (s.moves(k)) when (s.effect) {
+            // effet de cette LED : le sien (atelier), sinon celui de l'ambiance, sauf LED laissée fixe
+            val eff = s.effectAt(k)
+            when (eff) {
                 // tempo du titre : clignotement sur chaque temps, flash en doubles-croches, respiration et chenillard au temps
-                FX_BLINK, FX_STROBE, FX_PULSE, FX_CHASE -> if (bt >= 0 && !s.timed && s.effect != FX_CHASE) {
-                    when (s.effect) {
+                FX_BLINK, FX_STROBE, FX_PULSE, FX_CHASE -> if (bt >= 0 && !s.timed && eff != FX_CHASE) {
+                    when (eff) {
                         FX_BLINK -> if (bt % 1.0 >= 0.5) level = 0f
                         FX_STROBE -> if ((bt * 4) % 1.0 >= 0.25) level = 0f
                         else -> level *= (0.5 + 0.5 * Math.cos(2 * Math.PI * bt)).toFloat()
                     }
-                } else if (s.effect == FX_CHASE) {
+                } else if (eff == FX_CHASE) {
                     val step = if (bt >= 0) bt.toLong() else (t * hz(s.speed, 0.5f, 10f)).toLong()
-                    val n = maxOf(total, 2)
-                    if (total <= 1) { if (step % 2 == 1L) level = 0f } else if ((step % n).toInt() != g) level = 0f
-                } else if (s.effect == FX_PULSE) {
+                    if (s.ledFx.isNotEmpty()) {
+                        // chenillard LED par LED : il passe d'une LED « chenillard » à la suivante ; seule, elle clignote
+                        val grp = s.chaseGroup(); val rank = grp.indexOf(k % s.pattern.size)
+                        if (grp.size <= 1) { if (step % 2 == 1L) level = 0f } else if ((step % grp.size).toInt() != rank) level = 0f
+                    } else {
+                        val n = maxOf(total, 2)
+                        if (total <= 1) { if (step % 2 == 1L) level = 0f } else if ((step % n).toInt() != g) level = 0f
+                    }
+                } else if (eff == FX_PULSE) {
                     level *= (0.5 - 0.5 * Math.cos(2 * Math.PI * t * hz(s.speed, 0.1f, 1.5f))).toFloat()
                 } else if (s.timed) {
                     // durées choisies : allumé onMs, puis éteint offMs
                     if ((t * 1000.0) % (s.onMs + s.offMs) >= s.onMs) level = 0f
-                } else if (s.effect == FX_BLINK) { if ((t * hz(s.speed, 0.5f, 6f)) % 1.0 >= 0.5) level = 0f }
+                } else if (eff == FX_BLINK) { if ((t * hz(s.speed, 0.5f, 6f)) % 1.0 >= 0.5) level = 0f }
                 else if ((t * hz(s.speed, 2f, 16f)) % 1.0 >= 0.25) level = 0f
                 FX_RAINBOW -> { rgb = hsv((t * hz(s.speed, 0.02f, 0.5f)).toFloat() + g.toFloat() / maxOf(total, 1) * 0.25f); white = 0 }
                 // micro pas autorisé / indisponible : reste allumé fixe
