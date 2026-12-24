@@ -240,6 +240,8 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   répété le long de chaque appareil ; clé `pat` de l'ambiance. Les effets (clignotement, flash…) s'appliquent au motif.
 - **Configurations enregistrées** (clé `dmx_profiles`) : boîtier + univers + appareils gardés sous un nom, à reprendre
   d'un appui (changement de salle ou de boîtier).
+- (v8.2) **🎵 Suit la musique** : effet d'ambiance réglé par le micro de la tablette (`Sound`, gain automatique, rien
+  n'est enregistré). Avec le motif LED par LED, « 🎵 Musique » ne l'applique qu'aux LED choisies ; « Vitesse » = sensibilité.
 - (v8.1) **Effet LED par LED** dans une ambiance à motif (`still`) : « ⚡ Effet » / « Fixe » sur les LED choisies ; seules
   les LED ⚡ suivent l'effet (ex. 2 rouges fixes, 2 blanches qui clignotent, 2 rouges fixes).
 - (v8.0) **Canaux généraux d'un appareil** (`head` / `tail`) : canaux qui valent pour tout l'appareil, avant et après les

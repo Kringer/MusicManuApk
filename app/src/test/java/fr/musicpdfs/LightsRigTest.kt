@@ -178,4 +178,35 @@ class LightsRigTest {
         assertEquals(listOf(0, 0, 0, 0), seg(off, 2)); assertEquals(listOf(0, 0, 0, 0), seg(off, 3))
         assertEquals(listOf(255, 0, 0, 0), seg(off, 0)); assertEquals(listOf(255, 0, 0, 0), seg(off, 5))
     }
+
+    @Test fun someLedsFollowTheMusic() {
+        val dev = Lights.Device("a", "CLB5", Lights.KIND_BAR, listOf("r", "g", "b", "w"), count = 6, head = listOf("dim"), tail = listOf("strobe"))
+        val rig = Lights.buildRig(listOf(dev), 0)
+        val s = Lights.Scene("m", "Musique", 255, 0, 0, effect = Lights.FX_MUSIC, speed = 3,
+            pattern = List(6) { 0xFF0000 }, still = setOf(0, 1, 2))
+        assertTrue(s.listens)
+        fun seg(f: ByteArray, k: Int) = u(f[1 + k * 4])
+        try {
+            Sound.available = true
+            Sound.level = 0f
+            var f = s.frame(0.0, rig, 100)[0]!!
+            assertEquals(listOf(255, 255, 255, 0, 0, 0), (0 until 6).map { seg(f, it) })   // silence : 3 fixes, 3 éteintes
+            Sound.level = 0.5f
+            f = s.frame(0.0, rig, 100)[0]!!
+            assertEquals(255, seg(f, 0)); assertEquals(Math.round(255 * 0.5f * 0.96f), seg(f, 4))
+            Sound.available = false                                                       // pas de micro : reste allumé
+            f = s.frame(0.0, rig, 100)[0]!!
+            assertEquals(255, seg(f, 5))
+        } finally { Sound.available = false; Sound.level = 0f }
+    }
+
+    @Test fun soundEnvelopeJumpsThenFalls() {
+        var st = doubleArrayOf(0.0, 0.0, 0.0)
+        repeat(100) { st = Sound.step(100.0, st[0], st[1], st[2], 0.02) }   // bruit de fond
+        assertTrue(st[2] < 0.05)
+        st = Sound.step(5000.0, st[0], st[1], st[2], 0.02)                    // coup de caisse claire
+        assertTrue(st[2] > 0.9)
+        repeat(25) { st = Sound.step(100.0, st[0], st[1], st[2], 0.02) }     // 0,5 s après
+        assertTrue(st[2] < 0.1)
+    }
 }
