@@ -1095,12 +1095,13 @@ class ViewerActivity : Activity() {
             fxActive = null
             val back = fxBefore
             fxBefore = null
-            if (back != null) Lights.play(this, back)
+            // boutons d'effet et Noir : tout de suite, sans fondu
+            if (back != null) Lights.play(this, back, instant = true)
             flashInfo("💡 Retour : " + (back?.let { Lights.sceneLabel(this, it) } ?: "lumière d'avant"))
         } else {
             if (fxActive == null) fxBefore = Lights.Output.currentId ?: lightAuto
             fxActive = id
-            Lights.play(this, id)
+            Lights.play(this, id, instant = true)
             flashInfo("⚡ " + Lights.sceneLabel(this, id) + "  (réappui pour revenir)")
         }
         paintFxBar()
@@ -1390,7 +1391,7 @@ class ViewerActivity : Activity() {
             add("⚡  Boutons d'effet en bas (" + (if (setlistId != null) "pour cette setlist" else "lecture depuis la bibliothèque") + ")…") { chooseFxButtons() }
             add("💡  Lumières de « ${song.title} » (toutes les pages)…") { closeNav(); Lights.openEditor(this, song, setlistId) }
         }
-        add("⏹  Éteindre les lumières maintenant") { lightManual = true; Lights.play(this, Lights.OFF); highlightDots() }
+        add("⏹  Éteindre les lumières maintenant") { lightManual = true; Lights.play(this, Lights.OFF, instant = true); highlightDots() }
         add("⚙  Réglages des lumières (boîtier, ambiances)…") { closeNav(); startActivity(Intent(this, LightsActivity::class.java)) }
         dlg = AlertDialog.Builder(this).setTitle("💡  Lumières")
             .setView(android.widget.ScrollView(this).apply { addView(box) })
