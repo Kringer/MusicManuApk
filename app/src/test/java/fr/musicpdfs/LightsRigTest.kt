@@ -246,4 +246,18 @@ class LightsRigTest {
             Lights.beats = 2.6; assertTrue(u(timed.frame(0.2, rig, 100)[0]!![0]) > 0) // durées en ms prioritaires
         } finally { Lights.beats = -1.0 }
     }
+
+    @Test fun workshopSceneBlinksOnlyChosenLedsAcrossDevices() {
+        // atelier : barre de 6 + 1 PAR, à la suite ; seule la LED 7 (le PAR) clignote
+        val bar = Lights.Device("a", "CLB5", Lights.KIND_BAR, listOf("r", "g", "b", "w"), count = 6, head = listOf("dim"), tail = listOf("strobe"))
+        val par = Lights.Device("p", "PAR", layout = listOf("r", "g", "b"))
+        val rig = Lights.buildRig(listOf(bar, par), 0)
+        val s = Lights.Scene("w", "Atelier", 255, 0, 0, effect = Lights.FX_BLINK, speed = 1, chain = true,
+            pattern = List(6) { 0xFF0000 } + 0x0000FF, still = (0 until 6).toSet())
+        val off = s.frame(1.5, rig, 100)[0]!!   // 2e moitié du clignotement lent (1 s allumé / 1 s éteint)
+        assertEquals(255, u(off[1]))                              // barre : fixe
+        assertEquals(listOf(0, 0, 0), (26..28).map { u(off[it]) }) // PAR : éteint pendant le clignotement
+        val on = s.frame(0.2, rig, 100)[0]!!
+        assertEquals(listOf(0, 0, 255), (26..28).map { u(on[it]) })
+    }
 }

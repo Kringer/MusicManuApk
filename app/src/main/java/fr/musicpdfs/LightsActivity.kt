@@ -102,13 +102,16 @@ class LightsActivity : Activity() {
         // deux onglets : DMX (réglages) et Statut (page web du boîtier, ex. ESP32 en http://192.168.4.1)
         dmxPage = ScrollView(this).apply { addView(content) }
         statusPage = buildStatusPage()
+        workshopPage = buildWorkshopPage()
         val pages = android.widget.FrameLayout(this).apply {
             addView(dmxPage, android.widget.FrameLayout.LayoutParams(-1, -1))
             addView(statusPage, android.widget.FrameLayout.LayoutParams(-1, -1))
+            addView(workshopPage, android.widget.FrameLayout.LayoutParams(-1, -1))
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(chips(listOf("🎛 DMX", "🌐 Statut du boîtier"), 0) { showTab(it) }.apply { setPadding(dp(12), dp(8), dp(12), dp(6)) })
+            addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false
+                addView(chips(listOf("🎛 DMX", "🌐 Statut du boîtier", "🎨 Atelier"), 0) { showTab(it) }.apply { setPadding(dp(12), dp(8), dp(12), dp(6)) }) })
             addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
         })
         showTab(0)
@@ -120,10 +123,185 @@ class LightsActivity : Activity() {
     override fun onResume() {
         super.onResume(); main.post(refreshStatus)
         // retour de l'éditeur visuel : appareils et scénarios ont pu changer
-        if (started) { refreshBox(); refreshScenarios(); refreshSequences(); refreshDefault(); if (tab == 1) bindWifi() }
+        if (started) { refreshBox(); refreshScenarios(); refreshSequences(); refreshDefault(); if (tab == 1) bindWifi(); if (tab == 2) workshopReload() }
         started = true
     }
     override fun onPause() { super.onPause(); main.removeCallbacks(refreshStatus); unbindWifi() }
+
+    // ---------- Onglet « Atelier » : dessiner la lumière LED par LED sur le matériel ----------
+
+    private lateinit var workshopPage: LinearLayout
+    private lateinit var ws: WorkshopView
+    private lateinit var wsInfo: TextView
+    private lateinit var wsFx: TextView
+    private var wsDevices = mutableListOf<Lights.Device>()
+    /** Ambiance ouverte dans l'atelier (null = nouvelle). */
+    private var wsSceneId: String? = null
+    private var wsName = ""
+    private var wsEffect = Lights.FX_FIXED
+    private var wsSpeed = 5
+
+    private fun buildWorkshopPage(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        visibility = View.GONE
+        ws = WorkshopView(context).apply {
+            onSelection = { workshopInfo() }
+            onMoved = { Lights.saveDevices(this@LightsActivity, wsDevices) }
+        }
+        addView(ScrollView(context).apply { isFillViewport = true; setPadding(dp(10), dp(4), dp(10), dp(4)); addView(ws) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        wsInfo = subText().apply { setPadding(dp(14), dp(2), dp(14), dp(2)) }
+        addView(wsInfo)
+        // palette : touche = couleur des LED choisies
+        val palette = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), dp(4), dp(10), dp(4)) }
+        val colors = listOf(0xFF0000, 0xFF6E00, 0xFFC800, 0x00FF1E, 0x00DCFF, 0x0028FF, 0x8C00FF, 0xFF1E78, 0xFFFFFF, 0)
+        for (c in colors) palette.addView(TextView(context).apply {
+            gravity = Gravity.CENTER; text = if (c == 0) "✕" else ""; setTextColor(Color.WHITE)
+            background = roundRect(if (c == 0) 0xFF202020.toInt() else c or 0xFF000000.toInt(), 0xFF888888.toInt(), 24, 1)
+            helpTip(if (c == 0) "Éteinte" else "Couleur")
+            setOnClickListener {
+                if (ws.selected.isEmpty()) { toast("Choisissez d'abord des LED (appui, ou glissez le doigt dessus)."); return@setOnClickListener }
+                for (g in ws.selected) ws.colors[g] = c
+                ws.invalidate(); workshopLive()
+            }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(8) })
+        palette.addView(TextView(context).apply {
+            gravity = Gravity.CENTER; text = "＋"; textSize = 20f; setTextColor(Color.WHITE)
+            background = roundRect(0xFF333333.toInt(), 0xFF888888.toInt(), 24, 1); helpTip("Autre couleur")
+            setOnClickListener { workshopCustomColor() }
+        }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        addView(HorizontalScrollView(context).apply { addView(palette) })
+        wsFx = actionButton("") { workshopChooseFx() }.apply { setMaxLines(2); ellipsize = null }
+        addView(buttonRow(
+            actionButton("Tout") { ws.selected.clear(); ws.selected.addAll(ws.colors.indices); ws.invalidate(); workshopInfo() },
+            actionButton("Aucune") { ws.selected.clear(); ws.invalidate(); workshopInfo() },
+            actionButton("⚡ Animer") { workshopAnim(true) },
+            actionButton("Fixe") { workshopAnim(false) }
+        ).apply { setPadding(dp(10), 0, dp(10), 0) })
+        addView(buttonRow(wsFx, actionButton("📂 Ouvrir") { workshopOpen() }, actionButton("💾 Enregistrer") { workshopSave() })
+            .apply { setPadding(dp(10), 0, dp(10), dp(8)) })
+    }
+
+    /** Recharge le matériel (il a pu changer dans l'onglet DMX). */
+    private fun workshopReload() {
+        wsDevices = Lights.devices(this)
+        ws.setRig(wsDevices, Lights.buildRig(wsDevices, Lights.universe(this)))
+        workshopInfo()
+    }
+
+    private fun workshopInfo() {
+        val mark = when (wsEffect) { Lights.FX_FIXED -> ""; Lights.FX_MUSIC -> "🎵"; else -> "⚡" }
+        ws.animMark = mark; ws.invalidate()
+        wsFx.text = "Effet : " + Lights.EFFECT_LABELS[Lights.EFFECTS.indexOf(wsEffect).coerceAtLeast(0)].substringBefore(" (")
+        val sel = ws.selected
+        wsInfo.text = (if (wsSceneId != null) "« $wsName »  •  " else "") + when {
+            ws.colors.isEmpty() -> "Ajoutez votre matériel dans l'onglet DMX › Appareils."
+            sel.isEmpty() -> "Touchez des LED, ou glissez le doigt dessus, puis une couleur. Glissez le nom ⠿ d'un appareil pour le placer."
+            else -> "${sel.size} LED : " + sel.sorted().joinToString(", ") { (it + 1).toString() }
+        }
+    }
+
+    private fun workshopScene(): Lights.Scene {
+        val first = ws.colors.firstOrNull { it != 0 } ?: 0
+        return Lights.Scene(wsSceneId ?: "workshop", wsName.ifBlank { "Atelier" }, (first shr 16) and 0xFF, (first shr 8) and 0xFF, first and 0xFF,
+            effect = wsEffect, speed = wsSpeed, pattern = ws.colors.toList().ifEmpty { listOf(0) }, chain = true,
+            still = ws.anim.indices.filter { !ws.anim[it] }.toSet())
+    }
+
+    /** Essai en direct sur les lumières. */
+    private fun workshopLive() { if (Lights.enabled(this) && ws.colors.isNotEmpty()) Lights.Output.play(this, workshopScene()) }
+
+    private fun workshopAnim(on: Boolean) {
+        if (ws.selected.isEmpty()) { toast("Choisissez d'abord des LED."); return }
+        if (on && wsEffect == Lights.FX_FIXED) {
+            // pas encore d'effet : clignotement, seulement sur les LED choisies
+            wsEffect = Lights.FX_BLINK
+            for (i in ws.anim.indices) ws.anim[i] = false
+            toast("Effet : clignotement (changez-le avec « Effet »).")
+        }
+        for (g in ws.selected) ws.anim[g] = on
+        ws.selected.clear(); workshopInfo(); workshopLive()
+    }
+
+    private fun workshopChooseFx() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8)) }
+        box.addView(subText().apply { text = "Il s'applique aux LED marquées ⚡ (« ⚡ Animer ») ; les autres restent fixes." })
+        seek(box, "Vitesse (lent → rapide) • avec la musique : sensibilité", 9, wsSpeed - 1) { wsSpeed = it + 1; workshopLive() }
+        AlertDialog.Builder(this).setTitle("Effet").setView(box)
+            .setItems(Lights.EFFECT_LABELS.toTypedArray()) { _, i ->
+                wsEffect = Lights.EFFECTS[i]
+                if (wsEffect == Lights.FX_MUSIC) askMic()
+                workshopInfo(); workshopLive()
+            }.setPositiveButton("OK", null).show()
+    }
+
+    private fun workshopCustomColor() {
+        if (ws.selected.isEmpty()) { toast("Choisissez d'abord des LED."); return }
+        var r = 255; var g = 255; var b = 255
+        ws.colors[ws.selected.first()].takeIf { it != 0 }?.let { r = (it shr 16) and 0xFF; g = (it shr 8) and 0xFF; b = it and 0xFF }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8)) }
+        val prev = View(this); box.addView(prev, LinearLayout.LayoutParams(-1, dp(36)))
+        fun show() {
+            prev.background = roundRect(Color.rgb(r, g, b), 0xFF555555.toInt(), 8, 1)
+            for (k in ws.selected) ws.colors[k] = (r shl 16) or (g shl 8) or b
+            ws.invalidate(); workshopLive()
+        }
+        seek(box, "Rouge", 255, r) { r = it; show() }
+        seek(box, "Vert", 255, g) { g = it; show() }
+        seek(box, "Bleu", 255, b) { b = it; show() }
+        show()
+        AlertDialog.Builder(this).setTitle("Autre couleur").setView(box).setPositiveButton("OK", null).show()
+    }
+
+    /** Rouvrir une ambiance pour la retoucher (ou repartir de zéro). */
+    private fun workshopOpen() {
+        val list = Lights.scenes(this)
+        val labels = listOf("✨ Nouvelle (tout éteint)") + list.map { (if (it.chain) "🎨 " else "") + it.name }
+        AlertDialog.Builder(this).setTitle("Ouvrir dans l'atelier").setItems(labels.toTypedArray()) { _, i ->
+            if (i == 0) {
+                wsSceneId = null; wsName = ""; wsEffect = Lights.FX_FIXED; wsSpeed = 5
+                ws.colors.fill(0); ws.anim.fill(true)
+            } else {
+                val sc = list[i - 1]
+                wsSceneId = sc.id; wsName = sc.name; wsEffect = sc.effect; wsSpeed = sc.speed
+                // une LED = sa place dans le montage ; une ambiance sans motif = sa couleur partout
+                for (p in ws.rig.patches) for (k in 0 until p.device.count) {
+                    val gi = p.first + k
+                    if (gi >= ws.colors.size) continue
+                    val idx = if (sc.chain) gi else k
+                    ws.colors[gi] = if (sc.pattern.isNotEmpty()) sc.pattern[idx % sc.pattern.size] else (sc.r shl 16) or (sc.g shl 8) or sc.b
+                    ws.anim[gi] = sc.moves(idx)
+                }
+            }
+            ws.selected.clear(); workshopInfo(); workshopLive()
+        }.setNegativeButton("Annuler", null).show()
+    }
+
+    private fun workshopSave() {
+        if (ws.colors.isEmpty()) { toast("Ajoutez d'abord votre matériel (onglet DMX)."); return }
+        val name = EditText(this).apply { setText(wsName); hint = "Nom (ex. Solo batterie)"; setSingleLine()
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8))
+            addView(subText().apply { text = "Enregistrée comme ambiance : elle sert ensuite partout (pastilles, pages, setlists, enchaînements)." })
+            addView(name, LinearLayout.LayoutParams(-1, -2)) }
+        val b = AlertDialog.Builder(this).setTitle("💾 Enregistrer l'ambiance").setView(box)
+        fun save(asNew: Boolean) {
+            val n = name.text.toString().trim()
+            if (n.isEmpty()) { toast("Donnez un nom."); return }
+            val list = Lights.scenes(this)
+            val old = list.firstOrNull { it.id == wsSceneId }
+            val sc = workshopScene().apply { id = if (asNew || wsSceneId == null) Lights.newSceneId() else wsSceneId!!; this.name = n
+                if (old != null && !asNew) { w = old.w; dim = old.dim; dot = old.dot; onMs = old.onMs; offMs = old.offMs } }
+            val i = list.indexOfFirst { it.id == sc.id }
+            if (i >= 0) list[i] = sc else list.add(sc)
+            Lights.saveScenes(this, list)
+            wsSceneId = sc.id; wsName = n
+            refreshScenes(); refreshScenarios(); refreshSequences(); refreshDefault()
+            workshopInfo(); toast("Ambiance « $n » enregistrée.")
+        }
+        if (wsSceneId != null) b.setPositiveButton("Remplacer « $wsName »") { _, _ -> save(false) }.setNeutralButton("Nouvelle") { _, _ -> save(true) }
+        else b.setPositiveButton("Enregistrer") { _, _ -> save(true) }
+        b.setNegativeButton("Annuler", null).show()
+    }
 
     // ---------- Onglet « Statut du boîtier » : sa page web dans l'app ----------
 
@@ -155,7 +333,9 @@ class LightsActivity : Activity() {
         tab = i
         dmxPage.visibility = if (i == 0) View.VISIBLE else View.GONE
         statusPage.visibility = if (i == 1) View.VISIBLE else View.GONE
+        workshopPage.visibility = if (i == 2) View.VISIBLE else View.GONE
         if (i == 1) loadStatus(false) else unbindWifi()
+        if (i == 2) workshopReload()
     }
 
     /**
