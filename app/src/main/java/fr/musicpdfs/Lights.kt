@@ -88,6 +88,9 @@ object Lights {
     fun layout(ctx: Context): List<String> = parseLayout(prefs(ctx).getString("dmx_layout", "dim,r,g,b,strobe") ?: "")
     fun count(ctx: Context) = prefs(ctx).getInt("dmx_count", 1).coerceIn(1, 64)
     fun master(ctx: Context) = prefs(ctx).getInt("dmx_master", 100).coerceIn(0, 100)
+    /** Fondu entre deux ambiances, en millisecondes (0 = changement net). */
+    fun fadeMs(ctx: Context) = prefs(ctx).getInt("dmx_fade_ms", 0).coerceIn(0, 10000)
+    fun setFadeMs(ctx: Context, ms: Int) { prefs(ctx).edit().putInt("dmx_fade_ms", ms.coerceIn(0, 10000)).apply(); Output.reconfigure(ctx) }
 
     fun parseLayout(s: String): List<String> = s.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         .map { r -> if (r in ROLES || (r.toIntOrNull() ?: -1) in 0..255) r else "0" }
@@ -289,7 +292,9 @@ object Lights {
                 /** Motif « à la suite » : il continue d'un appareil au suivant (barre de 6 puis 2 PAR = LED 1 à 8) au lieu de se répéter sur chacun. */
                 var chain: Boolean = false,
                 /** Effet propre à certaines LED du motif (rang → effet), choisi dans l'atelier ; prioritaire sur [effect] et [still]. */
-                var ledFx: Map<Int, String> = emptyMap()) : Look {
+                var ledFx: Map<Int, String> = emptyMap(),
+                /** Vitesse propre à certaines LED du motif (rang → 1..10), choisie dans l'atelier ; sinon [speed]. */
+                var ledSpeed: Map<Int, Int> = emptyMap()) : Look {
         fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("r", r).put("g", g).put("b", b)
             .put("w", w).put("dim", dim).put("fx", effect).put("speed", speed).put("dot", dot)
             .apply { if (pattern.isNotEmpty()) put("pat", JSONArray().apply { pattern.forEach { put(it) } }) }
@@ -297,7 +302,10 @@ object Lights {
             .apply { if (onMs > 0 && offMs > 0) put("on_ms", onMs).put("off_ms", offMs) }
             .apply { if (chain) put("chain", true) }
             .apply { if (pattern.isNotEmpty() && ledFx.isNotEmpty()) put("ledfx", JSONObject().apply { ledFx.forEach { (k, v) -> put(k.toString(), v) } }) }
-        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot, pattern.toList(), still.toSet(), onMs, offMs, chain, ledFx.toMap())
+            .apply { if (pattern.isNotEmpty() && ledSpeed.isNotEmpty()) put("ledspeed", JSONObject().apply { ledSpeed.forEach { (k, v) -> put(k.toString(), v) } }) }
+        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot, pattern.toList(), still.toSet(), onMs, offMs, chain, ledFx.toMap(), ledSpeed.toMap())
+        /** Vitesse de la LED de rang [k]. */
+        fun speedAt(k: Int): Int = if (pattern.isEmpty()) speed else ledSpeed[k % pattern.size] ?: speed
         /** Effet de la LED de rang [k] (dans le motif). */
         fun effectAt(k: Int): String {
             if (pattern.isEmpty()) return effect
@@ -327,7 +335,8 @@ object Lights {
                 o.optJSONArray("still")?.let { a -> (0 until a.length()).map { a.optInt(it) }.toSet() }.orEmpty(),
                 o.optInt("on_ms", 0).coerceIn(0, 60000), o.optInt("off_ms", 0).coerceIn(0, 60000), o.optBoolean("chain", false),
                 o.optJSONObject("ledfx")?.let { j -> j.keys().asSequence().mapNotNull { key -> key.toIntOrNull()?.let { it to j.optString(key) } }
-                    .filter { it.second in EFFECTS }.toMap() }.orEmpty())
+                    .filter { it.second in EFFECTS }.toMap() }.orEmpty(),
+                o.optJSONObject("ledspeed")?.let { j -> j.keys().asSequence().mapNotNull { key -> key.toIntOrNull()?.let { it to j.optInt(key, 5).coerceIn(1, 10) } }.toMap() }.orEmpty())
         }
     }
 
@@ -795,10 +804,11 @@ object Lights {
     }
 
     /** Envoie l'ambiance [id] (rien pour « ne rien changer » ou si les lumières sont désactivées). */
-    fun play(ctx: Context, id: String?) {
+    /** [instant] : sans fondu (bouton Noir, extinction). */
+    fun play(ctx: Context, id: String?, instant: Boolean = false) {
         if (!enabled(ctx)) return
         val l = look(ctx, id) ?: return
-        Output.play(ctx, l)
+        Output.play(ctx, l, instant)
     }
 
     // ---------- Calcul des valeurs DMX ----------
@@ -855,6 +865,7 @@ object Lights {
         val bt = beats
         // effet de cette LED : le sien (atelier), sinon celui de l'ambiance, sauf LED laissée fixe
         val eff = s.effectAt(k)
+        val sp = s.speedAt(k)
         when (eff) {
             // tempo du titre : clignotement sur chaque temps, flash en doubles-croches, respiration et chenillard au temps
             FX_BLINK, FX_STROBE, FX_PULSE, FX_CHASE -> if (bt >= 0 && !s.timed && eff != FX_CHASE) {
@@ -864,7 +875,7 @@ object Lights {
                     else -> level *= (0.5 + 0.5 * Math.cos(2 * Math.PI * bt)).toFloat()
                 }
             } else if (eff == FX_CHASE) {
-                val step = if (bt >= 0) bt.toLong() else (t * hz(s.speed, 0.5f, 10f)).toLong()
+                val step = if (bt >= 0) bt.toLong() else (t * hz(sp, 0.5f, 10f)).toLong()
                 if (s.ledFx.isNotEmpty()) {
                     // chenillard LED par LED : il passe d'une LED « chenillard » à la suivante ; seule, elle clignote
                     val grp = s.chaseGroup(); val rank = grp.indexOf(k % s.pattern.size)
@@ -874,15 +885,15 @@ object Lights {
                     if (total <= 1) { if (step % 2 == 1L) level = 0f } else if ((step % n).toInt() != g) level = 0f
                 }
             } else if (eff == FX_PULSE) {
-                level *= (0.5 - 0.5 * Math.cos(2 * Math.PI * t * hz(s.speed, 0.1f, 1.5f))).toFloat()
+                level *= (0.5 - 0.5 * Math.cos(2 * Math.PI * t * hz(sp, 0.1f, 1.5f))).toFloat()
             } else if (s.timed) {
                 // durées choisies : allumé onMs, puis éteint offMs
                 if ((t * 1000.0) % (s.onMs + s.offMs) >= s.onMs) level = 0f
-            } else if (eff == FX_BLINK) { if ((t * hz(s.speed, 0.5f, 6f)) % 1.0 >= 0.5) level = 0f }
-            else if ((t * hz(s.speed, 2f, 16f)) % 1.0 >= 0.25) level = 0f
-            FX_RAINBOW -> { rgb = hsv((t * hz(s.speed, 0.02f, 0.5f)).toFloat() + g.toFloat() / maxOf(total, 1) * 0.25f); white = 0 }
+            } else if (eff == FX_BLINK) { if ((t * hz(sp, 0.5f, 6f)) % 1.0 >= 0.5) level = 0f }
+            else if ((t * hz(sp, 2f, 16f)) % 1.0 >= 0.25) level = 0f
+            FX_RAINBOW -> { rgb = hsv((t * hz(sp, 0.02f, 0.5f)).toFloat() + g.toFloat() / maxOf(total, 1) * 0.25f); white = 0 }
             // micro pas autorisé / indisponible : reste allumé fixe
-            FX_MUSIC -> if (Sound.available) level *= music(s.speed)
+            FX_MUSIC -> if (Sound.available) level *= music(sp)
         }
         return LedState(rgb, white, level)
     }
@@ -1047,13 +1058,25 @@ object Lights {
         val currentName: String? get() = scene?.name
         val currentId: String? get() = scene?.id
 
-        @Synchronized fun play(ctx: Context, s: Look) {
+        // fondu : l'ambiance d'avant s'efface pendant que la nouvelle arrive
+        @Volatile private var prev: Look? = null
+        private var prevStart = 0L
+        private var fadeStart = 0L
+        @Volatile private var fadeMs = 0
+
+        @Synchronized fun play(ctx: Context, s: Look, instant: Boolean = false) {
             readSettings(ctx)
             val sig = s.signature()
+            val old = scene
+            val changed = sceneSig != sig
+            // même ambiance : l'effet continue sans recommencer (pas d'à-coup en tournant les pages)
+            // une autre (pas une simple retouche de la même) : fondu depuis l'ancienne, si réglé
+            if (changed && old != null && !instant && fadeMs > 0 && old.id != s.id) {
+                prev = old; prevStart = start; fadeStart = SystemClock.elapsedRealtime()
+            } else if (changed && instant) prev = null
             // copie : l'ambiance en cours de modification peut encore changer
             scene = if (s is Scene) s.copy() else s
-            // même ambiance : l'effet continue sans recommencer (pas d'à-coup en tournant les pages)
-            if (sceneSig != sig) start = SystemClock.elapsedRealtime()
+            if (changed) start = SystemClock.elapsedRealtime()
             sceneSig = sig
             ensureThread()
             handler?.removeCallbacks(tick)
@@ -1072,7 +1095,7 @@ object Lights {
 
         /** Arrête l'envoi (les lumières gardent la dernière valeur reçue). */
         @Synchronized fun stop() {
-            scene = null; sceneSig = null
+            scene = null; sceneSig = null; prev = null
             Sound.stop()
             handler?.removeCallbacksAndMessages(null)
             val t = thread; val h = handler
@@ -1087,7 +1110,7 @@ object Lights {
 
         private fun readSettings(ctx: Context) {
             appCtx = ctx.applicationContext
-            target = Lights.ip(ctx); universe = Lights.universe(ctx); rig = Lights.rig(ctx); master = Lights.master(ctx)
+            target = Lights.ip(ctx); universe = Lights.universe(ctx); rig = Lights.rig(ctx); master = Lights.master(ctx); fadeMs = Lights.fadeMs(ctx)
         }
 
         private fun ensureThread() {
@@ -1101,7 +1124,7 @@ object Lights {
                 val h = handler ?: return
                 if (s.listens) appCtx?.let { Sound.start(it) } else Sound.stop()
                 send(s)
-                h.postDelayed(this, if (s.animated) 33L else 1000L)
+                h.postDelayed(this, if (s.animated || prev != null) 33L else 1000L)
             }
         }
 
@@ -1114,7 +1137,19 @@ object Lights {
                 val t = (now - start) / 1000.0
                 val b = bpm
                 beats = if (b > 0) maxOf(0L, now - beatOrigin) / 60000.0 * b else -1.0
-                for ((u, data) in s.frame(t, rig, master).toSortedMap()) {
+                val frames = s.frame(t, rig, master)
+                prev?.let { pl ->
+                    val m = if (fadeMs <= 0) 1.0 else (now - fadeStart).toDouble() / fadeMs
+                    if (m >= 1.0) prev = null
+                    else {
+                        val pf = pl.frame((now - prevStart) / 1000.0, rig, master)
+                        for ((u, f) in frames) {
+                            val o = pf[u] ?: continue
+                            for (k in f.indices) f[k] = Math.round((o[k].toInt() and 0xFF) * (1 - m) + (f[k].toInt() and 0xFF) * m).toInt().toByte()
+                        }
+                    }
+                }
+                for ((u, data) in frames.toSortedMap()) {
                     seq = if (seq >= 255) 1 else seq + 1
                     val p = artDmx(u, seq, data)
                     sock.send(DatagramPacket(p, p.size, resolved, PORT))

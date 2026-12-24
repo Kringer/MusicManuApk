@@ -287,4 +287,24 @@ class LightsRigTest {
         assertEquals(1f, Lights.ledState(s, 1.5, 1, 1, 2, 100).level)       // LED 2 fixe
         assertEquals(listOf(255, 0, 0), Lights.ledState(s, 1.5, 1, 1, 2, 100).rgb.toList())
     }
+
+    @Test fun ledHasItsOwnSpeed() {
+        val s = Lights.Scene("p", "x", 255, 255, 255, effect = Lights.FX_BLINK, speed = 1, chain = true, pattern = listOf(0xFFFFFF, 0xFFFFFF),
+            ledSpeed = mapOf(1 to 10))
+        assertEquals(1, s.speedAt(0)); assertEquals(10, s.speedAt(1))
+        // vitesse 1 : 1 s allumé / 1 s éteint ; vitesse 10 : ~83 ms
+        assertEquals(1f, Lights.ledState(s, 0.1, 0, 0, 2, 100).level)
+        assertEquals(0f, Lights.ledState(s, 0.1, 1, 1, 2, 100).level)
+    }
+
+    @Test fun templatesFitAnyRig() {
+        for (n in listOf(1, 2, 6, 8, 13)) for (t in WorkshopTemplates.ALL) {
+            val d = t.build(n)
+            assertEquals(t.name, n, d.colors.size); assertEquals(n, d.fx.size); assertEquals(n, d.speed.size)
+            assertTrue(t.name, d.fx.all { it in Lights.EFFECTS } && d.speed.all { it in 1..10 })
+        }
+        assertTrue(WorkshopTemplates.ALL.size >= 30)
+        assertEquals(setOf(2, 3), WorkshopTemplates.middle(6))
+        assertEquals(listOf(0xFF0000, 0x00FF00), WorkshopTemplates.grad(2, listOf(0xFF0000, 0x00FF00)).toList())
+    }
 }

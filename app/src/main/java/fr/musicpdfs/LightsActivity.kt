@@ -68,6 +68,24 @@ class LightsActivity : Activity() {
             })
         })
 
+        // fondu entre deux ambiances (0 à 5 s par quarts de seconde)
+        content.addView(section("Fondu entre ambiances"))
+        val fadeLbl = smallHint("").apply { gravity = Gravity.START }
+        fun showFade(ms: Int) { fadeLbl.text = if (ms == 0) "Aucun : la lumière change d'un coup." else
+            "La lumière passe en douceur d'une ambiance à l'autre en " + String.format(java.util.Locale.FRANCE, "%.2f", ms / 1000.0).trimEnd('0').trimEnd(',') + " s. " +
+            "Les boutons d'effet et ⬛ Noir restent instantanés." }
+        showFade(Lights.fadeMs(this))
+        content.addView(SeekBar(this).apply {
+            max = 20; progress = Lights.fadeMs(context) / 250
+            setPadding(dp(24), dp(12), dp(24), dp(4))
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) { if (fromUser) { Lights.setFadeMs(context, p * 250); showFade(p * 250) } }
+                override fun onStartTrackingTouch(sb: SeekBar) {}
+                override fun onStopTrackingTouch(sb: SeekBar) {}
+            })
+        })
+        content.addView(fadeLbl)
+
         content.addView(section("Ambiances"))
         content.addView(smallHint("Appui sur une ambiance : la modifier. « ▶ » : l'envoyer tout de suite aux lumières pour voir.").apply { gravity = Gravity.START })
         sceneList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -138,7 +156,6 @@ class LightsActivity : Activity() {
     /** Ambiance ouverte dans l'atelier (null = nouvelle). */
     private var wsSceneId: String? = null
     private var wsName = ""
-    private var wsSpeed = 5
 
     private fun buildWorkshopPage(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
@@ -176,7 +193,7 @@ class LightsActivity : Activity() {
             actionButton("Aucune") { ws.selected.clear(); ws.invalidate(); workshopInfo() },
             actionButton("✨ Effet…") { workshopChooseFx() }
         ).apply { setPadding(dp(10), 0, dp(10), 0) })
-        addView(buttonRow(wsFx, actionButton("📂 Ouvrir") { workshopOpen() }, actionButton("💾 Enregistrer") { workshopSave() })
+        addView(buttonRow(wsFx, actionButton("📋 Modèles") { workshopTemplates() }, actionButton("📂 Ouvrir") { workshopOpen() }, actionButton("💾 Enregistrer") { workshopSave() })
             .apply { setPadding(dp(10), 0, dp(10), dp(8)) })
     }
 
@@ -202,10 +219,13 @@ class LightsActivity : Activity() {
         val first = ws.colors.firstOrNull { it != 0 } ?: 0
         // effet principal = le plus courant parmi les LED animées ; les autres LED animées gardent le leur
         val main = ws.fx.filter { it != Lights.FX_FIXED }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: Lights.FX_FIXED
+        // vitesse principale = la plus courante ; les LED qui en ont une autre la gardent
+        val wsSpeed = ws.speed.toList().groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: 5
         return Lights.Scene(wsSceneId ?: "workshop", wsName.ifBlank { "Atelier" }, (first shr 16) and 0xFF, (first shr 8) and 0xFF, first and 0xFF,
             effect = main, speed = wsSpeed, pattern = ws.colors.toList().ifEmpty { listOf(0) }, chain = true,
             still = ws.fx.indices.filter { ws.fx[it] == Lights.FX_FIXED }.toSet(),
-            ledFx = ws.fx.indices.filter { ws.fx[it] != Lights.FX_FIXED && ws.fx[it] != main }.associateWith { ws.fx[it] })
+            ledFx = ws.fx.indices.filter { ws.fx[it] != Lights.FX_FIXED && ws.fx[it] != main }.associateWith { ws.fx[it] },
+            ledSpeed = ws.speed.indices.filter { ws.speed[it] != wsSpeed }.associateWith { ws.speed[it] })
     }
 
     /** Essai en direct sur les lumières. */
@@ -226,11 +246,30 @@ class LightsActivity : Activity() {
             }.setNegativeButton("Annuler", null).show()
     }
 
+    /** Vitesse des LED choisies (ou de toutes si aucune n'est choisie) : un PAR peut respirer lentement, un autre clignoter vite. */
     private fun workshopSpeed() {
+        val which = if (ws.selected.isEmpty()) ws.speed.indices.toList() else ws.selected.toList()
+        if (which.isEmpty()) return
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8)) }
-        box.addView(subText().apply { text = "Vitesse de tous les effets de l'ambiance (avec la musique : sensibilité). Avec un tempo sur le titre, les effets suivent le temps." })
-        seek(box, "Lent → rapide", 9, wsSpeed - 1) { wsSpeed = it + 1; workshopLive() }
-        AlertDialog.Builder(this).setTitle("⏩ Vitesse").setView(box).setPositiveButton("OK", null).show()
+        box.addView(subText().apply { text = (if (ws.selected.isEmpty()) "Toutes les LED. Choisissez des LED avant pour ne régler qu'elles. "
+            else "${which.size} LED choisie(s). ") + "Avec la musique : sensibilité. Avec un tempo sur le titre, les effets suivent le temps." })
+        val lbl = subText()
+        fun show(v: Int) { lbl.text = "Vitesse : $v / 10" }
+        show(ws.speed[which.first()])
+        box.addView(lbl)
+        box.addView(SeekBar(this).apply {
+            max = 9; progress = ws.speed[which.first()] - 1
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    for (g in which) ws.speed[g] = p + 1
+                    show(p + 1); ws.invalidate(); workshopLive()
+                }
+                override fun onStartTrackingTouch(sb: SeekBar) {}
+                override fun onStopTrackingTouch(sb: SeekBar) {}
+            })
+        })
+        AlertDialog.Builder(this).setTitle("⏩ Vitesse").setView(box).setPositiveButton("OK") { _, _ -> ws.selected.clear(); workshopInfo() }.show()
     }
 
     private fun workshopCustomColor() {
@@ -251,17 +290,42 @@ class LightsActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Autre couleur").setView(box).setPositiveButton("OK", null).show()
     }
 
+    /** Modèles prêts à l'emploi, par famille ; ils se dessinent sur tout le montage, puis se retouchent. */
+    private fun workshopTemplates(group: String? = null) {
+        if (ws.colors.isEmpty()) { toast("Ajoutez d'abord votre matériel (onglet DMX)."); return }
+        val all = WorkshopTemplates.ALL
+        if (group == null) {
+            val groups = all.map { it.group }.distinct()
+            val icons = mapOf("Ballade" to "🌙", "Rock" to "🎸", "Solo" to "🥁", "Musique" to "🎵", "Final" to "🎆", "Ambiance" to "✨")
+            AlertDialog.Builder(this).setTitle("📋 Modèles")
+                .setItems(groups.map { g -> "${icons[g] ?: "•"}  $g  (${all.count { it.group == g }})" }.toTypedArray()) { _, i -> workshopTemplates(groups[i]) }
+                .setNegativeButton("Annuler", null).show()
+            return
+        }
+        val list = all.filter { it.group == group }
+        AlertDialog.Builder(this).setTitle("📋 $group")
+            .setItems(list.map { it.name }.toTypedArray()) { _, i ->
+                val t = list[i]; val d = t.build(ws.colors.size)
+                d.colors.copyInto(ws.colors); d.fx.copyInto(ws.fx); d.speed.copyInto(ws.speed)
+                // nouvelle ambiance : on ne remplace pas celle qui était ouverte
+                wsSceneId = null; wsName = t.name.substringBefore(" (")
+                ws.selected.clear(); workshopInfo(); workshopLive()
+                toast("Modèle « ${t.name} » : retouchez-le puis 💾 Enregistrer.")
+            }
+            .setNegativeButton("Retour") { _, _ -> workshopTemplates() }.show()
+    }
+
     /** Rouvrir une ambiance pour la retoucher (ou repartir de zéro). */
     private fun workshopOpen() {
         val list = Lights.scenes(this)
         val labels = listOf("✨ Nouvelle (tout éteint)") + list.map { (if (it.chain) "🎨 " else "") + it.name }
         AlertDialog.Builder(this).setTitle("Ouvrir dans l'atelier").setItems(labels.toTypedArray()) { _, i ->
             if (i == 0) {
-                wsSceneId = null; wsName = ""; wsSpeed = 5
-                ws.colors.fill(0); ws.fx.fill(Lights.FX_FIXED)
+                wsSceneId = null; wsName = ""
+                ws.colors.fill(0); ws.fx.fill(Lights.FX_FIXED); ws.speed.fill(5)
             } else {
                 val sc = list[i - 1]
-                wsSceneId = sc.id; wsName = sc.name; wsSpeed = sc.speed
+                wsSceneId = sc.id; wsName = sc.name
                 // une LED = sa place dans le montage ; une ambiance sans motif = sa couleur partout
                 for (p in ws.rig.patches) for (k in 0 until p.device.count) {
                     val gi = p.first + k
@@ -269,6 +333,7 @@ class LightsActivity : Activity() {
                     val idx = if (sc.chain) gi else k
                     ws.colors[gi] = if (sc.pattern.isNotEmpty()) sc.pattern[idx % sc.pattern.size] else (sc.r shl 16) or (sc.g shl 8) or sc.b
                     ws.fx[gi] = sc.effectAt(idx)
+                    ws.speed[gi] = sc.speedAt(idx)
                 }
             }
             ws.selected.clear(); workshopInfo(); workshopLive()

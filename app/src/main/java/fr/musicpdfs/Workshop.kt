@@ -22,6 +22,8 @@ class WorkshopView(ctx: Context) : View(ctx) {
     var colors = IntArray(0)
     /** Effet de chaque LED (Lights.FX_…) : chacune le sien. */
     var fx = Array(0) { Lights.FX_FIXED }
+    /** Vitesse de chaque LED (1 lent … 10 rapide). */
+    var speed = IntArray(0)
     val selected = LinkedHashSet<Int>()
     /** Ambiance en cours de dessin : les LED de l'écran s'animent comme les vraies (null = couleurs fixes). */
     var sceneOf: (() -> Lights.Scene)? = null
@@ -49,6 +51,7 @@ class WorkshopView(ctx: Context) : View(ctx) {
         if (colors.size != r.units) {
             colors = IntArray(r.units) { colors.getOrElse(it) { 0 } }
             fx = Array(r.units) { fx.getOrElse(it) { Lights.FX_FIXED } }
+            speed = IntArray(r.units) { speed.getOrElse(it) { 5 } }
             selected.retainAll { it < r.units }
         }
         requestLayout(); invalidate()
@@ -131,7 +134,7 @@ class WorkshopView(ctx: Context) : View(ctx) {
                 if (m.isNotEmpty()) c.drawText(m, cx + cell / 2 - context.dpf(6f), cy - cell / 2 + context.dpf(10f), mark)
                 // nom de l'effet sous la LED
                 fxText.color = if (fx[g] == Lights.FX_FIXED) SUB_COLOR else TEXT_COLOR
-                c.drawText(fxName(fx[g]), cx, cy + cell / 2 + context.dpf(11f), fxText)
+                c.drawText(fxName(fx[g]) + if (fx[g] != Lights.FX_FIXED) " · ${speed[g]}" else "", cx, cy + cell / 2 + context.dpf(11f), fxText)
             }
         }
         // animation tant qu'un effet tourne et que l'atelier est affiché
@@ -208,4 +211,96 @@ class WorkshopView(ctx: Context) : View(ctx) {
     }
 
     override fun performClick(): Boolean { super.performClick(); return true }
+}
+
+/**
+ * Modèles prêts à l'emploi de l'atelier : chacun se dessine sur le nombre de LED du montage (barre + PAR…),
+ * puis se retouche comme on veut. Couleurs, effet et vitesse de chaque LED.
+ */
+object WorkshopTemplates {
+    class Design(val colors: IntArray, val fx: Array<String>, val speed: IntArray)
+    class Template(val group: String, val name: String, val build: (Int) -> Design)
+
+    private const val RED = 0xFF0000; private const val ORANGE = 0xFF6E00; private const val AMBER = 0xFFA000
+    private const val YELLOW = 0xFFD200; private const val GREEN = 0x00FF1E; private const val CYAN = 0x00DCFF
+    private const val BLUE = 0x0028FF; private const val DEEP = 0x000C60; private const val PURPLE = 0x8C00FF
+    private const val PINK = 0xFF1E78; private const val WHITE = 0xFFFFFF; private const val WARM = 0xFFB060
+    private const val OFF = 0
+
+    /** Dégradé de couleurs le long des LED. */
+    fun grad(n: Int, cols: List<Int>): IntArray = IntArray(n) { i ->
+        if (cols.size == 1 || n <= 1) return@IntArray cols[0]
+        val pos = i.toFloat() / (n - 1) * (cols.size - 1)
+        val a = cols[pos.toInt().coerceAtMost(cols.size - 2)]; val b = cols[(pos.toInt() + 1).coerceAtMost(cols.size - 1)]
+        val f = pos - pos.toInt().coerceAtMost(cols.size - 2)
+        fun mix(sh: Int) = Math.round(((a shr sh) and 0xFF) * (1 - f) + ((b shr sh) and 0xFF) * f)
+        (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
+    }
+    /** Couleurs répétées une LED sur deux, trois… */
+    fun cycle(n: Int, vararg cols: Int) = IntArray(n) { cols[it % cols.size] }
+    /** LED du milieu (le tiers central, au moins 2 si possible). */
+    fun middle(n: Int): Set<Int> { val w = maxOf(if (n >= 4) 2 else 1, n / 3); val a = (n - w) / 2; return (a until a + w).toSet() }
+
+    private fun d(n: Int, colors: IntArray, fx: (Int) -> String, speed: (Int) -> Int) =
+        Design(colors, Array(n) { fx(it) }, IntArray(n) { speed(it).coerceIn(1, 10) })
+    private fun all(n: Int, colors: IntArray, f: String, sp: Int) = d(n, colors, { f }, { sp })
+
+    val ALL: List<Template> = listOf(
+        // ---- Ballades ----
+        Template("Ballade", "Ballade bleue (respiration lente)") { n -> all(n, IntArray(n) { BLUE }, Lights.FX_PULSE, 2) },
+        Template("Ballade", "Ballade ambrée") { n -> all(n, IntArray(n) { AMBER }, Lights.FX_PULSE, 1) },
+        Template("Ballade", "Coucher de soleil (dégradé fixe)") { n -> all(n, grad(n, listOf(RED, ORANGE, YELLOW)), Lights.FX_FIXED, 5) },
+        Template("Ballade", "Océan (bleu → cyan qui ondule)") { n -> d(n, grad(n, listOf(DEEP, BLUE, CYAN)), { Lights.FX_PULSE }, { 2 + it % 3 }) },
+        Template("Ballade", "Romantique (rose et violet)") { n -> d(n, cycle(n, PINK, PURPLE), { Lights.FX_PULSE }, { if (it % 2 == 0) 1 else 2 }) },
+        Template("Ballade", "Bougies (blanc chaud qui vacille)") { n -> d(n, IntArray(n) { WARM }, { Lights.FX_PULSE }, { 3 + (it * 7) % 4 }) },
+        Template("Ballade", "Nuit étoilée (bleu nuit, étoiles blanches)") { n ->
+            val c = IntArray(n) { if (it % 3 == 1) WHITE else DEEP }; d(n, c, { if (it % 3 == 1) Lights.FX_PULSE else Lights.FX_FIXED }, { 2 + it % 3 }) },
+        Template("Ballade", "Forêt (verts doux)") { n -> d(n, grad(n, listOf(0x005010, GREEN, 0x60FF60)), { Lights.FX_PULSE }, { 1 + it % 2 }) },
+        // ---- Rock ----
+        Template("Rock", "Rock rouge (rouge fixe, flash blanc)") { n ->
+            val c = IntArray(n) { if (it % 3 == 2) WHITE else RED }; d(n, c, { if (it % 3 == 2) Lights.FX_STROBE else Lights.FX_FIXED }, { 7 }) },
+        Template("Rock", "Rouge / bleu qui alternent") { n -> d(n, cycle(n, RED, BLUE), { Lights.FX_BLINK }, { 6 }) },
+        Template("Rock", "Chenillard rouge") { n -> all(n, IntArray(n) { RED }, Lights.FX_CHASE, 7) },
+        Template("Rock", "Chenillard blanc rapide") { n -> all(n, IntArray(n) { WHITE }, Lights.FX_CHASE, 10) },
+        Template("Rock", "Feu (rouge, orange, jaune)") { n -> d(n, cycle(n, RED, ORANGE, YELLOW), { Lights.FX_PULSE }, { 6 + (it * 5) % 5 }) },
+        Template("Rock", "Orage (bleu, éclairs blancs)") { n ->
+            val c = IntArray(n) { if (it % 4 == 1) WHITE else BLUE }; d(n, c, { if (it % 4 == 1) Lights.FX_STROBE else Lights.FX_PULSE }, { if (it % 4 == 1) 9 else 3 }) },
+        Template("Rock", "Violet / vert punk") { n -> d(n, cycle(n, PURPLE, GREEN), { Lights.FX_BLINK }, { if (it % 2 == 0) 5 else 7 }) },
+        // ---- Solos ----
+        Template("Solo", "Solo batterie (blanc au milieu qui clignote)") { n ->
+            val m = middle(n); d(n, IntArray(n) { if (it in m) WHITE else RED }, { if (it in m) Lights.FX_BLINK else Lights.FX_FIXED }, { 8 }) },
+        Template("Solo", "Solo guitare (projecteur blanc au centre)") { n ->
+            val m = middle(n); d(n, IntArray(n) { if (it in m) WHITE else PURPLE }, { if (it in m) Lights.FX_FIXED else Lights.FX_PULSE }, { 2 }) },
+        Template("Solo", "Solo basse (bleu profond qui suit la musique)") { n ->
+            val m = middle(n); d(n, IntArray(n) { if (it in m) CYAN else DEEP }, { if (it in m) Lights.FX_MUSIC else Lights.FX_FIXED }, { 6 }) },
+        Template("Solo", "Solo clavier (arc-en-ciel au milieu)") { n ->
+            val m = middle(n); d(n, IntArray(n) { if (it in m) WHITE else BLUE }, { if (it in m) Lights.FX_RAINBOW else Lights.FX_FIXED }, { 4 }) },
+        Template("Solo", "Solo chant (blanc chaud, côtés éteints)") { n ->
+            val m = middle(n); all(n, IntArray(n) { if (it in m) WARM else OFF }, Lights.FX_FIXED, 5) },
+        // ---- Musique ----
+        Template("Musique", "Tout suit la musique (dégradé arc-en-ciel)") { n -> all(n, grad(n, listOf(RED, YELLOW, GREEN, CYAN, BLUE, PURPLE)), Lights.FX_MUSIC, 6) },
+        Template("Musique", "Musique au centre, côtés bleus fixes") { n ->
+            val m = middle(n); d(n, IntArray(n) { if (it in m) WHITE else BLUE }, { if (it in m) Lights.FX_MUSIC else Lights.FX_FIXED }, { 6 }) },
+        Template("Musique", "Rouge qui tape sur la musique") { n -> all(n, IntArray(n) { RED }, Lights.FX_MUSIC, 4) },
+        Template("Musique", "Côtés musique, centre fixe ambré") { n ->
+            val m = middle(n); d(n, IntArray(n) { if (it in m) AMBER else PINK }, { if (it in m) Lights.FX_FIXED else Lights.FX_MUSIC }, { 7 }) },
+        // ---- Finals ----
+        Template("Final", "Final arc-en-ciel") { n -> all(n, IntArray(n) { WHITE }, Lights.FX_RAINBOW, 6) },
+        Template("Final", "Final flash blanc") { n -> all(n, IntArray(n) { WHITE }, Lights.FX_STROBE, 9) },
+        Template("Final", "Final couleurs qui clignotent") { n ->
+            d(n, cycle(n, RED, GREEN, BLUE, YELLOW, PURPLE, CYAN), { Lights.FX_BLINK }, { 5 + it % 4 }) },
+        Template("Final", "Final chenillard arc-en-ciel") { n -> all(n, grad(n, listOf(RED, YELLOW, GREEN, CYAN, BLUE, PURPLE)), Lights.FX_CHASE, 8) },
+        Template("Final", "Salut (blanc chaud fixe)") { n -> all(n, IntArray(n) { WARM }, Lights.FX_FIXED, 5) },
+        // ---- Intros / fêtes ----
+        Template("Ambiance", "Intro douce (bleu nuit)") { n -> all(n, IntArray(n) { DEEP }, Lights.FX_FIXED, 5) },
+        Template("Ambiance", "Montée (bleu → blanc qui respire)") { n -> d(n, grad(n, listOf(BLUE, CYAN, WHITE)), { Lights.FX_PULSE }, { 3 }) },
+        Template("Ambiance", "Disco (couleurs, vitesses mélangées)") { n ->
+            d(n, cycle(n, PINK, CYAN, YELLOW, PURPLE, GREEN), { listOf(Lights.FX_BLINK, Lights.FX_PULSE, Lights.FX_STROBE)[it % 3] }, { 4 + (it * 3) % 6 }) },
+        Template("Ambiance", "Gyrophare (bleu / rouge rapide)") { n -> d(n, cycle(n, BLUE, RED), { Lights.FX_STROBE }, { if (it % 2 == 0) 6 else 8 }) },
+        Template("Ambiance", "Noël (rouge et vert)") { n -> d(n, cycle(n, RED, GREEN), { Lights.FX_BLINK }, { 3 }) },
+        Template("Ambiance", "Halloween (orange et violet)") { n -> d(n, cycle(n, ORANGE, PURPLE), { Lights.FX_PULSE }, { if (it % 2 == 0) 3 else 5 }) },
+        Template("Ambiance", "Bleu blanc rouge") { n -> all(n, IntArray(n) { listOf(BLUE, WHITE, RED)[minOf(2, it * 3 / maxOf(n, 1))] }, Lights.FX_FIXED, 5) },
+        Template("Ambiance", "Glace (blanc et cyan)") { n -> d(n, cycle(n, WHITE, CYAN), { Lights.FX_PULSE }, { 2 + it % 2 }) },
+        Template("Ambiance", "Pastel (couleurs douces fixes)") { n -> all(n, cycle(n, 0xFF8CB4, 0x8CDCFF, 0xFFE68C, 0xB48CFF, 0x8CFFB4), Lights.FX_FIXED, 5) },
+    )
 }

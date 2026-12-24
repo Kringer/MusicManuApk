@@ -240,6 +240,9 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   répété le long de chaque appareil ; clé `pat` de l'ambiance. Les effets (clignotement, flash…) s'appliquent au motif.
 - **Configurations enregistrées** (clé `dmx_profiles`) : boîtier + univers + appareils gardés sous un nom, à reprendre
   d'un appui (changement de salle ou de boîtier).
+- (v8.8) **Fondu entre ambiances** (`dmx_fade_ms`, réglage dans DMX ; boutons d'effet et Noir instantanés),
+  **vitesse par LED** (`ledSpeed`, « ⏩ Vitesse » sur la sélection) et **📋 Modèles** de l'atelier (`WorkshopTemplates`,
+  38 modèles : ballades, rock, solos, musique, finals, ambiances), dessinés sur tout le montage.
 - (v8.7) Atelier : les LED à l'écran s'animent comme les vraies (`Lights.ledState`), sélection en anneau bleu détaché
   (visible sur une LED blanche), nom de l'effet écrit sous chaque LED.
 - (v8.6) **Un effet par LED** (`ledFx`) : dans l'atelier, « ✨ Effet… » donne à chaque LED le sien (clignote, flash,
