@@ -283,12 +283,17 @@ object Lights {
                 /** Motif LED par LED (couleurs 0xRRGGBB, 0 = éteinte), répété le long de chaque appareil ; vide = une seule couleur. */
                 var pattern: List<Int> = emptyList(),
                 /** LED du motif qui restent fixes (sans l'effet), par rang dans le motif ; vide = toutes suivent l'effet. */
-                var still: Set<Int> = emptySet()) : Look {
+                var still: Set<Int> = emptySet(),
+                /** Clignotement / flash réglés à la main : durée allumée et éteinte en millisecondes (0 = selon la vitesse). */
+                var onMs: Int = 0, var offMs: Int = 0) : Look {
         fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("r", r).put("g", g).put("b", b)
             .put("w", w).put("dim", dim).put("fx", effect).put("speed", speed).put("dot", dot)
             .apply { if (pattern.isNotEmpty()) put("pat", JSONArray().apply { pattern.forEach { put(it) } }) }
             .apply { if (pattern.isNotEmpty() && still.isNotEmpty()) put("still", JSONArray().apply { still.sorted().forEach { put(it) } }) }
-        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot, pattern.toList(), still.toSet())
+            .apply { if (onMs > 0 && offMs > 0) put("on_ms", onMs).put("off_ms", offMs) }
+        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot, pattern.toList(), still.toSet(), onMs, offMs)
+        /** Durées réglées à la main ? (sinon la vitesse décide) */
+        val timed get() = onMs > 0 && offMs > 0
         /** La LED de rang [k] (dans le motif) suit-elle l'effet ? */
         fun moves(k: Int) = pattern.isEmpty() || (k % pattern.size) !in still
         val color get() = android.graphics.Color.rgb(r, g, b)
@@ -305,7 +310,8 @@ object Lights {
                 o.optInt("w"), o.optInt("dim", 100), o.optString("fx", FX_FIXED).takeIf { it in EFFECTS } ?: FX_FIXED,
                 o.optInt("speed", 5).coerceIn(1, 10), o.optBoolean("dot", true),
                 o.optJSONArray("pat")?.let { a -> (0 until a.length()).map { a.optInt(it) and 0xFFFFFF } }.orEmpty().take(64),
-                o.optJSONArray("still")?.let { a -> (0 until a.length()).map { a.optInt(it) }.toSet() }.orEmpty())
+                o.optJSONArray("still")?.let { a -> (0 until a.length()).map { a.optInt(it) }.toSet() }.orEmpty(),
+                o.optInt("on_ms", 0).coerceIn(0, 60000), o.optInt("off_ms", 0).coerceIn(0, 60000))
         }
     }
 
@@ -793,6 +799,13 @@ object Lights {
         return (Sound.level * gain).coerceIn(0f, 1f)
     }
 
+    /** Durées (allumé, éteint) en ms du clignotement ou du flash : choisies à la main, sinon d'après la vitesse. */
+    fun blinkMs(s: Scene): Pair<Int, Int> = when {
+        s.timed -> s.onMs to s.offMs
+        s.effect == FX_STROBE -> hz(s.speed, 2f, 16f).let { Math.round(250 / it) to Math.round(750 / it) }
+        else -> hz(s.speed, 0.5f, 6f).let { Math.round(500 / it) to Math.round(500 / it) }
+    }
+
     private fun hz(speed: Int, slow: Float, fast: Float): Float {
         val t = (speed.coerceIn(1, 10) - 1) / 9f
         return (slow * Math.pow((fast / slow).toDouble(), t.toDouble())).toFloat()
@@ -821,8 +834,11 @@ object Lights {
             var level = s.dim / 100f * master / 100f
             // LED laissée fixe dans le motif : pas d'effet pour elle
             if (s.moves(fx)) when (s.effect) {
-                FX_BLINK -> if ((t * hz(s.speed, 0.5f, 6f)) % 1.0 >= 0.5) level = 0f
-                FX_STROBE -> if ((t * hz(s.speed, 2f, 16f)) % 1.0 >= 0.25) level = 0f
+                FX_BLINK, FX_STROBE -> if (s.timed) {
+                    // durées choisies : allumé onMs, puis éteint offMs
+                    if ((t * 1000.0) % (s.onMs + s.offMs) >= s.onMs) level = 0f
+                } else if (s.effect == FX_BLINK) { if ((t * hz(s.speed, 0.5f, 6f)) % 1.0 >= 0.5) level = 0f }
+                else if ((t * hz(s.speed, 2f, 16f)) % 1.0 >= 0.25) level = 0f
                 FX_PULSE -> level *= (0.5 - 0.5 * Math.cos(2 * Math.PI * t * hz(s.speed, 0.1f, 1.5f))).toFloat()
                 FX_RAINBOW -> { rgb = hsv((t * hz(s.speed, 0.02f, 0.5f)).toFloat() + g.toFloat() / maxOf(total, 1) * 0.25f); white = 0 }
                 // micro pas autorisé / indisponible : reste allumé fixe

@@ -2,6 +2,7 @@ package fr.musicpdfs
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 
 /** Calcul des adresses des appareils chaînés et des valeurs DMX envoyées (sans appareil Android). */
@@ -208,5 +209,14 @@ class LightsRigTest {
         assertTrue(st[2] > 0.9)
         repeat(25) { st = Sound.step(100.0, st[0], st[1], st[2], 0.02) }     // 0,5 s après
         assertTrue(st[2] < 0.1)
+    }
+
+    @Test fun blinkWithChosenMilliseconds() {
+        val rig = Lights.buildRig(listOf(Lights.Device("p", "PAR", layout = listOf("r", "g", "b"))), 0)
+        val s = Lights.Scene("b", "Blanc 300/200", 255, 255, 255, effect = Lights.FX_BLINK, onMs = 300, offMs = 200)
+        assertEquals(300 to 200, Lights.blinkMs(s))
+        fun lit(t: Double) = u(s.frame(t, rig, 100)[0]!![0]) > 0
+        assertTrue(lit(0.0)); assertTrue(lit(0.29)); assertFalse(lit(0.31)); assertFalse(lit(0.49)); assertTrue(lit(0.51))
+        assertEquals(331 to 331, Lights.blinkMs(Lights.Scene("x", "x", 1, 1, 1, effect = Lights.FX_BLINK)))
     }
 }
