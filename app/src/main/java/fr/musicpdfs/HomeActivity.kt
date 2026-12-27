@@ -19,6 +19,7 @@ class HomeActivity : Activity() {
     private lateinit var bandsInfo: TextView
     private lateinit var statsInfo: TextView
     private lateinit var lightsInfo: TextView
+    private lateinit var tvInfo: TextView
     /** Raccourcis du moment : setlist du prochain concert, rappel de sauvegarde. */
     private lateinit var shortcuts: LinearLayout
 
@@ -36,6 +37,7 @@ class HomeActivity : Activity() {
         bandsInfo = smallHint("")
         statsInfo = smallHint("")
         lightsInfo = smallHint("")
+        tvInfo = smallHint("")
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             if (isPhone) setPadding(dp(10), dp(10), dp(10), dp(10)) else setPadding(dp(16), dp(24), dp(16), dp(24))
@@ -53,12 +55,16 @@ class HomeActivity : Activity() {
             addView(module("🎸", "Groupes", "Mes groupes : photo, logo, membres, concerts joués", bandsInfo) {
                 startActivity(Intent(this@HomeActivity, BandsActivity::class.java))
             })
-            addView(module("📊", "Statistiques", "Concerts et cachets par groupe, par lieu, par année ; titres les plus joués", statsInfo) {
-                startActivity(Intent(this@HomeActivity, StatsActivity::class.java))
-            })
             addView(module("💡", "Éclairage", "Boîtier Art-Net, appareils (PAR, barres, lettres…), ambiances et scénarios", lightsInfo) {
                 startActivity(Intent(this@HomeActivity, LightsActivity::class.java))
             })
+            addView(module("📺", "Télé", "Paroles pour le public sur un autre écran (MusicManu TV) : activer, vérifier, essayer", tvInfo) {
+                Tv.open(this@HomeActivity)
+            })
+            addView(module("📊", "Statistiques", "Concerts et cachets par groupe, par lieu, par année ; titres les plus joués", statsInfo) {
+                startActivity(Intent(this@HomeActivity, StatsActivity::class.java))
+            })
+            twoPerRow(this)
         }
         setContentView(ScrollView(this).apply { addView(content) })
     }
@@ -80,6 +86,11 @@ class HomeActivity : Activity() {
         refreshShortcuts()
         val nDev = Lights.devices(this).size
         val nTab = Lights.scenarios(this).size
+        tvInfo.text = when {
+            !Tv.enabled(this) -> "Désactivé"
+            Tv.host(this).isEmpty() -> "Aucun écran choisi"
+            else -> "Envoi activé"
+        }
         lightsInfo.text = (if (Lights.enabled(this)) "Envoi activé" else "Envoi désactivé") +
             " • $nDev appareil(s) • $nTab scénario(s)"
         bandsInfo.text = if (Store.bands.isEmpty()) "Aucun groupe pour l'instant"
@@ -126,35 +137,45 @@ class HomeActivity : Activity() {
         }
     }
 
+    /** Range les modules deux par deux (le dernier seul prend toute la largeur). Les raccourcis, en premier, restent au-dessus. */
+    private fun twoPerRow(col: LinearLayout) {
+        val cards = (1 until col.childCount).map { col.getChildAt(it) }
+        col.removeViews(1, cards.size)
+        val gap = dp(if (isPhone) 8 else 14)
+        for (pair in cards.chunked(2)) col.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            // même hauteur pour les deux
+            pair.forEachIndexed { i, v -> addView(v, LinearLayout.LayoutParams(0, -1, 1f).apply { if (i > 0) leftMargin = gap }) }
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = gap })
+    }
+
     private fun module(icon: String, name: String, desc: String, info: TextView, onClick: () -> Unit): LinearLayout =
         LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setGravity(Gravity.CENTER_VERTICAL)
-            if (isPhone) setPadding(dp(14), dp(12), dp(10), dp(12)) else setPadding(dp(18), dp(22), dp(18), dp(22))
+            // deux par ligne : sur téléphone, l'icône passe au-dessus du nom
+            orientation = if (isPhone) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            setGravity(if (isPhone) Gravity.START else Gravity.CENTER_VERTICAL)
+            if (isPhone) setPadding(dp(12), dp(10), dp(10), dp(12)) else setPadding(dp(16), dp(18), dp(12), dp(18))
             background = cardBackground()
             isClickable = true
             setOnClickListener { onClick() }
             addView(TextView(context).apply {
                 text = icon
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 30f else 48f)
-                setPadding(0, 0, dp(if (isPhone) 12 else 18), 0)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 28f else 42f)
+                setPadding(0, 0, dp(if (isPhone) 0 else 14), 0)
             })
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(titleText(if (isPhone) 19f else 26f).apply { text = name })
+                addView(titleText(if (isPhone) 18f else 24f).apply { text = name })
                 addView(TextView(context).apply {
                     text = desc
                     setTextColor(0xFFBDBDBD.toInt())
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 13f else 14f)
                     setPadding(0, dp(if (isPhone) 2 else 4), 0, 0)
-                    if (isPhone) { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+                    if (isPhone) { maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END }
                 })
                 addView(info.apply { gravity = Gravity.START; setPadding(0, dp(if (isPhone) 3 else 6), 0, 0); setTextColor(RED)
-                    if (isPhone) { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END } })
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(TextView(context).apply { text = "›"; setTextColor(SUB_COLOR); setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 26f else 34f) })
-        }.also {
-            it.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(if (isPhone) 8 else 14) }
+                    maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+            }, if (isPhone) LinearLayout.LayoutParams(-1, -2) else LinearLayout.LayoutParams(0, -2, 1f))
         }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
