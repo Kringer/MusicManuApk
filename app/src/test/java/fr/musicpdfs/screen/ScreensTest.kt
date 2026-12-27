@@ -72,6 +72,13 @@ class ScreensTest {
         assertTrue(client.screen(false)); settle(); assertEquals("black", client.ping("127.0.0.1").state)
         client.show(TvClient.Frame("c", "Suite")); settle(); assertTrue(!has(shot(show, "show-noir"), Color.WHITE))
         assertTrue(client.screen(true)); settle(3000); assertTrue(has(shot(show, "show-reprise"), Color.WHITE))
+        // page du PDF : la photo réglée ici se voit à travers le papier, sauf si la tablette ne le demande pas
+        val sheet = TvClient.Img("feuille") { java.io.ByteArrayOutputStream().also { o ->
+            Bitmap.createBitmap(400, 560, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }.compress(Bitmap.CompressFormat.PNG, 100, o) }.toByteArray() }
+        client.show(TvClient.Frame("p", "", page = sheet, paper = "white")); settle(4000)
+        val seen = shot(show, "show-page").getPixel(480, 270); assertTrue("%08x".format(seen), Color.red(seen) in 125..175 && Color.blue(seen) in 205..240)
+        client.show(TvClient.Frame("q", "", page = sheet)); settle(4000)
+        assertEquals(Color.WHITE, shot(show, "show-page-seule").getPixel(480, 270))
         client.show(null); settle(3000); shot(show, "show-apres")
         c.stop()
     }

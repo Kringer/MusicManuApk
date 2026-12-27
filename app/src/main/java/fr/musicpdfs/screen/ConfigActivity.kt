@@ -37,8 +37,8 @@ class ConfigActivity : Activity() {
         })
 
         col.addView(section("Pendant les paroles"))
-        col.put(card("Fond derrière les paroles", name(Settings.SOURCES, s.behind)) { choose("Fond derrière les paroles", Settings.SOURCES, s.behind) { s.put(Settings.BEHIND, it) } })
-        col.put(card("Visibilité du fond", "${s.opacity} %" + if (s.opacity >= 80) " (les paroles seront moins lisibles)" else "") {
+        col.put(card("Fond derrière les paroles ou la page", name(Settings.SOURCES, s.behind)) { choose("Fond derrière les paroles", Settings.SOURCES, s.behind) { s.put(Settings.BEHIND, it) } })
+        col.put(card("Visibilité du fond", "${s.opacity} %" + if (s.opacity >= 80) " (le texte sera moins lisible)" else "") {
             val l = (1..10).map { "${it * 10}" to "${it * 10} %" }
             choose("Visibilité du fond (transparence)", l, s.opacity.toString()) { s.put(Settings.OPACITY, it.toInt()) }
         })

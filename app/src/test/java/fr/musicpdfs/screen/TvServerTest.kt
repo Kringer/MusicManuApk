@@ -46,6 +46,8 @@ class TvServerTest {
         assertEquals("c", next().first.key)
         client.show(null)
         assertEquals(Show("", "", 0, null, null), next().first)
+        client.show(TvClient.Frame("d", "", bg = img("fond", made), page = img("suite", made), paper = "black"))
+        assertEquals(Show("d", "", 0, "fond", "suite", "black"), next().first)
         assertEquals(listOf("fond", "suite"), made) // chacune envoyée une seule fois
         Thread.sleep(300); assertNull(shows.poll())
     }
@@ -89,7 +91,7 @@ class TvServerTest {
         }
         assertEquals(200, post("/show", """{"v":7,"key":"n","text":"Oui","couleur":"rouge","tempo":{"bpm":120},"next":[{"x":1}]}"""))
         assertEquals(Show("n", "Oui", 0, null, null), next().first)
-        assertEquals(200, post("/show", """{"key":"m"}""")); assertEquals(Show("m", "", 0, null, null), next().first)
+        assertEquals(200, post("/show", """{"key":"m","paper":"rose"}""")); assertEquals(Show("m", "", 0, null, null), next().first)
         assertEquals(404, post("/confettis", "{}")); assertEquals("Essai", client.ping(host).name)
     }
 

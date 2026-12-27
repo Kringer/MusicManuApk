@@ -21,7 +21,8 @@ import java.net.URL
  * Échange (HTTP, port 8765) :
  *  - POST /show {key, text, secs, elapsed, bg, page, next} → {missing: [images à envoyer]}
  *    key change à chaque page tournée ; secs = durée du défilement (0 : fixe) ; elapsed = ms déjà écoulées ;
- *    bg = image de fond ; page = image montrée telle quelle à la place du texte ; next = images de la page suivante.
+ *    bg = image de fond ; page = image montrée telle quelle à la place du texte ; next = images de la page suivante ;
+ *    paper (v9.6) = "white" ou "black" : papier de « page » à rendre transparent sur bg, ou sur le fond réglé sur l'écran.
  *    Compressé (gzip) dès que c'est plus court.
  *  - PUT /img/<id> : envoyée une seule fois ; POST /clear : lecture terminée ;
  *  - GET /beat/<key> → {same} : toutes les 5 s, l'écran montre-t-il toujours cette page (sinon on la renvoie) ;
@@ -44,7 +45,8 @@ class TvClient(
     class Img(val id: String, val make: () -> ByteArray?)
 
     class Frame(val key: String, val text: String, val secs: Int = 0, /** Début de la page (System.nanoTime). */ val start: Long = System.nanoTime(),
-                val bg: Img? = null, val page: Img? = null, val next: List<Img> = emptyList())
+                val bg: Img? = null, val page: Img? = null, /** Papier à rendre transparent (SeeThrough.WHITE ou BLACK) ; null : page telle quelle. */ val paper: String? = null,
+                val next: List<Img> = emptyList())
 
     class Node(val host: String, val name: String)
 
@@ -116,6 +118,7 @@ class TvClient(
             .put("elapsed", maxOf(0L, (System.nanoTime() - f.start) / 1_000_000))
         f.bg?.let { o.put("bg", it.id) }
         f.page?.let { o.put("page", it.id) }
+        f.paper?.let { o.put("paper", it) }
         if (f.next.isNotEmpty()) o.put("next", JSONArray(f.next.map { it.id }))
         val missing = JSONObject(request(host, "POST", "/show", o.toString().toByteArray())).optJSONArray("missing") ?: JSONArray()
         val images = (listOfNotNull(f.page, f.bg) + f.next).associateBy { it.id }
