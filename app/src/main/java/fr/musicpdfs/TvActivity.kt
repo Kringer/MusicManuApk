@@ -78,6 +78,7 @@ class TvActivity : Activity() {
             actionButton("▶ Démarrer") { order(true) },
             actionButton("⬛ Écran noir") { order(false) }
         ))
+        col.addView(buttonRow(actionButton("🔄 Tourner l'image (paysage, portrait…)") { turn() }))
         col.addView(section("Essais"))
         col.addView(buttonRow(
             actionButton("Texte fixe") { test(0) },
@@ -146,6 +147,14 @@ class TvActivity : Activity() {
     private fun order(on: Boolean) = background({ client.screen(on) }) { ok ->
         report.text = if (!ok) "⚠ L'écran n'a pas répondu." else if (on) "✅ Affichage démarré." else "✅ Écran noir. « Démarrer » pour le rallumer."
         main.removeCallbacks(refresh); refresh.run()
+    }
+
+    private fun turn() = background({ client.turn() }) { t ->
+        report.text = when {
+            t == null -> "⚠ L'écran n'a pas répondu."
+            t.isEmpty() -> "⚠ Mettez MusicManu à jour sur l'écran pour pouvoir le tourner d'ici."
+            else -> "🔄 Sens de l'écran : $t. Touchez encore pour le suivant."
+        }
     }
 
     private fun test(secs: Int) {

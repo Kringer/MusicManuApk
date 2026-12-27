@@ -25,7 +25,7 @@ class TvServerTest {
     private val client = TvClient({ it.openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection }, { DatagramSocket().apply { broadcast = true } }, { host }, { host = it })
 
     private var on = true
-    private fun newServer(port: Int) = TvServer("Essai", port, state = { if (on) "show" else "black" }, onScreen = { on = it }) { s, e -> shows.add(s to e) }.also { it.start() }
+    private fun newServer(port: Int) = TvServer("Essai", port, state = { if (on) "show" else "black" }, onScreen = { on = it }, onTurn = { "Portrait" }) { s, e -> shows.add(s to e) }.also { it.start() }
     private fun next() = shows.poll(8, TimeUnit.SECONDS) ?: throw AssertionError("rien reçu")
     private fun img(id: String, made: MutableList<String>) = TvClient.Img(id) { synchronized(made) { made.add(id) }; id.repeat(9000).toByteArray() }
 
@@ -76,6 +76,7 @@ class TvServerTest {
         val a = client.ping(host)
         assertEquals("Essai", a.name); assertEquals("show", a.state); assertTrue(client.ping("127.0.0.1:1").refused)
         assertTrue(client.screen(false)); assertEquals("black", client.ping(host).state); assertTrue(client.screen(true)); assertTrue(on)
+        assertEquals("Portrait", client.turn())
         val port = server.localPort
         val found = client.discover(true)
         assertTrue(found.map { it.host + it.name }.toString(), found.any { it.host.endsWith(":$port") && it.name == "Essai" })

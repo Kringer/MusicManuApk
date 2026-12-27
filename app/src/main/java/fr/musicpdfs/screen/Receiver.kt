@@ -27,6 +27,7 @@ object Receiver {
     private var owner: Activity? = null
     private var onShow: (Show, Long) -> Unit = { _, _ -> }
     private var onScreen: (Boolean) -> Unit = {}
+    private var onTurn: () -> Unit = {}
     @Volatile private var where = "home"
     /** Faux : écran noir demandé par la tablette. */
     @Volatile var on = true
@@ -39,16 +40,16 @@ object Receiver {
     fun image(id: String): ByteArray? = server?.image(id)
 
     /** [a] passe au premier plan. */
-    fun enter(a: Activity, state: String, onShow: (Show, Long) -> Unit, onScreen: (Boolean) -> Unit) {
+    fun enter(a: Activity, state: String, onShow: (Show, Long) -> Unit, onScreen: (Boolean) -> Unit, onTurn: () -> Unit = {}) {
         main.removeCallbacks(close)
-        owner = a; where = state; this.onShow = onShow; this.onScreen = onScreen
+        owner = a; where = state; this.onShow = onShow; this.onScreen = onScreen; this.onTurn = onTurn
         if (server == null) open(a.applicationContext)
     }
 
     /** [a] n'est plus visible ; on ferme un peu après, sauf si un autre écran de l'application a pris la suite. */
     fun leave(a: Activity) {
         if (owner !== a) return
-        owner = null; onShow = { _, _ -> }; onScreen = {}; where = "home"
+        owner = null; onShow = { _, _ -> }; onScreen = {}; onTurn = {}; where = "home"
         main.postDelayed(close, 1500)
     }
 
@@ -62,7 +63,8 @@ object Receiver {
         holdWifi(app)
         val s = TvServer(Build.MODEL ?: "Android", replySocket = { socketTowards(app, it) },
             state = { if (where == "show" && !on) "black" else where },
-            onScreen = { v -> main.post { on = v; onScreen(v) } }
+            onScreen = { v -> main.post { on = v; onScreen(v) } },
+            onTurn = { Settings(app).turnNext().also { main.post { onTurn() } } }
         ) { show, elapsed ->
             val start = SystemClock.elapsedRealtime() - elapsed
             main.post { current = show to start; onShow(show, start) }

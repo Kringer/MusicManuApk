@@ -27,6 +27,7 @@ class MediaLayer(ctx: Context, private val settings: Settings) : FrameLayout(ctx
     private var index = 0
     private var failures = 0
     private var gen = 0
+    private var opacity = 100
 
     init {
         addView(texture, LayoutParams(-1, -1))
@@ -35,12 +36,20 @@ class MediaLayer(ctx: Context, private val settings: Settings) : FrameLayout(ctx
 
     /** Montre [src] (voir Settings.SOURCES) avec cette visibilité ; déjà en cours : continue sans repartir du début. */
     fun play(src: String, opacity: Int) {
+        this.opacity = opacity
         animate().alpha(opacity / 100f).setDuration(FADE).start()
         if (src == source) return
         source = src
         halt()
         list = settings.playlist(src); index = 0; failures = 0
         if (list.isEmpty()) hidePictures() else next()
+    }
+
+    /** Écran tourné : photos et vidéos se recadrent, en repartant du début. */
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val src = source ?: return
+        if (oldw > 0 && (w > h) != (oldw > oldh)) post { if (source == src) { source = null; play(src, opacity) } }
     }
 
     /** Tout arrêter (écran quitté) : le prochain play() repart du début. */
@@ -93,8 +102,8 @@ class MediaLayer(ctx: Context, private val settings: Settings) : FrameLayout(ctx
         val pad = if (logo) minOf(width, height) / 8 else 0
         new.animate().cancel()
         new.setPadding(pad, pad, pad, pad)
-        // photo en hauteur : entière, plutôt que coupée
-        new.scaleType = if (logo || b.height > b.width) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
+        // photo en hauteur sur un écran en largeur, ou l'inverse : entière, plutôt que coupée
+        new.scaleType = if (logo || (b.height > b.width) != (height > width)) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
         new.setImageBitmap(b)
         new.bringToFront()
         new.alpha = 0f; new.scaleX = 1f; new.scaleY = 1f
@@ -136,11 +145,11 @@ class MediaLayer(ctx: Context, private val settings: Settings) : FrameLayout(ctx
         }
     }
 
-    /** La vidéo garde ses proportions : en largeur elle remplit l'écran, en hauteur (téléphone) elle est entière. */
+    /** La vidéo garde ses proportions : dans le même sens que l'écran elle le remplit, sinon elle est entière. */
     private fun fit(vw: Int, vh: Int) {
         if (vw <= 0 || vh <= 0 || width == 0 || height == 0) return
         val sx = width.toFloat() / vw; val sy = height.toFloat() / vh
-        val s = if (vh > vw) minOf(sx, sy) else maxOf(sx, sy)
+        val s = if ((vh > vw) != (height > width)) minOf(sx, sy) else maxOf(sx, sy)
         texture.setTransform(Matrix().apply { setScale(vw * s / width, vh * s / height, width / 2f, height / 2f) })
     }
 

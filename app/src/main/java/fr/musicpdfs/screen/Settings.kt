@@ -1,6 +1,7 @@
 package fr.musicpdfs.screen
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.OpenableColumns
 import fr.musicpdfs.R
@@ -34,6 +35,13 @@ class Settings(private val ctx: Context) {
     val zoom get() = prefs.getBoolean(ZOOM, true)
     val sound get() = prefs.getBoolean(SOUND, false)
     val lyrics get() = prefs.getBoolean(LYRICS, true)
+
+    /** Sens de l'écran. Automatique : seulement si l'appareil sent comment il est tenu (pas un boîtier). */
+    val turns: List<Pair<String, String>> = TURNS + (if (ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_ACCELEROMETER)) listOf(AUTO to "Automatique (suit l'appareil)") else emptyList())
+    val turn get() = choice(TURN, "0", turns)
+    val turnLabel get() = turns.first { it.first == turn }.second
+    /** Passe au sens suivant ; renvoie son nom. */
+    fun turnNext(): String { put(TURN, turns[(turns.indexOfFirst { it.first == turn } + 1) % turns.size].first); return turnLabel }
 
     val dir: File get() = File(ctx.filesDir, "screen_media").apply { mkdirs() }
 
@@ -89,7 +97,9 @@ class Settings(private val ctx: Context) {
     companion object {
         const val BEHIND = "behind"; const val IDLE = "idle"; const val EMPTY = "empty"; const val OPACITY = "opacity"
         const val PHOTO_SECS = "photo_secs"; const val ZOOM = "zoom"; const val SOUND = "sound"; const val LYRICS = "lyrics"
-        const val LOGO_KEY = "logo"
+        const val LOGO_KEY = "logo"; const val TURN = "turn"; const val AUTO = "auto"
+        /** En quarts de tour, voir TurnedFrame. */
+        val TURNS = listOf("0" to "Paysage", "1" to "Portrait", "2" to "Paysage, à l'envers", "3" to "Portrait, à l'envers")
         const val BLACK = "black"; const val LOGO = "logo"; const val PHOTOS = "photos"; const val VIDEOS = "videos"; const val MIX = "mix"
         const val SAME = "behind"; const val AS_IDLE = "idle"
         val SOURCES = listOf(BLACK to "Écran noir", LOGO to "Logo", PHOTOS to "Photos qui défilent", VIDEOS to "Vidéos", MIX to "Photos et vidéos")

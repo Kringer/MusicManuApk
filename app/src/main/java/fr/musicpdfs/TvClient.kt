@@ -25,7 +25,7 @@ import java.net.URL
  *    Compressé (gzip) dès que c'est plus court.
  *  - PUT /img/<id> : envoyée une seule fois ; POST /clear : lecture terminée ;
  *  - GET /beat/<key> → {same} : toutes les 5 s, l'écran montre-t-il toujours cette page (sinon on la renvoie) ;
- *  - POST /screen {on} : démarrer l'affichage, ou écran noir ; GET /ping → {app, name, state}.
+ *  - POST /screen {on} : démarrer l'affichage, ou écran noir ; POST /turn → {turn} : tourner l'image (v9.5) ; GET /ping → {app, name, state}.
  *  - Recherche : datagramme « MUSICMANU-TV? » sur le port UDP 8766, réponse {app, name, port}.
  * Évolution : les deux appareils ne sont pas toujours à la même version. Un champ inconnu est ignoré, un champ absent prend sa valeur
  * par défaut, une commande inconnue répond 404 sans gêner la suite ; on ajoute des champs, on ne change jamais le sens d'un
@@ -185,6 +185,11 @@ class TvClient(
     fun screen(on: Boolean): Boolean = try {
         request(getHost(), "POST", "/screen", JSONObject().put("on", on).toString().toByteArray()); true
     } catch (e: Exception) { false }
+
+    /** Tourne l'image d'un cran (thread d'arrière-plan). Nom du nouveau sens, "" si l'écran a une version trop ancienne, null s'il ne répond pas. */
+    fun turn(): String? = try {
+        JSONObject(request(getHost(), "POST", "/turn", "{}".toByteArray())).optString("turn")
+    } catch (e: Refused) { "" } catch (e: Exception) { null }
 
     /** Cherche les écrans du réseau (thread d'arrière-plan). [full] : toutes les adresses du réseau, une par une. */
     fun discover(full: Boolean): List<Node> {

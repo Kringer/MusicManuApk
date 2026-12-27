@@ -76,6 +76,37 @@ class ScreensTest {
         c.stop()
     }
 
+    /** Au doigt, à la télécommande et depuis la tablette ; l'image est tournée même si le système ne fait rien. */
+    @Test fun screenCanBeTurned() {
+        val s = Settings(app); assertEquals("0", s.turn)
+        val c = Robolectric.buildActivity(ShowActivity::class.java).setup(); val show = c.get()
+        val text = (1..3).joinToString("\n\n") { "Couplet $it, première ligne\nEt la deuxième ligne du couplet\nPuis la fin" }
+        client.show(TvClient.Frame("t", text, 60)); settle(6000)
+        val land = shot(show, "sens-paysage")
+        val ok = android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+        show.dispatchKeyEvent(ok); settle(300); assertEquals("0", s.turn) // la première fois explique seulement
+        show.dispatchKeyEvent(ok); settle(300); assertEquals("1", s.turn); shot(show, "sens-aide")
+        settle(6000)
+        val f = show.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0) as TurnedFrame
+        assertTrue(f.stage.height > f.stage.width); assertEquals(90f, f.stage.rotation); assertEquals(f.width, f.stage.height)
+        val port = shot(show, "sens-portrait"); assertTrue(has(port, Color.WHITE)); assertTrue(!port.sameAs(land))
+        assertEquals("Paysage, à l'envers", client.turn()); settle(300); assertEquals(180f, f.stage.rotation)
+        client.turn(); settle(300); assertEquals(270f, f.stage.rotation)
+        client.turn(); settle(300); assertEquals("0", s.turn); assertEquals(0f, f.stage.rotation) // sans capteur : pas d'automatique
+        c.stop()
+        Shadows.shadowOf(app.packageManager).setSystemFeature("android.hardware.sensor.accelerometer", true)
+        assertEquals(5, Settings(app).turns.size)
+    }
+
+    /** Écran que le système donne déjà en hauteur. */
+    @Test @Config(qualifiers = "w540dp-h960dp-port-mdpi") fun alreadyPortraitScreen() {
+        val f = TurnedFrame(app)
+        fun q(t: Int?): Float { f.turn = t
+            f.measure(android.view.View.MeasureSpec.makeMeasureSpec(540, android.view.View.MeasureSpec.EXACTLY), android.view.View.MeasureSpec.makeMeasureSpec(960, android.view.View.MeasureSpec.EXACTLY))
+            f.layout(0, 0, 540, 960); return f.stage.rotation }
+        assertEquals(90f, q(0)); assertEquals(0f, q(1)); assertEquals(270f, q(2)); assertEquals(180f, q(3)); assertEquals(0f, q(null))
+    }
+
     @Test fun configuration() {
         val c = Robolectric.buildActivity(ConfigActivity::class.java).setup()
         settle(); assertNotNull(shot(c.get(), "configuration")); c.stop()

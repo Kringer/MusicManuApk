@@ -221,6 +221,9 @@ Les mêmes paroles sur un autre appareil Android (téléphone, boîtier en HDMI)
   directement ainsi. Android TV : mode télé d'office au premier lancement. Retour : « ↩ Quitter le mode télé » à son accueil.
 - **Show** (plein écran ; s'ouvre tout seul quand la tablette lance une setlist) et **Configuration** (fond derrière les
   paroles et sa transparence, photos, vidéos, logo avant et après). Tout se fait aussi à la télécommande.
+- (v9.5) Sens de l'écran : paysage, portrait, les deux à l'envers, ou automatique (si l'appareil a un capteur). Dans la Configuration,
+  pendant le Show (toucher ou OK, puis encore pour tourner) ou depuis la tablette (📺 Télé › « Tourner l'image », `POST /turn`).
+  L'app tourne l'image elle-même (`TurnedFrame.kt`) : un boîtier qui ignore le sens demandé au système convient aussi.
 - N'envoie rien : `Lights.enabled` et `Tv.enabled` sont faux dans ce mode.
 - Réglages propres à l'appareil (`device`, `screen`, dossier `screen_media`) : hors des sauvegardes et des transferts.
 - Réception : `screen/TvServer.kt` (HTTP 8765, recherche UDP 8766), ouverte seulement quand un écran du mode télé est affiché.
