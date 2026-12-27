@@ -27,6 +27,9 @@ import java.net.URL
  *  - GET /beat/<key> → {same} : toutes les 5 s, l'écran montre-t-il toujours cette page (sinon on la renvoie) ;
  *  - POST /screen {on} : démarrer l'affichage, ou écran noir ; GET /ping → {app, name, state}.
  *  - Recherche : datagramme « MUSICMANU-TV? » sur le port UDP 8766, réponse {app, name, port}.
+ * Évolution : les deux applications se mettent à jour séparément. Un champ inconnu est ignoré, un champ absent prend sa valeur
+ * par défaut, une commande inconnue répond 404 sans gêner la suite ; on ajoute des champs, on ne change jamais le sens d'un
+ * champ existant. « v » (version de l'échange, 1) ne sert qu'à signaler un jour une rupture. Le point d'accès n'en sait rien.
  * C'est l'écran qui met en page et fait défiler : la tablette n'envoie que le texte et la durée.
  */
 class TvClient(
@@ -107,9 +110,9 @@ class TvClient(
         val host = getHost()
         if (host.isBlank()) throw IOException("écran non trouvé")
         if (f == null) { delivered = null; request(host, "POST", "/clear", ByteArray(0)); return }
-        if (f === delivered && JSONObject(request(host, "GET", "/beat/" + f.key, null)).optBoolean("same")) return
+        if (f === delivered && try { JSONObject(request(host, "GET", "/beat/" + f.key, null)).optBoolean("same") } catch (e: Refused) { false }) return
         delivered = null
-        val o = JSONObject().put("key", f.key).put("text", f.text).put("secs", f.secs)
+        val o = JSONObject().put("v", VERSION).put("key", f.key).put("text", f.text).put("secs", f.secs)
             .put("elapsed", maxOf(0L, (System.nanoTime() - f.start) / 1_000_000))
         f.bg?.let { o.put("bg", it.id) }
         f.page?.let { o.put("page", it.id) }
@@ -120,10 +123,13 @@ class TvClient(
             if (outdated()) return // page tournée : la nouvelle passe devant
             val img = images[missing.getString(i)] ?: continue
             val data = try { img.make() } catch (e: Throwable) { null } ?: continue
-            request(host, "PUT", "/img/" + img.id, data)
+            try { request(host, "PUT", "/img/" + img.id, data) } catch (e: Refused) {} // les paroles passent quand même
         }
         delivered = f
     }
+
+    /** L'écran est là, mais ne veut pas de cette demande. */
+    private class Refused(code: Int) : IOException("réponse $code")
 
     private fun gzip(b: ByteArray): ByteArray = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(b) } }.toByteArray()
 
@@ -151,7 +157,7 @@ class TvClient(
                 }
             }
             sentBytes += body?.size ?: 0
-            if (c.responseCode != 200) throw IOException("réponse ${c.responseCode}")
+            if (c.responseCode != 200) throw Refused(c.responseCode)
             return c.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8)
         } catch (e: IOException) {
             c.disconnect(); throw e
@@ -218,6 +224,7 @@ class TvClient(
     } catch (e: Exception) { emptyList() }
 
     companion object {
+        const val VERSION = 1
         const val PORT = 8765
         const val UDP_PORT = 8766
         const val APP = "musicmanu-tv"
