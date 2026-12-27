@@ -6,18 +6,11 @@ import android.app.Presentation
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Rect
-import android.graphics.RectF
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.text.Layout
-import android.text.StaticLayout
-import android.text.TextPaint
 import android.view.Display
 import android.view.Gravity
 import android.view.View
@@ -44,7 +37,8 @@ import java.io.File
  * Réglages d'un titre (rangés dans les préférences "settings", donc inclus dans les sauvegardes) :
  *  - une image de fond pour tout le titre ;
  *  - pour une page : une autre image « à partir de cette page » (elle reste jusqu'à la prochaine page
- *    qui en choisit une autre), et/ou un texte à projeter à la place du texte lu dans le PDF.
+ *    qui en choisit une autre), et/ou un texte à projeter à la place du texte lu dans le PDF ("" = rien),
+ *    et/ou une durée : le texte défile alors doucement de bas en haut, puis s'arrête sur les dernières lignes.
  * Les images sont celles des fonds (logos fournis + images importées, dossier files/backgrounds).
  */
 object Projection {
@@ -71,7 +65,8 @@ object Projection {
     class Config(var bg: String? = null) {
         val pageBg = HashMap<Int, String>()      // image à partir de cette page
         val pageText = HashMap<Int, String>()    // texte saisi ("" = aucun texte)
-        fun isEmpty() = bg == null && pageBg.isEmpty() && pageText.isEmpty()
+        val pageSecs = HashMap<Int, Int>()       // durée du défilement en secondes (absent = texte fixe)
+        fun isEmpty() = bg == null && pageBg.isEmpty() && pageText.isEmpty() && pageSecs.isEmpty()
     }
 
     fun config(ctx: Context, songId: String): Config {
@@ -88,6 +83,7 @@ object Projection {
                     val i = k.toIntOrNull() ?: continue
                     if (p.has("bg")) c.pageBg[i] = p.getString("bg")
                     if (p.has("text")) c.pageText[i] = p.getString("text")
+                    p.optInt("secs").let { if (it > 0) c.pageSecs[i] = it }
                 }
             }
         } catch (e: Exception) {}
@@ -100,10 +96,11 @@ object Projection {
         val o = JSONObject()
         c.bg?.let { o.put("bg", it) }
         val pages = JSONObject()
-        for (i in (c.pageBg.keys + c.pageText.keys).toSortedSet()) {
+        for (i in (c.pageBg.keys + c.pageText.keys + c.pageSecs.keys).toSortedSet()) {
             val p = JSONObject()
             c.pageBg[i]?.let { p.put("bg", it) }
             c.pageText[i]?.let { p.put("text", it) }
+            c.pageSecs[i]?.let { p.put("secs", it) }
             pages.put(i.toString(), p)
         }
         if (pages.length() > 0) o.put("pages", pages)
@@ -144,6 +141,69 @@ object Projection {
         .lines().joinToString("\n") { it.trim() }
         .replace(Regex("\n{3,}"), "\n\n")
         .trim()
+
+    // ---------- Paroles de tout le titre, page par page ----------
+
+    private val PAGE_MARK = Regex("(?i)^\\s*-{2,}\\s*page\\s+(\\d+)\\s*-{2,}\\s*$")
+    private val CUT = Regex("^\\s*-{3,}\\s*$")
+
+    /** Toutes les pages dans un seul texte, chacune annoncée par « --- page 2 --- ». */
+    fun joinPages(texts: List<String>): String =
+        texts.mapIndexed { i, t -> "--- page ${i + 1} ---\n" + t.trim() }.joinToString("\n\n") + "\n"
+
+    /** L'inverse : le texte de chacune des [count] pages. Ce qui dépasse va sur la dernière. */
+    fun splitPages(all: String, count: Int): List<String> {
+        val out = List(count) { StringBuilder() }
+        var p = 0
+        for (line in all.replace("\r", "").lines()) {
+            val m = PAGE_MARK.find(line)
+            if (m != null) {
+                p = ((m.groupValues[1].toIntOrNull() ?: 1) - 1).coerceIn(0, count - 1)
+                if (out[p].isNotBlank()) out[p].append('\n')
+            } else out[p].append(line).append('\n')
+        }
+        return out.map { clean(it.toString()) }
+    }
+
+    /** Fichier de paroles choisi (PDF ou texte) : une partie par page. Thread d'arrière-plan ; vide si illisible. */
+    fun readLyrics(ctx: Context, uri: android.net.Uri): List<String> {
+        val tmp = File(ctx.cacheDir, "lyrics.tmp")
+        try {
+            ctx.contentResolver.openInputStream(uri)!!.use { i -> tmp.outputStream().use { i.copyTo(it) } }
+            if (tmp.length() > 30_000_000) return emptyList()
+            val head = tmp.inputStream().use { i -> ByteArray(5).also { i.read(it) } }
+            if (String(head, Charsets.ISO_8859_1) == "%PDF-") return extractPages(ctx, tmp).takeIf { l -> l.any { it.isNotBlank() } } ?: emptyList()
+            if (tmp.length() > 1_000_000) return emptyList()
+            return textParts(decodeText(tmp.readBytes()) ?: return emptyList())
+        } catch (e: Exception) { return emptyList() } finally { tmp.delete() }
+    }
+
+    /** Texte en UTF-8, UTF-16 ou, à défaut, dans l'encodage de Windows ; null si ce n'est pas du texte. */
+    fun decodeText(b: ByteArray): String? {
+        val utf16 = b.size >= 2 && ((b[0] == 0xFF.toByte() && b[1] == 0xFE.toByte()) || (b[0] == 0xFE.toByte() && b[1] == 0xFF.toByte()))
+        if (!utf16 && b.any { it == 0.toByte() }) return null
+        val t = if (utf16) String(b, Charsets.UTF_16) else try {
+            Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(b)).toString()
+        } catch (e: java.nio.charset.CharacterCodingException) { String(b, charset("windows-1252")) }
+        return t.removePrefix("\uFEFF")
+    }
+
+    /** Coupe un texte aux sauts de page, ou aux lignes « --- ». */
+    fun textParts(t: String): List<String> {
+        val s = t.replace("\r\n", "\n").replace('\r', '\n')
+        val marks = s.lines().mapNotNull { PAGE_MARK.find(it)?.groupValues?.get(1)?.toIntOrNull() }
+        if (marks.isNotEmpty()) return splitPages(s, (marks.maxOrNull() ?: 1).coerceIn(1, 500))
+        val out = arrayListOf(StringBuilder())
+        for (line in s.replace("\u000C", "\n---\n").lines()) if (CUT.matches(line)) out.add(StringBuilder()) else out.last().append(line).append('\n')
+        return out.map { clean(it.toString()) }.let { l -> if (l.size > 1 && l.last().isEmpty()) l.dropLast(1) else l }.takeIf { l -> l.any { it.isNotBlank() } } ?: emptyList()
+    }
+
+    /** Range [parts] sur [count] pages : une chacune ; le surplus va sur la dernière, le manque reste vide. */
+    fun spreadParts(parts: List<String>, count: Int): List<String> = List(count) { i ->
+        if (i < count - 1) parts.getOrElse(i) { "" } else parts.drop(i).filter { it.isNotBlank() }.joinToString("\n\n")
+    }
+
+    fun secsLabel(s: Int) = if (s < 60) "$s s" else "${s / 60} min" + (if (s % 60 > 0) " %02d".format(s % 60) else "")
 
     // ---------- Écran du projecteur ----------
 
@@ -197,94 +257,6 @@ object Projection {
 
     fun openEditor(a: Activity, s: Song) {
         a.startActivity(Intent(a, ProjectionEditorActivity::class.java).putExtra(ProjectionEditorActivity.EXTRA_ID, s.id))
-    }
-}
-
-/**
- * Ce que montre le projecteur : image de fond (recadrée pour remplir l'écran), légèrement assombrie
- * quand il y a du texte, et le texte centré, aussi gros que possible, blanc avec un contour noir.
- * En mode « page », la page du PDF centrée sur fond noir.
- */
-class ProjectionView(ctx: Context) : View(ctx) {
-    private var bg: Bitmap? = null
-    private var page: Bitmap? = null
-    private var text: String = ""
-    private var pageFilter: android.graphics.ColorFilter? = null
-    private val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-    private val dim = Paint().apply { color = 0x59000000 }
-    private val fill = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; typeface = android.graphics.Typeface.DEFAULT_BOLD }
-    private val stroke = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.BLACK; style = Paint.Style.STROKE; strokeJoin = Paint.Join.ROUND
-        typeface = android.graphics.Typeface.DEFAULT_BOLD
-    }
-    private var layoutCache: Triple<String, Int, Int>? = null
-    private var fillLayout: StaticLayout? = null
-    private var strokeLayout: StaticLayout? = null
-
-    init { setBackgroundColor(Color.BLACK) }
-
-    fun setContent(bg: Bitmap?, text: String, page: Bitmap? = null, pageFilter: android.graphics.ColorFilter? = null) {
-        this.bg = bg; this.page = page; this.text = text.trim(); this.pageFilter = pageFilter
-        layoutCache = null
-        invalidate()
-    }
-
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { layoutCache = null }
-
-    @Suppress("DEPRECATION")
-    private fun makeLayout(t: String, p: TextPaint, w: Int) =
-        StaticLayout(t, p, w, Layout.Alignment.ALIGN_CENTER, 1.08f, 0f, false)
-
-    /** Cherche la plus grande taille de texte qui tient dans l'écran. */
-    private fun fit(w: Int, h: Int) {
-        val key = Triple(text, w, h)
-        if (layoutCache == key) return
-        layoutCache = key
-        fillLayout = null; strokeLayout = null
-        if (text.isEmpty() || w <= 0 || h <= 0) return
-        val maxW = (w * 0.92f).toInt(); val maxH = h * 0.9f
-        var lo = 8f; var hi = h / 7f
-        val longestWord = text.split(Regex("\\s+")).maxByOrNull { it.length } ?: ""
-        repeat(14) {
-            val mid = (lo + hi) / 2
-            fill.textSize = mid
-            val l = makeLayout(text, fill, maxW)
-            if (l.height <= maxH && fill.measureText(longestWord) <= maxW) lo = mid else hi = mid
-        }
-        fill.textSize = lo
-        stroke.textSize = lo
-        stroke.strokeWidth = maxOf(2f, lo / 7f)
-        fillLayout = makeLayout(text, fill, maxW)
-        strokeLayout = makeLayout(text, stroke, maxW)
-    }
-
-    override fun onDraw(c: Canvas) {
-        super.onDraw(c)
-        val w = width; val h = height
-        page?.let { p ->
-            val s = minOf(w.toFloat() / p.width, h.toFloat() / p.height)
-            val dw = p.width * s; val dh = p.height * s
-            bmpPaint.colorFilter = pageFilter
-            c.drawBitmap(p, null, RectF((w - dw) / 2, (h - dh) / 2, (w + dw) / 2, (h + dh) / 2), bmpPaint)
-            bmpPaint.colorFilter = null
-            return
-        }
-        bg?.let { b ->
-            // recadrage pour remplir tout l'écran
-            val s = maxOf(w.toFloat() / b.width, h.toFloat() / b.height)
-            val sw = (w / s).toInt(); val sh = (h / s).toInt()
-            val sx = (b.width - sw) / 2; val sy = (b.height - sh) / 2
-            c.drawBitmap(b, Rect(sx, sy, sx + sw, sy + sh), Rect(0, 0, w, h), bmpPaint)
-            if (text.isNotEmpty()) c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), dim)
-        }
-        fit(w, h)
-        val fl = fillLayout ?: return
-        val sl = strokeLayout ?: return
-        c.save()
-        c.translate((w - fl.width) / 2f, (h - fl.height) / 2f)
-        sl.draw(c)
-        fl.draw(c)
-        c.restore()
     }
 }
 

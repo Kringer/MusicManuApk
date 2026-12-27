@@ -24,7 +24,9 @@ import java.util.concurrent.Executors
  * « Projection » d'un titre : ce que le projecteur montre pour chaque page.
  *  - une image de fond pour tout le titre ;
  *  - sur une page : « Image à partir d'ici » (elle reste jusqu'à la prochaine page qui en change) ;
- *  - sur une page : le texte projeté (par défaut celui lu dans le PDF, modifiable, ou aucun texte).
+ *  - sur une page : le texte projeté (par défaut celui lu dans le PDF, modifiable, ou rien) ;
+ *  - sur une page : une durée, pendant laquelle le texte défile doucement de bas en haut.
+ * Les paroles de tout le titre peuvent venir d'un autre fichier (PDF ou texte), ou se modifier d'un seul bloc.
  * Chaque page montre un aperçu de ce que verra le public. Tout est enregistré aussitôt.
  */
 class ProjectionEditorActivity : Activity() {
@@ -51,12 +53,14 @@ class ProjectionEditorActivity : Activity() {
         Store.init(this)
         song = Store.song(intent.getStringExtra(EXTRA_ID) ?: "") ?: run { finish(); return }
         setupActionBar(true)
-        title = "📽 " + song.title
+        title = "📺 " + song.title
         // Une version de setlist sans réglages propres part de ceux du document d'origine
         cfg = Projection.configFor(this, song)
 
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(6), dp(10), dp(40)) }
-        list.addView(smallHint("Ce que voit le public sur le projecteur, page par page. La tablette, elle, garde la partition. " +
+        list.addView(smallHint("Ce que voit le public sur la télé ou le projecteur, page par page. La tablette, elle, ne change pas. " +
+            "Avec une durée, le texte monte doucement puis s'arrête sur les dernières lignes ; tourner la page passe toujours à la suite. " +
+            "Touchez un aperçu pour voir son défilement en accéléré. " +
             "Une image choisie sur une page reste affichée sur les pages suivantes jusqu'à la prochaine qui en choisit une autre."))
 
         // Image de fond du titre
@@ -76,6 +80,10 @@ class ProjectionEditorActivity : Activity() {
             addView(actionButton("Changer…") { chooseSongBg() })
         }
         list.addView(cardShell(head))
+        list.addView(buttonRow(
+            actionButton("📄 Importer les paroles…") { pickLyrics() },
+            actionButton("✎ Tout le texte…") { editAll(null) }
+        ))
         setContentView(ScrollView(this).apply { addView(list) })
         applyBackground(R.drawable.logo_poultries_rooster)
         refreshSongBg()
@@ -145,13 +153,88 @@ class ProjectionEditorActivity : Activity() {
         val b = AlertDialog.Builder(this).setTitle("Texte projeté — page ${page + 1}").setView(box)
             .setPositiveButton("Enregistrer") { _, _ ->
                 val t = field.text.toString()
-                if (t.trim() == auto.trim()) cfg.pageText.remove(page) else cfg.pageText[page] = t
+                setText(page, t)
                 save(); refreshAll()
             }
             .setNegativeButton("Annuler", null)
-        if (custom == null) b.setNeutralButton("Aucun texte") { _, _ -> cfg.pageText[page] = ""; save(); refreshAll() }
+        if (custom == null) b.setNeutralButton("Rien sur cette page") { _, _ -> cfg.pageText[page] = ""; save(); refreshAll() }
         else b.setNeutralButton("Revenir au texte du PDF") { _, _ -> cfg.pageText.remove(page); save(); refreshAll() }
         b.show()
+    }
+
+    /** Texte montré sur la page [p] : celui saisi, sinon celui du PDF. */
+    private fun textOf(p: Int) = cfg.pageText[p] ?: pdfTexts.getOrNull(p) ?: ""
+
+    private fun setText(p: Int, t: String) {
+        if (t.trim() == (pdfTexts.getOrNull(p) ?: "").trim()) cfg.pageText.remove(p) else cfg.pageText[p] = t.trim()
+    }
+
+    private fun ready(): Boolean {
+        if (pageCount > 0 && textsLoaded) return true
+        toast("Lecture du document en cours, réessayez dans un instant."); return false
+    }
+
+    private fun pickLyrics() {
+        if (!ready()) return
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/pdf", "text/*")).showAllStorage(), REQ_LYRICS)
+    }
+
+    private fun importLyrics(uri: android.net.Uri) {
+        textWorker.execute {
+            val parts = Projection.readLyrics(this, uri)
+            main.post {
+                if (isFinishing) return@post
+                if (parts.isEmpty()) toast("Aucun texte lisible dans ce fichier. Il faut un PDF avec du vrai texte (pas une photo) ou un fichier .txt.")
+                else editAll(Projection.spreadParts(parts, pageCount))
+            }
+        }
+    }
+
+    /** Toutes les pages dans un seul texte. [imported] : paroles venues d'un fichier, à vérifier avant d'enregistrer. */
+    private fun editAll(imported: List<String>?) {
+        if (!ready()) return
+        val field = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setSingleLine(false); minLines = 8; gravity = Gravity.TOP
+            setTextColor(TEXT_COLOR)
+            setText(Projection.joinPages(imported ?: (0 until pageCount).map { textOf(it) }))
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(8), dp(16), dp(4))
+            addView(subText().apply {
+                text = "Ce qui suit « --- page 2 --- » s'affiche quand la tablette montre la page 2. Déplacez les paragraphes d'une page à l'autre ; une page laissée vide n'affiche rien."
+            })
+            addView(field, LinearLayout.LayoutParams(-1, -2))
+        }
+        val dlg = AlertDialog.Builder(this).setTitle(if (imported != null) "Paroles importées : vérifiez les pages" else "Paroles pour la télé")
+            .setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("Enregistrer") { _, _ ->
+                Projection.splitPages(field.text.toString(), pageCount).forEachIndexed { p, t -> setText(p, t) }
+                save(); refreshAll()
+            }
+            .setNegativeButton("Annuler", null).create()
+        dlg.setCanceledOnTouchOutside(false)
+        dlg.show()
+    }
+
+    /** Durée pendant laquelle le texte de la page défile. */
+    private fun chooseSecs(page: Int) {
+        val values = listOf(0, 20, 30, 45, 60, 90, 120, 150, 180, 240, 300)
+        val cur = cfg.pageSecs[page] ?: 0
+        fun set(s: Int) { if (s > 0) cfg.pageSecs[page] = s else cfg.pageSecs.remove(page); save(); refreshAll() }
+        val labels = values.map { if (it == 0) "Texte fixe (pas de défilement)" else Projection.secsLabel(it) } +
+            ("Autre durée…" + if (cur !in values) " (${Projection.secsLabel(cur)})" else "")
+        val sel = values.indexOf(cur).let { if (it < 0) values.size else it }
+        AlertDialog.Builder(this).setTitle("Page ${page + 1} : le texte défile en…")
+            .setSingleChoiceItems(labels.toTypedArray(), sel) { d, i ->
+                d.dismiss()
+                if (i < values.size) set(values[i])
+                else askText("Durée en secondes", if (cur > 0) cur.toString() else "", "OK") { t ->
+                    val s = t.trim().toIntOrNull()
+                    if (s == null || s !in 0..3600) toast("Tapez un nombre de secondes, de 0 à 3600.") else set(s)
+                }
+            }.setNegativeButton("Annuler", null).show()
     }
 
     private fun buildPages() {
@@ -162,6 +245,7 @@ class ProjectionEditorActivity : Activity() {
             val preview = ProjectionView(this)
             val info = subText()
             previews.add(preview); infos.add(info)
+            preview.setOnClickListener { showPreview(p, play = true) }
             val previewFrame = object : FrameLayout(this) {
                 override fun onMeasure(w: Int, h: Int) {
                     val width = MeasureSpec.getSize(w)
@@ -177,6 +261,10 @@ class ProjectionEditorActivity : Activity() {
                 addView(buttonRow(
                     actionButton("🖼 Image à partir d'ici…") { choosePageBg(p) },
                     actionButton("✎ Texte…") { editText(p) }
+                ))
+                addView(buttonRow(
+                    actionButton("⏱ Durée…") { chooseSecs(p) },
+                    actionButton("🚫 Rien") { cfg.pageText[p] = ""; save(); refreshAll() }
                 ))
             }
             val row = LinearLayout(this).apply {
@@ -210,22 +298,30 @@ class ProjectionEditorActivity : Activity() {
         }
     }
 
+    /** Aperçu d'une page ; [play] : le défilement en accéléré (6 s). */
+    private fun showPreview(p: Int, play: Boolean = false) {
+        val secs = cfg.pageSecs[p] ?: 0
+        previews[p].setContent(Projection.bitmap(this, Projection.bgFor(this, cfg, p)), textOf(p),
+            secs = if (play && secs > 0) 6 else secs, start = if (play) android.os.SystemClock.elapsedRealtime() else 0L)
+    }
+
     private fun refreshAll() {
-        previews.forEachIndexed { p, v ->
+        previews.indices.forEach { p ->
             val key = Projection.bgFor(this, cfg, p)
             val custom = cfg.pageText[p]
             val text = custom ?: pdfTexts.getOrNull(p) ?: ""
-            v.setContent(Projection.bitmap(this, key), text)
+            showPreview(p)
             val imgPart = if (cfg.pageBg.containsKey(p)) "🖼 nouvelle image : ${bgLabel(key).lowercase()}" else "🖼 ${bgLabel(key).lowercase()}"
             val textPart = when {
-                custom == "" -> "aucun texte"
+                custom == "" -> "rien"
                 custom != null -> "texte saisi"
                 !song.isPdf -> "pas de texte (image)"
                 !textsLoaded -> "lecture du texte…"
                 text.isBlank() -> "pas de texte lisible dans le PDF"
                 else -> "texte du PDF"
             }
-            infos[p].text = "$imgPart  •  ✎ $textPart"
+            val secs = cfg.pageSecs[p] ?: 0
+            infos[p].text = "$imgPart  •  ✎ $textPart" + if (secs > 0) "  •  ⏱ défile en ${Projection.secsLabel(secs)}" else ""
         }
     }
 
@@ -238,6 +334,7 @@ class ProjectionEditorActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data
+        if (requestCode == REQ_LYRICS && resultCode == RESULT_OK && uri != null) { importLyrics(uri); return }
         if (requestCode != REQ_IMAGE || resultCode != RESULT_OK || uri == null) return
         val key = Projection.importImage(this, uri) ?: run { toast("Image illisible."); return }
         if (importTarget < 0) { cfg.bg = key; refreshSongBg() } else cfg.pageBg[importTarget] = key
@@ -255,6 +352,7 @@ class ProjectionEditorActivity : Activity() {
     companion object {
         const val EXTRA_ID = "song_id"
         private const val REQ_IMAGE = 1
+        private const val REQ_LYRICS = 2
         private const val DEFAULT = "__default"
         private const val SAME = "__same"
     }

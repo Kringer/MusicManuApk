@@ -283,8 +283,8 @@ class LibraryActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(s.title)
             .setItems(
-                if (s.isPdf) arrayOf("👁  Aperçu", "🏷  Tags…", "✎  Modifier le PDF (pages)", "Renommer", "Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "📽  Projection (paroles et image)…", "💡  Lumières (ambiances DMX)…")
-                else arrayOf("👁  Aperçu", "🏷  Tags…", "Renommer", "Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "📽  Projection (paroles et image)…", "💡  Lumières (ambiances DMX)…")
+                if (s.isPdf) arrayOf("👁  Aperçu", "🏷  Tags…", "✎  Modifier le PDF (pages)", "Renommer", "Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "📺  Paroles pour la télé…", "💡  Lumières (ambiances DMX)…")
+                else arrayOf("👁  Aperçu", "🏷  Tags…", "Renommer", "Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "📺  Paroles pour la télé…", "💡  Lumières (ambiances DMX)…")
             ) { _, w ->
                 val which = if (s.isPdf || w <= 1) w else w + 1
                 when (which) {

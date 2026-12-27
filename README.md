@@ -199,6 +199,23 @@ qui suit la pédale. Sans second écran, rien ne change.
 - Réglages rangés dans les préférences `settings` (clés `proj_*`) : inclus dans les sauvegardes.
 - Pour tester sans projecteur : Options pour les développeurs → « Simuler des écrans secondaires ».
 
+- (v9.3) Par page aussi : « ⏱ Durée… » (le texte monte doucement pendant ce temps puis s'arrête sur les dernières lignes ;
+  tourner la page passe toujours à la suite) et « 🚫 Rien » (`secs` et `text` vide dans `proj_song_*`). « 📄 Importer les
+  paroles… » lit un PDF ou un .txt (pages, ou lignes `---`), « ✎ Tout le texte… » édite toutes les pages d'un bloc.
+  Deux pages côte à côte sur la tablette : les deux textes à la suite. Le défilement marche aussi sur un projecteur branché.
+
+## Télé : MusicManu TV par le Wi-Fi (v9.3, `TvActivity.kt`, `Tv.kt`, `TvClient.kt`)
+
+Les mêmes paroles sur un autre appareil Android (téléphone, boîtier en HDMI) où est installée
+[MusicManu TV](https://github.com/Kringer/MusicManuTV), sur le même Wi-Fi (celui de l'ESP32 convient : il ne fait que transmettre).
+- Accueil → **📺 Télé** : activer l'envoi, chercher l'écran, voir s'il répond, démarrer ou écran noir, textes d'essai,
+  « 🩺 Vérifier la liaison » (dit si l'appareil est absent, si l'app n'y est pas ouverte ou si le Wi-Fi bloque). Désactivé par défaut.
+- Un seul thread de priorité basse, séparé des lumières et de la lecture ; seule la dernière page compte ; délais courts.
+- Peu d'octets : texte compressé (gzip) envoyé une fois par page, images en WebP 1280 × 720 envoyées une seule fois,
+  puis une question de quelques octets toutes les 5 s. Protocole décrit en tête de `TvClient.kt`.
+- `ProjectionView.kt` et `TvClient.kt` sont recopiés dans MusicManuTV (affichage, tests) : modifier les deux.
+- Clés `tv_on`, `tv_host`.
+
 ## Lumières : ambiances DMX par page (`Lights.kt`, `LightsActivity.kt`, `LightsEditorActivity.kt`, `RigEditorActivity.kt`)
 
 La tablette envoie des ambiances (couleur, clignotement, flash, respiration, arc-en-ciel, chenillard) en **Art-Net**

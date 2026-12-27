@@ -326,7 +326,7 @@ class SetlistActivity : Activity() {
         if (pos < setlist.songIds.size - 1) labels.add(LAST)
         val SHARE = "🔗  Partager ce titre"
         labels.add(SHARE)
-        val PROJ = "📽  Projection (paroles et image sur le projecteur)…"
+        val PROJ = "📺  Paroles pour la télé…"
         labels.add(PROJ)
         val LIGHTS = "💡  Lumières (ambiances DMX) de ce titre…"
         labels.add(LIGHTS)

@@ -60,6 +60,12 @@ class ViewerActivity : Activity() {
     private val projTexts = HashMap<Int, List<String>>()          // texte lu dans le PDF, par titre (main)
     private val projTextPending = HashSet<Int>()
     private var projGen = 0
+    /** Passage montré au public : il change (et le défilement repart) à chaque page tournée. */
+    private val tvSession = System.currentTimeMillis().toString(36)
+    private var tvTurn = 0
+    private var tvPage = -1
+    private var tvStart = 0L                                   // elapsedRealtime
+    private var tvVisible = false                              // lecteur au premier plan
     private val lightConfigs = HashMap<Int, Lights.Config>()      // ambiances lumière, par titre de la setlist (main)
     /** Ambiance choisie d'un appui sur une pastille : elle reste tant que l'ambiance prévue pour les pages ne change pas. */
     private var lightManual = false
@@ -338,6 +344,7 @@ class ViewerActivity : Activity() {
         if (current - 1 >= 0) request(spreadStart(current - 1))
         // Libère les pages éloignées
         cache.keys.filter { it < current - 4 || it > current + 4 }.forEach { cache.remove(it) }
+        if (current != tvPage) { tvPage = current; tvTurn++; tvStart = android.os.SystemClock.elapsedRealtime() }
         refreshProjection()
         refreshLights()
         refreshLightMark()
@@ -727,7 +734,7 @@ class ViewerActivity : Activity() {
         refreshDarkButton()
         panel.addView(darkButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Projecteur (second écran)
-        panel.addView(actionButton("📽  Projecteur (paroles et image sur un 2e écran)…") { projectorDialog() }.apply { minHeight = dp(44) },
+        panel.addView(actionButton("📺  Télé / projecteur (paroles pour le public)…") { projectorDialog() }.apply { minHeight = dp(44) },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Lumières (ambiances DMX / Art-Net)
         panel.addView(actionButton("💡  Lumières (ambiance de cette page)…") { lightsDialog() }.apply { minHeight = dp(44) },
@@ -865,6 +872,7 @@ class ViewerActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        tvVisible = true
         projector.start()
     }
 
@@ -881,6 +889,8 @@ class ViewerActivity : Activity() {
     override fun onStop() {
         super.onStop()
         projector.stop()
+        tvVisible = false
+        if (Tv.enabled(this)) Tv.client(this).show(null)
     }
 
     override fun onDestroy() {
@@ -908,6 +918,7 @@ class ViewerActivity : Activity() {
 
     /** Met à jour ce que montre le projecteur pour la page en cours. */
     private fun refreshProjection() {
+        refreshTv()
         val v = projector.view ?: return
         val gen = ++projGen
         if (pages.isEmpty() || current >= pages.size) { showBg(v, Projection.defaultBg(this), "", gen); return }
@@ -924,20 +935,48 @@ class ViewerActivity : Activity() {
             }
             Projection.MODE_IMAGE -> showBg(v, Projection.bgFor(this, cfg, ref.page), "", gen)
             else -> {
-                val custom = cfg.pageText[ref.page]
-                val text = custom ?: projTexts[ref.song]?.getOrNull(ref.page)
-                if (text == null && custom == null) loadProjText(ref.song)
-                showBg(v, Projection.bgFor(this, cfg, ref.page), text ?: "", gen)
+                val (text, secs) = publicText(cfg)
+                showBg(v, Projection.bgFor(this, cfg, ref.page), text, gen, secs)
             }
         }
     }
 
+    /** Paroles et durée de défilement de ce que montre la tablette (deux pages côte à côte : les deux à la suite). */
+    private fun publicText(cfg: Projection.Config): Pair<String, Int> {
+        val shown = (current..spreadEnd(current)).map { pages[it] }
+        val texts = shown.map { r ->
+            cfg.pageText[r.page] ?: projTexts[r.song].let { l -> if (l == null) loadProjText(r.song); l?.getOrNull(r.page) } ?: ""
+        }
+        return texts.filter { it.isNotBlank() }.joinToString("\n\n") to
+            shown.indices.filter { texts[it].isNotBlank() }.sumOf { cfg.pageSecs[shown[it].page] ?: 0 }
+    }
+
+    /** Envoie la page en cours à l'écran MusicManu TV (rien si l'envoi est désactivé ; n'attend jamais l'écran). */
+    private fun refreshTv() {
+        if (!tvVisible || !Tv.enabled(this) || pages.isEmpty() || current >= pages.size) return
+        val ref = pages[current]
+        val cfg = projConfig(ref.song) ?: return
+        val mode = Projection.mode(this)
+        fun images(i: Int): TvClient.Img? {
+            val r = pages.getOrNull(i) ?: return null
+            if (mode == Projection.MODE_PAGE || mode == Projection.MODE_MIRROR) return songsShown.getOrNull(r.song)?.let { Tv.page(it, r.page, dark) }
+            return projConfig(r.song)?.let { Tv.background(this, Projection.bgFor(this, it, r.page)) }
+        }
+        val whole = mode == Projection.MODE_PAGE || mode == Projection.MODE_MIRROR
+        val (text, secs) = if (mode == Projection.MODE_LYRICS) publicText(cfg) else "" to 0
+        val img = images(current)
+        val start = System.nanoTime() - (android.os.SystemClock.elapsedRealtime() - tvStart) * 1_000_000
+        Tv.client(this).show(TvClient.Frame("$tvSession-$tvTurn", text, secs, start,
+            bg = if (whole) null else img, page = if (whole) img else null, next = listOfNotNull(images(spreadEnd(current) + 1))))
+    }
+
     /** Image de fond lue en arrière-plan (la page de la tablette ne doit jamais attendre). */
-    private fun showBg(v: ProjectionView, key: String, text: String, gen: Int) {
-        if (key == Projection.BG_NONE) { v.setContent(null, text); return }
+    private fun showBg(v: ProjectionView, key: String, text: String, gen: Int, secs: Int = 0) {
+        val start = tvStart
+        if (key == Projection.BG_NONE) { v.setContent(null, text, secs = secs, start = start); return }
         projWorker.execute {
             val bmp = Projection.bitmap(this, key)
-            main.post { if (gen == projGen && !isFinishing) projector.view?.setContent(bmp, text) }
+            main.post { if (gen == projGen && !isFinishing) projector.view?.setContent(bmp, text, secs = secs, start = start) }
         }
     }
 
@@ -965,11 +1004,18 @@ class ViewerActivity : Activity() {
         box.addView(subText().apply {
             setTextColor(TEXT_COLOR)
             text = if (name != null) "✅ Écran détecté : $name" else
-                "Aucun projecteur détecté pour l'instant.\nBranchez-le en HDMI (adaptateur USB-C vers HDMI) ou connectez-le " +
+                "Aucun projecteur branché à la tablette pour l'instant.\nBranchez-le en HDMI (adaptateur USB-C vers HDMI) ou connectez-le " +
                 "sans fil (Smart View, Miracast, Cast…) : il est détecté tout seul, même pendant la lecture."
         })
-        box.addView(subText().apply { text = "Ce que montre le projecteur :"; setPadding(0, dp(12), 0, dp(4)) })
         var dlg: AlertDialog? = null
+        val tv = Tv.client(this)
+        box.addView(actionButton("📺  MusicManu TV (Wi-Fi) : " + when {
+            !Tv.enabled(this) -> "désactivé"
+            tv.connected -> "✅ connecté"
+            else -> "⚠ écran non joint"
+        } + "…") { dlg?.dismiss(); closeNav(); Tv.open(this) }.apply { minHeight = dp(44) },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        box.addView(subText().apply { text = "Ce que voit le public (projecteur ou télé) :"; setPadding(0, dp(12), 0, dp(4)) })
         val modeButtons = ArrayList<android.widget.Button>()
         fun refreshModes() {
             val m = Projection.mode(this)
@@ -988,10 +1034,10 @@ class ViewerActivity : Activity() {
             }
         }.apply { minHeight = dp(44) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
         val song = pages.getOrNull(current)?.let { songsShown.getOrNull(it.song) }
-        if (song != null) box.addView(actionButton("📽  Projection de « ${song.title} »…") {
+        if (song != null) box.addView(actionButton("📺  Paroles télé de « ${song.title} »…") {
             dlg?.dismiss(); closeNav(); Projection.openEditor(this, song)
         }.apply { minHeight = dp(44) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-        dlg = AlertDialog.Builder(this).setTitle("📽  Projecteur")
+        dlg = AlertDialog.Builder(this).setTitle("📺  Télé / projecteur")
             .setView(android.widget.ScrollView(this).apply { addView(box) })
             .setPositiveButton("OK", null).create()
         dlg.setOnDismissListener { immersive() }

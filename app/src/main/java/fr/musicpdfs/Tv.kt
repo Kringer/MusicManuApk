@@ -1,0 +1,106 @@
+package fr.musicpdfs
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.pdf.PdfRenderer
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.ParcelFileDescriptor
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** L'écran « MusicManu TV » : réglages, images envoyées, fenêtre de réglage. Désactivé par défaut : l'app n'envoie alors rien. */
+object Tv {
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    fun enabled(ctx: Context) = prefs(ctx).getBoolean("tv_on", false)
+    fun host(ctx: Context): String = prefs(ctx).getString("tv_host", "") ?: ""
+    fun setEnabled(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("tv_on", on).apply(); if (!on) client(ctx).show(null) }
+    fun setHost(ctx: Context, h: String) = prefs(ctx).edit().putString("tv_host", h.trim()).apply()
+
+    private var client: TvClient? = null
+
+    @Synchronized fun client(ctx: Context): TvClient = client ?: ctx.applicationContext.let { app ->
+        TvClient({ open(app, it) }, { Lights.openSocket(app) }, { host(app) }, { setHost(app, it) }).also { client = it }
+    }
+
+    /** Par le Wi-Fi s'il est là : sans Internet, Android enverrait sinon la demande en 4G. */
+    @Suppress("DEPRECATION")
+    private fun open(ctx: Context, url: URL): HttpURLConnection {
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val wifi = try {
+            cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
+        } catch (e: Exception) { null }
+        return (wifi?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
+    }
+
+    // ---------- Images ----------
+
+    private const val W = 1280
+    private const val H = 720
+
+    /** Lettres et chiffres seulement ; change si le fichier change. */
+    private fun id(s: String): String = java.security.MessageDigest.getInstance("SHA-1").digest(s.toByteArray())
+        .joinToString("") { "%02x".format(it) }.take(24)
+
+    /** WebP : nettement plus léger que le JPEG, et lu par tous les Android. */
+    @Suppress("DEPRECATION")
+    private fun pack(b: Bitmap) = ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.WEBP, 75, it) }.toByteArray()
+
+    /** Image de fond, recadrée à la taille de l'écran. */
+    fun background(ctx: Context, key: String): TvClient.Img? {
+        if (key == Projection.BG_NONE) return null
+        val f = if (key.startsWith("file:")) File(Backgrounds.dir(ctx), key.removePrefix("file:")) else null
+        if (f != null && !f.exists()) return null
+        val app = ctx.applicationContext
+        return TvClient.Img(id("bg|$key|${f?.lastModified()}|${f?.length()}")) {
+            Projection.bitmap(app, key)?.let { src ->
+                val s = maxOf(W.toFloat() / src.width, H.toFloat() / src.height)
+                draw { c -> c.drawBitmap(src, null, centered(src.width * s, src.height * s), Paint(Paint.FILTER_BITMAP_FLAG)) }
+            }
+        }
+    }
+
+    /** Une page du document de la tablette, telle quelle. */
+    fun page(song: Song, page: Int, dark: Boolean): TvClient.Img {
+        val f = Store.file(song); val pdf = song.isPdf
+        return TvClient.Img(id("page|${song.id}|$page|${f.lastModified()}|${f.length()}|$dark")) {
+            val bmp = if (!pdf) Docs.decodeImage(f, W, H) else ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                val r = PdfRenderer(fd)
+                try {
+                    val p = r.openPage(page)
+                    try {
+                        val s = minOf(W.toFloat() / p.width, H.toFloat() / p.height)
+                        Bitmap.createBitmap(maxOf(1, (p.width * s).toInt()), maxOf(1, (p.height * s).toInt()), Bitmap.Config.ARGB_8888).also {
+                            it.eraseColor(Color.WHITE)
+                            p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        }
+                    } finally { p.close() }
+                } finally { r.close() }
+            }
+            bmp?.let { b ->
+                draw { c -> c.drawBitmap(b, null, centered(b.width.toFloat(), b.height.toFloat()), Paint().apply { if (dark) colorFilter = darkFilter() }) }
+                    .also { b.recycle() }
+            }
+        }
+    }
+
+    private fun centered(w: Float, h: Float) = RectF((W - w) / 2, (H - h) / 2, (W + w) / 2, (H + h) / 2)
+
+    private fun draw(paint: (Canvas) -> Unit): ByteArray {
+        val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
+        out.eraseColor(Color.BLACK)
+        paint(Canvas(out))
+        return pack(out).also { out.recycle() }
+    }
+
+    /** Module « Télé » : activer, chercher l'écran, l'essayer. */
+    fun open(a: Activity) = a.startActivity(Intent(a, TvActivity::class.java))
+}
