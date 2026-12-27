@@ -889,6 +889,7 @@ class ViewerActivity : Activity() {
         projGen++
         projector.stop()
         Lights.Output.setTempo(0)
+        if (Lights.autoAll || Lights.autoDevices.isNotEmpty()) Lights.setAuto(this, false)
         rehearsing = false
         (getSystemService(INPUT_SERVICE) as android.hardware.input.InputManager).unregisterInputDeviceListener(inputListener)
         dndBefore?.let { Stage.dndRestore(this, it) }
@@ -1065,6 +1066,16 @@ class ViewerActivity : Activity() {
         if (!Lights.enabled(this)) { fxBar.visibility = View.GONE; return }
         // « ⬛ Noir » toujours là, en premier : tout éteindre d'un appui, réappui pour rallumer comme avant
         val ids = listOf(Lights.OFF) + Lights.fxButtons(this, setlistId).filter { it != Lights.OFF }
+        // « 🤖 Auto » : laisser la main aux barres qui ont leur mode musique (toutes, ou une par une)
+        if (Lights.hasAutoDevice(this)) fxBar.addView(TextView(this).apply {
+            tag = AUTO_TAG
+            text = "🤖 Auto"
+            setTextColor(Color.WHITE); textSize = if (isPhone) 13f else 15f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setOnClickListener { chooseAuto() }
+        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4); rightMargin = dp(4) })
         for (id in ids) {
             fxBar.addView(TextView(this).apply {
                 tag = id
@@ -1084,9 +1095,38 @@ class ViewerActivity : Activity() {
     private fun paintFxBar() {
         for (i in 0 until fxBar.childCount) {
             val v = fxBar.getChildAt(i)
-            val on = v.tag == fxActive
+            val on = if (v.tag == AUTO_TAG) Lights.autoAll || Lights.autoDevices.isNotEmpty() else v.tag == fxActive
             v.background = roundRect(if (on) RED else 0xCC1A1A1A.toInt(), if (on) Color.WHITE else 0xFF777777.toInt(), 20, if (on) 3 else 1)
         }
+    }
+
+    private val AUTO_TAG = "__auto"
+
+    /**
+     * Rendre ou reprendre la main, appareil par appareil : une seule barre à mode musique = un appui bascule ;
+     * plusieurs = on coche celles qui se débrouillent seules. Les autres appareils gardent l'ambiance en cours.
+     */
+    private fun chooseAuto() {
+        val devs = Lights.devices(this).filter { it.hasAuto }
+        if (devs.size <= 1) {
+            val on = !(Lights.autoAll || Lights.autoDevices.isNotEmpty())
+            Lights.setAuto(this, on)
+            flashInfo(if (on) "🤖 ${devs.firstOrNull()?.name ?: "Barre"} : se débrouille avec la musique" else "🤖 Vous reprenez la main")
+            paintFxBar(); return
+        }
+        val cur = if (Lights.autoAll) devs.map { it.id }.toSet() else Lights.autoDevices
+        val checked = BooleanArray(devs.size) { devs[it].id in cur }
+        AlertDialog.Builder(this).setTitle("🤖 Qui se débrouille avec la musique ?")
+            .setMultiChoiceItems(devs.map { it.name }.toTypedArray(), checked) { _, i, c -> checked[i] = c }
+            .setPositiveButton("OK") { _, _ ->
+                val ids = devs.indices.filter { checked[it] }.map { devs[it].id }.toSet()
+                Lights.setAutoDevices(this, ids)
+                flashInfo(if (ids.isEmpty()) "🤖 Vous reprenez la main" else "🤖 Auto : " + devs.filter { it.id in ids }.joinToString(", ") { it.name })
+                paintFxBar(); immersive()
+            }
+            .setNeutralButton("Toutes") { _, _ -> Lights.setAuto(this, true); flashInfo("🤖 Toutes les barres se débrouillent"); paintFxBar(); immersive() }
+            .setNegativeButton("Aucune (je reprends)") { _, _ -> Lights.setAuto(this, false); flashInfo("🤖 Vous reprenez la main"); paintFxBar(); immersive() }
+            .show()
     }
 
     /** Appui : l'effet passe par-dessus ce qui joue. Réappui : retour à la lumière d'avant (ou à celle de la page, si elle a changé). */
@@ -1100,6 +1140,8 @@ class ViewerActivity : Activity() {
             flashInfo("💡 Retour : " + (back?.let { Lights.sceneLabel(this, it) } ?: "lumière d'avant"))
         } else {
             if (fxActive == null) fxBefore = Lights.Output.currentId ?: lightAuto
+            // Noir : tout s'éteint, y compris les barres laissées en mode musique
+            if (id == Lights.OFF && (Lights.autoAll || Lights.autoDevices.isNotEmpty())) Lights.setAuto(this, false)
             fxActive = id
             Lights.play(this, id, instant = true)
             flashInfo("⚡ " + Lights.sceneLabel(this, id) + "  (réappui pour revenir)")
@@ -1391,7 +1433,7 @@ class ViewerActivity : Activity() {
             add("⚡  Boutons d'effet en bas (" + (if (setlistId != null) "pour cette setlist" else "lecture depuis la bibliothèque") + ")…") { chooseFxButtons() }
             add("💡  Lumières de « ${song.title} » (toutes les pages)…") { closeNav(); Lights.openEditor(this, song, setlistId) }
         }
-        add("⏹  Éteindre les lumières maintenant") { lightManual = true; Lights.play(this, Lights.OFF, instant = true); highlightDots() }
+        add("⏹  Éteindre les lumières maintenant") { lightManual = true; Lights.setAuto(this, false); Lights.play(this, Lights.OFF, instant = true); highlightDots(); paintFxBar() }
         add("⚙  Réglages des lumières (boîtier, ambiances)…") { closeNav(); startActivity(Intent(this, LightsActivity::class.java)) }
         dlg = AlertDialog.Builder(this).setTitle("💡  Lumières")
             .setView(android.widget.ScrollView(this).apply { addView(box) })

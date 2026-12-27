@@ -54,14 +54,18 @@ object Lights {
     const val FX_CHASE = "chase"
     /** Suit la musique captée par le micro de la tablette (plus fort = plus lumineux). */
     const val FX_MUSIC = "music"
-    val EFFECTS = listOf(FX_FIXED, FX_BLINK, FX_STROBE, FX_PULSE, FX_RAINBOW, FX_CHASE, FX_MUSIC)
+    /** L'appareil se débrouille avec son propre mode musique (canal « auto »), s'il en a un ; sinon reste fixe. */
+    const val FX_AUTO = "auto"
+    val EFFECTS = listOf(FX_FIXED, FX_BLINK, FX_STROBE, FX_PULSE, FX_RAINBOW, FX_CHASE, FX_MUSIC, FX_AUTO)
     val EFFECT_LABELS = listOf("Fixe", "Clignotement", "Flash (stroboscope)", "Respiration (monte et descend)",
-        "Arc-en-ciel (couleurs qui défilent)", "Chenillard (un projecteur après l'autre)", "🎵 Suit la musique (micro de la tablette)")
+        "Arc-en-ciel (couleurs qui défilent)", "Chenillard (un projecteur après l'autre)", "🎵 Suit la musique (micro de la tablette)",
+        "🤖 Auto : l'appareil se débrouille avec son mode musique (barres qui l'ont)")
 
     // ---------- Canaux d'un projecteur ----------
-    val ROLES = listOf("r", "g", "b", "w", "a", "dim", "strobe", "0", "255")
+    val ROLES = listOf("r", "g", "b", "w", "a", "dim", "strobe", "auto", "0", "255")
     val ROLE_LABELS = listOf("Rouge", "Vert", "Bleu", "Blanc", "Ambre", "Intensité (dimmer)",
-        "Stroboscope du projecteur (laissé à 0)", "Toujours 0 (mode, macro…)", "Toujours 255 (plein)")
+        "Stroboscope du projecteur (laissé à 0)", "Mode musique de l'appareil (« 🎵 Auto » : sa valeur, sinon 0)",
+        "Toujours 0 (mode, macro…)", "Toujours 255 (plein)")
     fun roleLabel(r: String) = ROLE_LABELS.getOrNull(ROLES.indexOf(r)) ?: "Toujours $r"
 
     /** Configurations courantes des projecteurs LED (voir la notice : « 3CH », « 7CH »…). */
@@ -141,18 +145,22 @@ object Lights {
                   * Ex. Stairville CLB5 en 26 canaux : [dim] + 6 × [r, g, b, w] + [strobe].
                   * Avec une intensité générale, elle reste à fond et la couleur de chaque segment est dosée directement.
                   */
-                 var head: List<String> = emptyList(), var tail: List<String> = emptyList()) {
+                 var head: List<String> = emptyList(), var tail: List<String> = emptyList(),
+                 /** Valeur envoyée sur le canal « auto » pour lancer son mode musique (voir la notice : « sound », « son »…). */
+                 var autoValue: Int = 255) {
         val channels get() = head.size + layout.size * count + tail.size
+        /** L'appareil a un mode musique à lui (canal « auto ») : il peut se débrouiller seul avec « 🎵 Auto ». */
+        val hasAuto get() = "auto" in head || "auto" in layout || "auto" in tail
         fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("kind", kind).put("layout", layout.joinToString(","))
             .put("count", count).put("addr", address).put("auto", auto).put("uni", universe).put("x", x.toDouble()).put("y", y.toDouble())
-            .put("head", head.joinToString(",")).put("tail", tail.joinToString(","))
-        fun copy() = Device(id, name, kind, layout.toList(), count, address, auto, universe, x, y, head.toList(), tail.toList())
+            .put("head", head.joinToString(",")).put("tail", tail.joinToString(",")).put("autoval", autoValue)
+        fun copy() = Device(id, name, kind, layout.toList(), count, address, auto, universe, x, y, head.toList(), tail.toList(), autoValue)
         companion object {
             fun from(o: JSONObject) = Device(o.optString("id"), o.optString("name"), o.optString("kind", KIND_PAR).takeIf { it in KINDS } ?: KIND_OTHER,
                 parseLayout(o.optString("layout", "r,g,b")), o.optInt("count", 1).coerceIn(1, 128), o.optInt("addr", 1).coerceIn(1, 512),
                 o.optBoolean("auto", true), o.optInt("uni", -1).coerceIn(-1, 32767),
                 o.optDouble("x", 0.5).toFloat().coerceIn(0f, 1f), o.optDouble("y", 0.5).toFloat().coerceIn(0f, 1f),
-                parseRoles(o.optString("head", "")), parseRoles(o.optString("tail", "")))
+                parseRoles(o.optString("head", "")), parseRoles(o.optString("tail", "")), o.optInt("autoval", 255).coerceIn(0, 255))
         }
     }
 
@@ -167,6 +175,7 @@ object Lights {
     val DEVICE_PROFILES = listOf(
         DeviceProfile("Stairville CLB5 6P RGB WW — mode 26 canaux (intensité, 6 × RVB+Blanc, strobo)", "dim", "r,g,b,w", 6, "strobe"),
         DeviceProfile("Stairville CLB2.4 Compact LED PAR — mode 14 canaux (intensité, 4 × RVB, strobo)", "dim", "r,g,b", 4, "strobe"),
+        DeviceProfile("Stairville CLB2.4 Compact LED PAR — mode 7 canaux (une couleur pour la barre, mode musique « 🎵 Auto »)", "dim", "r,g,b", 1, "auto,0,strobe"),
         DeviceProfile("Barre 6 × RVB avec intensité et strobo (20 canaux)", "dim", "r,g,b", 6, "strobe"),
         DeviceProfile("Barre 8 × RVB avec intensité (25 canaux)", "dim", "r,g,b", 8, ""),
         DeviceProfile("Barre 4 × RVB+Blanc avec intensité et strobo (18 canaux)", "dim", "r,g,b,w", 4, "strobe"),
@@ -295,7 +304,9 @@ object Lights {
                 /** Effet propre à certaines LED du motif (rang → effet), choisi dans l'atelier ; prioritaire sur [effect] et [still]. */
                 var ledFx: Map<Int, String> = emptyMap(),
                 /** Vitesse propre à certaines LED du motif (rang → 1..10), choisie dans l'atelier ; sinon [speed]. */
-                var ledSpeed: Map<Int, Int> = emptyMap()) : Look {
+                var ledSpeed: Map<Int, Int> = emptyMap(),
+                /** Les appareils qui ont un mode musique (canal « auto ») se débrouillent seuls ; les autres suivent l'ambiance. */
+                var auto: Boolean = false) : Look {
         fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("r", r).put("g", g).put("b", b)
             .put("w", w).put("dim", dim).put("fx", effect).put("speed", speed).put("dot", dot)
             .apply { if (pattern.isNotEmpty()) put("pat", JSONArray().apply { pattern.forEach { put(it) } }) }
@@ -304,7 +315,8 @@ object Lights {
             .apply { if (chain) put("chain", true) }
             .apply { if (pattern.isNotEmpty() && ledFx.isNotEmpty()) put("ledfx", JSONObject().apply { ledFx.forEach { (k, v) -> put(k.toString(), v) } }) }
             .apply { if (pattern.isNotEmpty() && ledSpeed.isNotEmpty()) put("ledspeed", JSONObject().apply { ledSpeed.forEach { (k, v) -> put(k.toString(), v) } }) }
-        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot, pattern.toList(), still.toSet(), onMs, offMs, chain, ledFx.toMap(), ledSpeed.toMap())
+            .apply { if (auto) put("auto", true) }
+        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot, pattern.toList(), still.toSet(), onMs, offMs, chain, ledFx.toMap(), ledSpeed.toMap(), auto)
         /** Vitesse de la LED de rang [k]. */
         fun speedAt(k: Int): Int = if (pattern.isEmpty()) speed else ledSpeed[k % pattern.size] ?: speed
         /** Effet de la LED de rang [k] (dans le motif). */
@@ -320,7 +332,7 @@ object Lights {
         /** La LED de rang [k] (dans le motif) suit-elle l'effet ? */
         fun moves(k: Int) = pattern.isEmpty() || (k % pattern.size) !in still
         val color get() = android.graphics.Color.rgb(r, g, b)
-        override val animated get() = effect != FX_FIXED || ledFx.values.any { it != FX_FIXED }
+        override val animated get() = (effect != FX_FIXED && effect != FX_AUTO) || ledFx.values.any { it != FX_FIXED && it != FX_AUTO }
         override val listens get() = effect == FX_MUSIC || FX_MUSIC in ledFx.values
         override fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray> {
             val out = rig.blank()
@@ -337,7 +349,8 @@ object Lights {
                 o.optInt("on_ms", 0).coerceIn(0, 60000), o.optInt("off_ms", 0).coerceIn(0, 60000), o.optBoolean("chain", false),
                 o.optJSONObject("ledfx")?.let { j -> j.keys().asSequence().mapNotNull { key -> key.toIntOrNull()?.let { it to j.optString(key) } }
                     .filter { it.second in EFFECTS }.toMap() }.orEmpty(),
-                o.optJSONObject("ledspeed")?.let { j -> j.keys().asSequence().mapNotNull { key -> key.toIntOrNull()?.let { it to j.optInt(key, 5).coerceIn(1, 10) } }.toMap() }.orEmpty())
+                o.optJSONObject("ledspeed")?.let { j -> j.keys().asSequence().mapNotNull { key -> key.toIntOrNull()?.let { it to j.optInt(key, 5).coerceIn(1, 10) } }.toMap() }.orEmpty(),
+                o.optBoolean("auto", false))
         }
     }
 
@@ -832,6 +845,15 @@ object Lights {
      */
     @Volatile var beats: Double = -1.0
 
+    /** « 🎵 Auto » du lecteur : tous les appareils à mode musique se débrouillent seuls, par-dessus l'ambiance. */
+    @Volatile var autoAll: Boolean = false
+    /** Appareils à qui on a laissé la main un par un (id), depuis le lecteur. */
+    @Volatile var autoDevices: Set<String> = emptySet()
+    fun setAuto(ctx: Context, on: Boolean) { autoAll = on; if (!on) autoDevices = emptySet(); Output.reconfigure(ctx) }
+    fun setAutoDevices(ctx: Context, ids: Set<String>) { autoDevices = ids; autoAll = false; Output.reconfigure(ctx) }
+    /** Au moins un appareil du montage a un mode musique à lui. */
+    fun hasAutoDevice(ctx: Context) = devices(ctx).any { it.hasAuto }
+
     /** Tempo d'un titre en BPM (0 = aucun). Suit les copies du titre comme ses lumières. */
     fun bpm(ctx: Context, songId: String): Int = prefs(ctx).getString("dmx_bpm_$songId", null)?.toIntOrNull() ?: 0
     fun setBpm(ctx: Context, songId: String, bpm: Int) {
@@ -877,7 +899,7 @@ object Lights {
                 }
             } else if (eff == FX_CHASE) {
                 val step = if (bt >= 0) bt.toLong() else (t * hz(sp, 0.5f, 10f)).toLong()
-                if (s.ledFx.isNotEmpty()) {
+                if (s.ledFx.isNotEmpty() || (s.pattern.isNotEmpty() && s.still.isNotEmpty())) {
                     // chenillard LED par LED : il passe d'une LED « chenillard » à la suivante ; seule, elle clignote
                     val grp = s.chaseGroup(); val rank = grp.indexOf(k % s.pattern.size)
                     if (grp.size <= 1) { if (step % 2 == 1L) level = 0f } else if ((step % grp.size).toInt() != rank) level = 0f
@@ -908,11 +930,14 @@ object Lights {
     fun render(s: Scene, t: Double, p: Patch, out: ByteArray, first: Int, total: Int, master: Int, only: Int = -1) {
         val layout = p.device.layout
         val hasDim = "dim" in layout
+        // « 🎵 Auto » : l'appareil se débrouille avec son propre mode musique (couleurs à 0, canal « auto » à 255)
+        val autoOn = p.device.hasAuto && s.id != OFF && (autoAll || s.auto || p.device.id in autoDevices ||
+            (0 until p.device.count).any { fx -> s.effectAt(if (s.chain) first + fx else fx) == FX_AUTO })
         for (fx in 0 until p.device.count) {
             if (only >= 0 && fx != only) continue
             val g = first + fx
             val k = if (s.chain) g else fx
-            val lc = ledState(s, t, k, g, total, master)
+            val lc = if (autoOn) LedState(intArrayOf(0, 0, 0), 0, 1f) else ledState(s, t, k, g, total, master)
             val rgb = lc.rgb; val white = lc.white; val level = lc.level
             val base = p.address - 1 + p.device.head.size + fx * layout.size
             layout.forEachIndexed { i, role ->
@@ -926,6 +951,7 @@ object Lights {
                     "a" -> 0
                     "dim" -> Math.round(level * 255)
                     "strobe" -> 0
+                    "auto" -> if (autoOn) p.device.autoValue else 0
                     else -> role.toIntOrNull() ?: 0
                 }
                 out[ch] = v.coerceIn(0, 255).toByte()
@@ -936,7 +962,8 @@ object Lights {
         if (d.head.isNotEmpty() || d.tail.isNotEmpty()) {
             fun put(ch: Int, role: String) {
                 if (ch !in 0..511) return
-                out[ch] = (when (role) { "dim" -> 255; in listOf("r", "g", "b", "w", "a", "strobe") -> 0; else -> role.toIntOrNull() ?: 0 }).coerceIn(0, 255).toByte()
+                out[ch] = (when (role) { "dim" -> 255; "auto" -> if (autoOn) d.autoValue else 0; in listOf("r", "g", "b", "w", "a", "strobe") -> 0
+                    else -> role.toIntOrNull() ?: 0 }).coerceIn(0, 255).toByte()
             }
             d.head.forEachIndexed { i, r -> put(p.address - 1 + i, r) }
             val t0 = p.address - 1 + d.head.size + d.layout.size * d.count

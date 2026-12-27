@@ -225,6 +225,9 @@ class RigEditorActivity : Activity() {
         val layoutBtn = actionButton("") {}.apply { setMaxLines(4); ellipsize = null }
         val generalBtn = actionButton("") {}.apply { setMaxLines(3); ellipsize = null }
         val count = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(d.count.toString()); setSingleLine() }
+        // mode musique de l'appareil (canal « auto ») : valeur à envoyer, d'après la notice
+        val autoLbl = subText().apply { setPadding(0, dp(8), 0, 0) }
+        val autoVal = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(d.autoValue.toString()); setSingleLine() }
         fun roles(l: List<String>) = l.joinToString(" • ") { Lights.roleLabel(it).substringBefore(" (") }
         fun showLayout() {
             val prof = Lights.DEVICE_PROFILES.firstOrNull { p -> Lights.parseRoles(p.head) == d.head && Lights.parseLayout(p.seg) == d.layout && Lights.parseRoles(p.tail) == d.tail }
@@ -233,6 +236,10 @@ class RigEditorActivity : Activity() {
             generalBtn.text = "Canaux généraux : " + (if (d.head.isEmpty() && d.tail.isEmpty()) "aucun" else
                 (if (d.head.isNotEmpty()) "au début ${roles(d.head)}" else "") + (if (d.head.isNotEmpty() && d.tail.isNotEmpty()) " ; " else "") +
                     (if (d.tail.isNotEmpty()) "à la fin ${roles(d.tail)}" else ""))
+            val ha = d.hasAuto
+            autoLbl.visibility = if (ha) View.VISIBLE else View.GONE; autoVal.visibility = autoLbl.visibility
+            autoLbl.text = "🎵 Mode musique de l'appareil : valeur envoyée sur son canal « son / sound » quand on lui laisse la main (notice ; souvent 255). " +
+                "Ses couleurs sont alors mises à 0."
         }
         showLayout()
         layoutBtn.setOnClickListener {
@@ -260,6 +267,8 @@ class RigEditorActivity : Activity() {
         showCountLabel()
         box.addView(countLabel.apply { setPadding(0, dp(8), 0, 0) })
         box.addView(count, LinearLayout.LayoutParams(-1, -2))
+        box.addView(autoLbl)
+        box.addView(autoVal, LinearLayout.LayoutParams(-1, -2))
 
         val addr = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(d.address.toString()); setSingleLine(); isEnabled = !d.auto }
         box.addView(CheckBox(this).apply {
@@ -293,6 +302,7 @@ class RigEditorActivity : Activity() {
                 u < -1 || u > 32767 -> { toast("Univers entre 0 et 32767, ou vide."); false }
                 else -> {
                     d.name = n; d.count = c; if (a != null) d.address = a.coerceIn(1, 512); d.universe = u
+                    autoVal.text.toString().trim().toIntOrNull()?.let { d.autoValue = it.coerceIn(0, 255) }
                     val i = devices.indexOfFirst { it.id == d.id }
                     if (i >= 0) devices[i] = d else devices.add(d)
                     save()
