@@ -357,7 +357,14 @@ object Lights {
     // ---------- Enchaînements ----------
 
     /** Une étape : une ambiance pendant [sec] secondes. */
-    class Step(var scene: String, var sec: Float)
+    /**
+     * Étape d'un enchaînement : [sec] secondes, ou [laps] tours de l'effet de l'ambiance (ex. 2 tours de chenillard),
+     * ou [end] : elle reste jusqu'à la fin du morceau (les étapes suivantes ne jouent pas).
+     */
+    class Step(var scene: String, var sec: Float, var laps: Int = 0, var end: Boolean = false,
+               /** Arrivée de l'étape : -1 = fondu de l'enchaînement, 0 = d'un coup, n = fondu de n dixièmes de s, FADE_WHOLE = sur toute l'étape. */
+               var fadeIn: Int = -1)
+    const val FADE_WHOLE = 100000
 
     /**
      * Enchaînement programmé : des ambiances l'une après l'autre, chacune pendant sa durée,
@@ -366,15 +373,17 @@ object Lights {
     class Sequence(var id: String, var name: String, var loop: Boolean = true, var fade: Int = 0,
                    val steps: MutableList<Step> = ArrayList(), var dot: Boolean = true) {
         fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("loop", loop).put("fade", fade).put("dot", dot)
-            .put("steps", JSONArray().apply { steps.forEach { put(JSONObject().put("scene", it.scene).put("sec", it.sec.toDouble())) } })
-        fun copy() = Sequence(id, name, loop, fade, steps.map { Step(it.scene, it.sec) }.toMutableList(), dot)
+            .put("steps", JSONArray().apply { steps.forEach { put(JSONObject().put("scene", it.scene).put("sec", it.sec.toDouble())
+                .apply { if (it.laps > 0) put("laps", it.laps); if (it.end) put("end", true); if (it.fadeIn >= 0) put("fadein", it.fadeIn) }) } })
+        fun copy() = Sequence(id, name, loop, fade, steps.map { Step(it.scene, it.sec, it.laps, it.end, it.fadeIn) }.toMutableList(), dot)
         companion object {
             fun from(o: JSONObject): Sequence {
                 val q = Sequence(o.optString("id"), o.optString("name"), o.optBoolean("loop", true), o.optInt("fade", 0).coerceIn(0, 100),
                     dot = o.optBoolean("dot", true))
                 o.optJSONArray("steps")?.let { a ->
                     for (i in 0 until a.length()) a.optJSONObject(i)?.let {
-                        q.steps.add(Step(it.optString("scene"), it.optDouble("sec", 2.0).toFloat().coerceIn(0.1f, 3600f)))
+                        q.steps.add(Step(it.optString("scene"), it.optDouble("sec", 2.0).toFloat().coerceIn(0.1f, 3600f),
+                            it.optInt("laps", 0).coerceIn(0, 999), it.optBoolean("end", false), it.optInt("fadein", -1).coerceIn(-1, FADE_WHOLE)))
                     }
                 }
                 return q
@@ -406,6 +415,7 @@ object Lights {
 
     /** Un scénario prêt à jouer : chaque appareil reçoit son ambiance (les effets tournent à l'intérieur de l'appareil). */
     class ScenarioLook(override val id: String, override val name: String, private val parts: Map<String, Scene>) : Look {
+        fun scenes(): Collection<Scene> = parts.values
         override val animated get() = parts.values.any { it.animated }
         override val listens get() = parts.values.any { it.listens }
         override fun signature() = id + name + parts.entries.sortedBy { it.key }.joinToString { it.key + it.value.signature() }
@@ -437,7 +447,7 @@ object Lights {
     fun resolve(ctx: Context, sc: Scenario): ScenarioLook {
         val all = scenes(ctx)
         val m = HashMap<String, Scene>()
-        for ((d, sid) in sc.parts) (if (sid == OFF) offScene else all.firstOrNull { it.id == sid })?.let { m[d] = it }
+        for ((d, sid) in sc.parts) (if (sid == OFF) offScene else if (sid == AUTO_ID) autoScene else all.firstOrNull { it.id == sid })?.let { m[d] = it }
         return ScenarioLook(sc.id, sc.name, m)
     }
 
@@ -451,7 +461,9 @@ object Lights {
     }
 
     /** Un enchaînement prêt à jouer (ambiances retrouvées ; les étapes d'une ambiance supprimée sont sautées). */
-    class SequenceLook(private val q: Sequence, private val scenes: List<Look>, private val durs: List<Double>) : Look {
+    class SequenceLook(private val q: Sequence, private val scenes: List<Look>, private val durs: List<Double>,
+                       /** Fondu d'arrivée de chaque étape (secondes) ; null = celui de l'enchaînement. */
+                       private val fades: List<Double>? = null) : Look {
         override val id get() = q.id
         override val name get() = q.name
         override val animated get() = true
@@ -471,7 +483,7 @@ object Lights {
                 local = tt
             }
             val out = scenes[i].frame(local, rig, master)
-            val fade = minOf(q.fade / 10.0, durs[i])
+            val fade = minOf(fades?.getOrNull(i) ?: (q.fade / 10.0), durs[i])
             if (fade > 0 && local < fade && n > 1 && (i > 0 || wrapped)) {
                 val p = if (i > 0) i - 1 else n - 1
                 val prev = scenes[p].frame(durs[p] + local, rig, master)
@@ -509,17 +521,57 @@ object Lights {
     fun resolve(ctx: Context, q: Sequence): SequenceLook {
         val all = scenes(ctx)
         val tabs = scenarios(ctx)
-        val ok = q.steps.mapNotNull { st ->
-            val l: Look? = if (st.scene == OFF) offScene else all.firstOrNull { it.id == st.scene } ?: tabs.firstOrNull { it.id == st.scene }?.let { resolve(ctx, it) }
-            l?.let { it to st.sec.toDouble().coerceAtLeast(0.1) }
+        val units = rig(ctx).units
+        val ok = ArrayList<Pair<Look, Double>>()
+        val fades = ArrayList<Double>()
+        var endAt = false
+        for (st in q.steps) {
+            val l: Look = (if (st.scene == OFF) offScene else if (st.scene == AUTO_ID) autoScene else all.firstOrNull { it.id == st.scene } ?: tabs.firstOrNull { it.id == st.scene }?.let { resolve(ctx, it) })
+                ?: continue
+            val dur = stepSeconds(st, l, units)
+            ok.add(l to dur)
+            fades.add(when { st.fadeIn < 0 -> q.fade / 10.0; st.fadeIn >= FADE_WHOLE -> dur; else -> st.fadeIn / 10.0 })
+            // « jusqu'à la fin » : on s'arrête sur elle
+            if (st.end) { endAt = true; break }
         }
-        return SequenceLook(q.copy(), ok.map { it.first }, ok.map { it.second })
+        val qq = q.copy().apply { if (endAt) loop = false }
+        return SequenceLook(qq, ok.map { it.first }, ok.map { it.second }, fades)
+    }
+
+    /** Durée d'une étape : ses secondes, ou ses tours d'effet. */
+    fun stepSeconds(st: Step, l: Look, units: Int): Double =
+        if (st.laps > 0) (lapSeconds(l, units) * st.laps).coerceIn(0.1, 3600.0) else st.sec.toDouble().coerceAtLeast(0.1)
+
+    /**
+     * Durée d'un « tour » de l'effet : un clignotement (allumé + éteint), une respiration, un tour d'arc-en-ciel,
+     * un passage du chenillard sur toutes ses LED. Effet fixe ou musique : 1 s.
+     */
+    fun lapSeconds(l: Look, units: Int): Double = when (l) {
+        is Scene -> lapOf(l, units)
+        is ScenarioLook -> l.scenes().maxOfOrNull { lapOf(it, units) } ?: 1.0
+        else -> 1.0
+    }
+
+    private fun lapOf(s: Scene, units: Int): Double {
+        val e = if (s.effect != FX_FIXED) s.effect else s.ledFx.values.firstOrNull { it != FX_FIXED } ?: FX_FIXED
+        return when (e) {
+            FX_BLINK -> if (s.timed) (s.onMs + s.offMs) / 1000.0 else 1.0 / hz(s.speed, 0.5f, 6f)
+            FX_STROBE -> if (s.timed) (s.onMs + s.offMs) / 1000.0 else 1.0 / hz(s.speed, 2f, 16f)
+            FX_PULSE -> 1.0 / hz(s.speed, 0.1f, 1.5f)
+            FX_RAINBOW -> 1.0 / hz(s.speed, 0.02f, 0.5f)
+            FX_CHASE -> {
+                val n = if (s.ledFx.isNotEmpty() || (s.pattern.isNotEmpty() && s.still.isNotEmpty())) s.chaseGroup().size else units
+                maxOf(n, 2) / hz(s.speed, 0.5f, 10f).toDouble()
+            }
+            else -> 1.0
+        }
     }
 
     /** Ce qui correspond à [id] : ambiance, enchaînement, « Éteint » ; null pour « ne rien changer » ou supprimé. */
     fun look(ctx: Context, id: String?): Look? = when (id) {
         null, KEEP -> null
         OFF -> offScene
+        AUTO_ID -> autoScene
         else -> scenes(ctx).firstOrNull { it.id == id } ?: sequences(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it) }
             ?: scenarios(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it) }
     }
@@ -558,11 +610,12 @@ object Lights {
         val colors: IntArray? = when (id) {
             null, KEEP -> null
             OFF -> intArrayOf(android.graphics.Color.BLACK, android.graphics.Color.BLACK)
+            AUTO_ID -> intArrayOf(0xFF8C00FF.toInt(), 0xFF00DCFF.toInt())
             else -> all.firstOrNull { it.id == id }?.let { colorsOf(it) }
                 ?: tabs.firstOrNull { it.id == id }?.let { pair(tabColors(it)) }
                 ?: sequences(ctx).firstOrNull { it.id == id }?.let { q ->
                     pair(q.steps.mapNotNull { st ->
-                        if (st.scene == OFF) android.graphics.Color.BLACK else all.firstOrNull { it.id == st.scene }?.color
+                        if (st.scene == OFF) android.graphics.Color.BLACK else if (st.scene == AUTO_ID) 0xFF8C00FF.toInt() else all.firstOrNull { it.id == st.scene }?.color
                             ?: tabs.firstOrNull { it.id == st.scene }?.let { tabColors(it).firstOrNull { c -> c != android.graphics.Color.BLACK } ?: android.graphics.Color.BLACK }
                     }.toIntArray())
                 }
@@ -593,6 +646,9 @@ object Lights {
     )
 
     private val offScene = Scene(OFF, "Éteint (noir)", 0, 0, 0, dim = 0)
+    /** Lumière toute prête : les barres à mode musique se débrouillent, les autres appareils s'éteignent. */
+    const val AUTO_ID = "auto_bars"
+    private val autoScene = Scene(AUTO_ID, "🤖 Auto : les barres jouent avec la musique", 0, 0, 0, dim = 0, auto = true)
 
     /** Les ambiances modifiables (sans « Éteint », toujours disponible). */
     fun scenes(ctx: Context): MutableList<Scene> {
@@ -614,6 +670,7 @@ object Lights {
     fun scene(ctx: Context, id: String?): Scene? = when (id) {
         null, KEEP -> null
         OFF -> offScene
+        AUTO_ID -> autoScene
         else -> scenes(ctx).firstOrNull { it.id == id }
     }
 
@@ -786,6 +843,7 @@ object Lights {
         extra?.let { items.add(it) }
         if (!scenesOnly) items.add(KEEP to "Ne rien changer (garder l'ambiance précédente)")
         items.add(OFF to offScene.name)
+        if (hasAutoDevice(a)) items.add(AUTO_ID to autoScene.name)
         for (s in scenes(a)) items.add(s.id to s.name)
         if (!scenesOnly) {
             for (t in scenarios(a)) items.add(t.id to "🎛 " + t.name)
@@ -796,7 +854,7 @@ object Lights {
             .setNegativeButton("Annuler", null).create()
         val all = scenes(a)
         for ((id, label) in items) {
-            val s = if (id == OFF) offScene else all.firstOrNull { it.id == id }
+            val s = if (id == OFF) offScene else if (id == AUTO_ID) autoScene else all.firstOrNull { it.id == id }
             val row = android.widget.LinearLayout(a).apply {
                 orientation = android.widget.LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
@@ -1109,6 +1167,13 @@ object Lights {
             ensureThread()
             handler?.removeCallbacks(tick)
             handler?.post(tick)
+        }
+
+        /** Repart du début (enchaînement relancé au moment où l'on commence à jouer). */
+        @Synchronized fun restart() {
+            if (scene == null) return
+            start = SystemClock.elapsedRealtime(); prev = null
+            handler?.removeCallbacks(tick); handler?.post(tick)
         }
 
         /** Réglages ou ambiances modifiés : on renvoie l'ambiance en cours avec les nouvelles valeurs. */

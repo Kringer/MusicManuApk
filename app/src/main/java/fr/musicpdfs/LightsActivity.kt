@@ -979,6 +979,44 @@ class LightsActivity : Activity() {
             .setNegativeButton("Annuler", null).show()
     }
 
+    /** Durée d'une étape : secondes, tours de l'effet, ou jusqu'à la fin du morceau. */
+    private fun stepDuration(i: Int, st: Lights.Step, done: () -> Unit) {
+        AlertDialog.Builder(this).setTitle("Durée de l'étape ${i + 1}")
+            .setItems(arrayOf("En secondes…", "En tours de l'effet (ex. 2 tours de chenillard)…", "Jusqu'à la fin du morceau")) { _, w ->
+                when (w) {
+                    0 -> askSeconds("Durée de l'étape ${i + 1} (secondes)", st.sec) { st.sec = it; st.laps = 0; st.end = false; done() }
+                    1 -> {
+                        val input = EditText(this).apply { inputType = InputType.TYPE_CLASS_NUMBER; setText(maxOf(st.laps, 1).toString()); setSingleLine() }
+                        AlertDialog.Builder(this).setTitle("Nombre de tours")
+                            .setView(LinearLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0)
+                                addView(subText().apply { text = "Un tour = un clignotement, une respiration, un passage du chenillard sur ses LED, un tour d'arc-en-ciel." })
+                                addView(input, LinearLayout.LayoutParams(-1, -2)) })
+                            .setPositiveButton("OK") { _, _ ->
+                                val n = input.text.toString().trim().toIntOrNull()
+                                if (n == null || n !in 1..999) toast("Entre 1 et 999 tours.") else { st.laps = n; st.end = false; done() }
+                            }.setNegativeButton("Annuler", null).show()
+                    }
+                    else -> { st.end = true; st.laps = 0; done()
+                        toast("Cette étape reste jusqu'à la fin : les étapes après elle ne joueront pas.") }
+                }
+            }.setNegativeButton("Annuler", null).show()
+    }
+
+    /** Arrivée d'une étape : d'un coup, en fondu, ou en passage lent pendant toute l'étape (ex. du bleu vers le rouge en 20 s). */
+    private fun stepFadeIn(i: Int, st: Lights.Step, done: () -> Unit) {
+        AlertDialog.Builder(this).setTitle("Arrivée de l'étape ${i + 1}")
+            .setItems(arrayOf("Comme l'enchaînement (réglage en bas)", "D'un coup", "Fondu de … secondes",
+                "Passage lent pendant toute l'étape (de l'étape d'avant vers celle-ci)")) { _, w ->
+                when (w) {
+                    0 -> { st.fadeIn = -1; done() }
+                    1 -> { st.fadeIn = 0; done() }
+                    2 -> askSeconds("Fondu (secondes)", if (st.fadeIn in 1 until Lights.FADE_WHOLE) st.fadeIn / 10f else 2f) {
+                        st.fadeIn = Math.round(it * 10).coerceIn(1, 36000); done() }
+                    else -> { st.fadeIn = Lights.FADE_WHOLE; done() }
+                }
+            }.setNegativeButton("Annuler", null).show()
+    }
+
     /** Modifier (ou créer, [orig] = null) un enchaînement. */
     private fun editSequence(orig: Lights.Sequence?) {
         val q = orig?.copy() ?: Lights.Sequence(Lights.newSequenceId(), "", steps = mutableListOf(
@@ -995,10 +1033,8 @@ class LightsActivity : Activity() {
         fun buildSteps() {
             steps.removeAllViews()
             q.steps.forEachIndexed { i, st ->
-                val row = LinearLayout(this).apply {
+                val top = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(8), dp(6), dp(4), dp(6))
-                    background = roundRect(0xFF1E1E1E.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
                     addView(View(context).apply { background = Lights.swatch(context, st.scene) }, LinearLayout.LayoutParams(dp(28), dp(28)))
                     addView(TextView(context).apply {
                         text = "${i + 1}. ${Lights.sceneLabel(context, st.scene)}"
@@ -1011,10 +1047,28 @@ class LightsActivity : Activity() {
                             }
                         }
                     }, LinearLayout.LayoutParams(0, -2, 1f))
-                    addView(actionButton(fmtSec(st.sec)) { askSeconds("Durée de l'étape ${i + 1} (secondes)", st.sec) { st.sec = it; buildSteps() } },
-                        LinearLayout.LayoutParams(dp(76), dp(44)))
                     addView(actionButton("✕") { if (q.steps.size > 1) { q.steps.removeAt(i); buildSteps() } }.apply { helpTip("Retirer l'étape") },
-                        LinearLayout.LayoutParams(dp(48), dp(44)).apply { leftMargin = dp(4) })
+                        LinearLayout.LayoutParams(dp(48), dp(44)))
+                }
+                val durLabel = when { st.end -> "⏱ jusqu'à la fin"; st.laps > 0 -> "⏱ ${st.laps} tour" + (if (st.laps > 1) "s" else ""); else -> "⏱ " + fmtSec(st.sec) }
+                val inLabel = when {
+                    i == 0 -> "↘ arrive d'un coup"
+                    st.fadeIn < 0 -> "↘ fondu de l'enchaînement"
+                    st.fadeIn == 0 -> "↘ d'un coup"
+                    st.fadeIn >= Lights.FADE_WHOLE -> "↘ fondu sur toute l'étape"
+                    else -> "↘ fondu " + fmtSec(st.fadeIn / 10f)
+                }
+                val bottom = buttonRow(
+                    actionButton(durLabel) { stepDuration(i, st) { buildSteps() } },
+                    actionButton(inLabel) {
+                        if (i == 0) toast("La première étape arrive d'un coup (ou avec le fondu entre ambiances).")
+                        else stepFadeIn(i, st) { buildSteps() }
+                    })
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(8), dp(6), dp(4), dp(6))
+                    background = roundRect(0xFF1E1E1E.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+                    addView(top); addView(bottom)
                 }
                 steps.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })
             }
@@ -1037,7 +1091,7 @@ class LightsActivity : Activity() {
             })
         })
         box.addView(CheckBox(this).apply {
-            text = "En boucle (sinon la dernière étape reste)"; setTextColor(TEXT_COLOR); isChecked = q.loop
+            text = "En boucle (sinon la dernière étape reste ; jamais si une étape est « jusqu'à la fin »)"; setTextColor(TEXT_COLOR); isChecked = q.loop
             setOnCheckedChangeListener { _, c -> q.loop = c }
         })
         box.addView(CheckBox(this).apply {

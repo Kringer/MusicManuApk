@@ -389,4 +389,39 @@ class LightsRigTest {
         assertEquals(0, u(b[1])); assertEquals(255, u(b[13]))     // puis la bleue
         assertEquals(255, u(a[7])); assertEquals(255, u(b[7]))    // PAR fixe blanc
     }
+
+    @Test fun sequenceWithSecondsLapsAndUntilTheEnd() {
+        val rig = Lights.buildRig(listOf(Lights.Device("p", "PAR", layout = listOf("r", "g", "b")), Lights.Device("q", "PAR", layout = listOf("r", "g", "b"))), 0)
+        val blue = Lights.Scene("b", "Bleu", 0, 0, 255)
+        val chase = Lights.Scene("c", "Chenillard", 255, 0, 0, effect = Lights.FX_CHASE, speed = 1)
+        val pink = Lights.Scene("p", "Rose", 255, 30, 120)
+        // 2 tours de chenillard sur 2 PAR à vitesse 1 (0,5 pas/s) = 2 × 2 / 0,5 = 8 s
+        assertEquals(4.0, Lights.lapSeconds(chase, 2), 1e-6)
+        assertEquals(8.0, Lights.stepSeconds(Lights.Step("c", 1f, laps = 2), chase, 2), 1e-6)
+        val q = Lights.Sequence("q", "Début", loop = true, steps = mutableListOf(
+            Lights.Step("b", 20f), Lights.Step("c", 1f, laps = 2), Lights.Step("p", 1f, end = true), Lights.Step("b", 5f)))
+        // comme resolve : l'étape « jusqu'à la fin » arrête l'enchaînement, pas de boucle
+        val look = Lights.SequenceLook(q.copy().apply { loop = false }, listOf(blue, chase, pink), listOf(20.0, 8.0, 1.0))
+        assertEquals(255, u(look.frame(10.0, rig, 100)[0]!![2]))     // bleu
+        assertEquals(255, u(look.frame(20.5, rig, 100)[0]!![0]))     // chenillard
+        assertEquals(30, u(look.frame(600.0, rig, 100)[0]!![1]))     // rose jusqu'à la fin
+    }
+
+    @Test fun slowPassageOverTheWholeStep() {
+        val rig = Lights.buildRig(listOf(Lights.Device("p", "PAR", layout = listOf("r", "g", "b"))), 0)
+        val blue = Lights.Scene("b", "Bleu", 0, 0, 255); val red = Lights.Scene("r", "Rouge", 255, 0, 0)
+        val q = Lights.Sequence("q", "Bleu vers rouge", loop = false)
+        // étape 2 : passage lent sur ses 20 s, puis l'étape 3 arrive d'un coup
+        val look = Lights.SequenceLook(q, listOf(blue, red, blue), listOf(1.0, 20.0, 5.0), listOf(0.0, 20.0, 0.0))
+        val mid = look.frame(11.0, rig, 100)[0]!!
+        assertTrue(u(mid[0]) in 120..135); assertTrue(u(mid[2]) in 120..135)
+        assertEquals(255, u(look.frame(21.05, rig, 100)[0]!![2]))   // d'un coup : bleu tout de suite
+    }
+
+    @Test fun autoAmbianceForAPage() {
+        val rig = Lights.buildRig(listOf(clb24x7("g"), Lights.Device("p1", "PAR 1", layout = listOf("r", "g", "b"))), 0)
+        val f = Lights.Scene(Lights.AUTO_ID, "Auto", 0, 0, 0, dim = 0, auto = true).frame(0.0, rig, 100)[0]!!
+        assertEquals(listOf(255, 0, 0, 0, 255, 0, 0), (0 until 7).map { u(f[it]) })   // barre : mode musique
+        assertEquals(listOf(0, 0, 0), (7..9).map { u(f[it]) })                         // PAR éteint
+    }
 }
