@@ -21,8 +21,6 @@ import android.view.View
  *  - sans durée : tout le texte à la fois, aussi gros que possible ;
  *  - avec une durée : texte plus gros, qui monte doucement et s'arrête sur les dernières lignes.
  * En mode « page », la page du PDF centrée sur fond noir.
- *
- * Fichier identique dans les projets MusicManuApk et MusicManuTV (au nom du paquet près) : modifier les deux.
  */
 class ProjectionView(ctx: Context) : View(ctx) {
     private var bg: Bitmap? = null

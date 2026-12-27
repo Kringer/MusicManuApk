@@ -12,13 +12,14 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import fr.musicpdfs.screen.card
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.net.NetworkInterface
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
-/** Module « Télé » : activer l'envoi des paroles, voir si l'écran (application MusicManu TV) répond, l'essayer. */
+/** Module « Télé » : activer l'envoi des paroles, voir si l'écran (MusicManu en mode télé) répond, l'essayer. */
 class TvActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private val worker = Executors.newSingleThreadExecutor()
@@ -43,8 +44,15 @@ class TvActivity : Activity() {
         setupActionBar(true)
         title = "📺 Télé"
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(6), dp(10), dp(40)) }
+        col.addView(card("🖥  Cet appareil est l'écran du public", "Passer en mode télé : plein écran, paroles, photos et vidéos. À faire sur l'appareil relié à la télé, pas sur la tablette.") {
+            AlertDialog.Builder(this).setTitle("Passer cet appareil en mode télé ?")
+                .setMessage("Il n'enverra plus ni lumières ni paroles, et MusicManu s'y ouvrira directement en mode télé. Vos setlists restent là. Pour revenir : « Quitter le mode télé », en bas de son accueil.")
+                .setPositiveButton("Mode télé") { _, _ -> ScreenMode.switch(this, true) }
+                .setNegativeButton("Annuler", null).show()
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        col.addView(section("Envoyer depuis cette tablette"))
         fun hint(t: String) = col.addView(smallHint(t).apply { gravity = Gravity.START })
-        hint("Affiche les paroles au public sur un autre appareil (téléphone, boîtier Android branché à la télé) où l'application « MusicManu TV » est installée. " +
+        hint("Affiche les paroles au public sur un autre appareil (téléphone, boîtier Android branché à la télé) où MusicManu est installé et mis en mode télé. " +
             "Les deux doivent être sur le même Wi-Fi, par exemple celui du boîtier des lumières.")
         send = CheckBox(this).apply {
             text = "Envoyer les paroles à l'écran"; setTextColor(TEXT_COLOR); textSize = 17f; isChecked = Tv.enabled(context)
@@ -65,7 +73,7 @@ class TvActivity : Activity() {
             actionButton("✓ Utiliser l'adresse") { choose(field.text.toString()) }
         ))
         col.addView(section("Affichage"))
-        hint("« Démarrer » ouvre le Show sur l'écran si MusicManu TV est à l'accueil. L'application doit déjà y être ouverte. Lancer une setlist le démarre aussi.")
+        hint("« Démarrer » ouvre le Show sur l'autre appareil. MusicManu doit déjà y être ouvert, en mode télé. Lancer une setlist le démarre aussi.")
         col.addView(buttonRow(
             actionButton("▶ Démarrer") { order(true) },
             actionButton("⬛ Écran noir") { order(false) }
@@ -111,13 +119,13 @@ class TvActivity : Activity() {
         a.name != null -> "✅ « ${a.name} » répond en ${a.ms} ms ($host)\n" + when (a.state) {
             "show" -> "Show en cours"; "black" -> "Écran noir"; else -> "Show pas encore démarré"
         }
-        a.refused -> "⚠ L'appareil $host est là, mais MusicManu TV n'y est pas ouvert."
+        a.refused -> "⚠ L'appareil $host est là, mais MusicManu n'y est pas ouvert en mode télé."
         else -> "⚠ Pas de réponse de $host."
     }
 
     private fun choose(h: String) {
         val host = h.trim()
-        if (host.isEmpty()) { toast("Tapez l'adresse affichée par MusicManu TV."); return }
+        if (host.isEmpty()) { toast("Tapez l'adresse affichée par l'écran."); return }
         Tv.setHost(this, host); field.setText(host); send.isChecked = true
         main.removeCallbacks(refresh); state.text = "Essai de $host…"; refresh.run()
     }
@@ -126,7 +134,7 @@ class TvActivity : Activity() {
         report.text = "Recherche… (4 secondes)"
         background({ try { client.discover(true) } catch (e: Exception) { emptyList() } }) { l ->
             when (l.size) {
-                0 -> report.text = "⚠ Aucun écran trouvé. Ouvrez MusicManu TV sur l'autre appareil, vérifiez qu'il est sur le même Wi-Fi, ou tapez l'adresse qu'il affiche. « Vérifier la liaison » aide à voir d'où ça vient."
+                0 -> report.text = "⚠ Aucun écran trouvé. Ouvrez MusicManu en mode télé sur l'autre appareil, vérifiez qu'il est sur le même Wi-Fi, ou tapez l'adresse qu'il affiche. « Vérifier la liaison » aide à voir d'où ça vient."
                 1 -> { report.text = "✅ « ${l[0].name} » trouvé."; choose(l[0].host) }
                 else -> AlertDialog.Builder(this).setTitle("Quel écran ?").setItems(l.map { "${it.name} (${it.host})" }.toTypedArray()) { _, i ->
                     report.text = "✅ « ${l[i].name} » choisi."; choose(l[i].host)
@@ -172,7 +180,7 @@ class TvActivity : Activity() {
                     out.add(describe(host, a))
                     if (a.name == null && !a.refused) out.add(
                         if (!near) "L'adresse de l'écran ne commence pas par « $net. » : il n'est sans doute pas sur le même Wi-Fi, ou son adresse a changé."
-                        else "Comparez avec l'adresse affichée par MusicManu TV. Si c'est bien la même et que l'application est ouverte, c'est que le Wi-Fi empêche ses appareils de se parler : il faudra modifier le programme de l'ESP32.")
+                        else "Comparez avec l'adresse affichée par l'écran. Si c'est bien la même et que l'application est ouverte, c'est que le Wi-Fi empêche ses appareils de se parler : il faudra modifier le programme de l'ESP32.")
                 }
             }
             out.joinToString("\n")

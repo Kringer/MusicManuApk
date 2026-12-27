@@ -951,7 +951,7 @@ class ViewerActivity : Activity() {
             shown.indices.filter { texts[it].isNotBlank() }.sumOf { cfg.pageSecs[shown[it].page] ?: 0 }
     }
 
-    /** Envoie la page en cours à l'écran MusicManu TV (rien si l'envoi est désactivé ; n'attend jamais l'écran). */
+    /** Envoie la page en cours à l'écran du public (rien si l'envoi est désactivé ; n'attend jamais l'écran). */
     private fun refreshTv() {
         if (!tvVisible || !Tv.enabled(this) || pages.isEmpty() || current >= pages.size) return
         val ref = pages[current]
@@ -1009,7 +1009,7 @@ class ViewerActivity : Activity() {
         })
         var dlg: AlertDialog? = null
         val tv = Tv.client(this)
-        box.addView(actionButton("📺  MusicManu TV (Wi-Fi) : " + when {
+        box.addView(actionButton("📺  Écran télé (Wi-Fi) : " + when {
             !Tv.enabled(this) -> "désactivé"
             tv.connected -> "✅ connecté"
             else -> "⚠ écran non joint"

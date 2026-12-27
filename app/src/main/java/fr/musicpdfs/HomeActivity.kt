@@ -10,6 +10,7 @@ import android.view.MenuItem
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import fr.musicpdfs.screen.ScreenHomeActivity
 
 /** Écran de démarrage de MusicManu : un grand bouton par module (Setlists, Contacts, Agenda, Groupes, Statistiques, Éclairage). */
 class HomeActivity : Activity() {
@@ -25,6 +26,12 @@ class HomeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (ScreenMode.on(this)) { // cet appareil est l'écran du public
+            // icône touchée de nouveau alors que l'app est ouverte : on retrouve ce qui était affiché
+            if (isTaskRoot) startActivity(Intent(this, ScreenHomeActivity::class.java))
+            finish()
+            return
+        }
         Store.init(this)
         TextIndex.indexMissing(this)
         title = "MusicManu"
@@ -58,7 +65,7 @@ class HomeActivity : Activity() {
             addView(module("💡", "Éclairage", "Boîtier Art-Net, appareils (PAR, barres, lettres…), ambiances et scénarios", lightsInfo) {
                 startActivity(Intent(this@HomeActivity, LightsActivity::class.java))
             })
-            addView(module("📺", "Télé", "Paroles pour le public sur un autre écran (MusicManu TV) : activer, vérifier, essayer", tvInfo) {
+            addView(module("📺", "Télé", "Paroles pour le public : envoi à un autre écran, ou mode télé ici", tvInfo) {
                 Tv.open(this@HomeActivity)
             })
             addView(module("📊", "Statistiques", "Concerts et cachets par groupe, par lieu, par année ; titres les plus joués", statsInfo) {
@@ -157,6 +164,8 @@ class HomeActivity : Activity() {
             if (isPhone) setPadding(dp(12), dp(10), dp(10), dp(12)) else setPadding(dp(16), dp(18), dp(12), dp(18))
             background = cardBackground()
             isClickable = true
+            isFocusable = true // télécommande d'un boîtier : le cadre rouge montre où l'on est
+            setOnFocusChangeListener { v, f -> v.isActivated = f }
             setOnClickListener { onClick() }
             addView(TextView(context).apply {
                 text = icon
