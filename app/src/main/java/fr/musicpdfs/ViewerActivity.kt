@@ -1300,6 +1300,10 @@ class ViewerActivity : Activity() {
                     if (lightProgram) { setPageLight(id); return@setOnClickListener }
                     if (fxActive != null) { fxActive = null; fxBefore = null; paintFxBar() }
                     lightManual = true
+                    // enchaînement déjà en cours : un appui le relance du début (au moment où l'on commence à jouer)
+                    if (Lights.Output.currentId == id && Lights.isSequence(this@ViewerActivity, id)) {
+                        Lights.Output.restart(); flashInfo("🔁 " + Lights.sceneLabel(this@ViewerActivity, id).removePrefix("🔁 ") + " : reprend du début"); return@setOnClickListener
+                    }
                     Lights.play(this@ViewerActivity, id)
                     highlightDots()
                     flashInfo("💡 " + Lights.sceneLabel(this@ViewerActivity, id) + "  (appui long : l'enregistrer sur cette page)")

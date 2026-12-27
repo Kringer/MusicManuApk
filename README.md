@@ -240,6 +240,9 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   répété le long de chaque appareil ; clé `pat` de l'ambiance. Les effets (clignotement, flash…) s'appliquent au motif.
 - **Configurations enregistrées** (clé `dmx_profiles`) : boîtier + univers + appareils gardés sous un nom, à reprendre
   d'un appui (changement de salle ou de boîtier).
+- (v9.1) **Enchaînements plus souples** : durée d'une étape en secondes, en tours d'effet (`laps`) ou « jusqu'à la fin »
+  (`end`) ; arrivée par étape (`fadeIn` : d'un coup, fondu, ou passage lent sur toute l'étape). Lumière toute prête
+  « 🤖 Auto » (`AUTO_ID`) pour une page ou une étape. Un appui sur la pastille d'un enchaînement en cours le relance.
 - (v9.0) **Mode musique des appareils** (rôle de canal `auto`, valeur `autoval`) : profil **CLB2.4 en 7 canaux**.
   « 🤖 Auto » dans le lecteur (toutes les barres, ou une par une), effet « 🤖 Auto » par LED dans l'atelier,
   case dans une ambiance ; couleurs à 0 et canal auto à sa valeur. ⬛ Noir reprend toujours la main.
