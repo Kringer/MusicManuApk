@@ -81,7 +81,7 @@ object Lights {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
-    fun enabled(ctx: Context) = prefs(ctx).getBoolean("dmx_on", false)
+    fun enabled(ctx: Context) = prefs(ctx).getBoolean("dmx_on", false) && !ScreenMode.on(ctx)
     fun setEnabled(ctx: Context, on: Boolean) {
         prefs(ctx).edit().putBoolean("dmx_on", on).apply()
         if (!on) Output.stop() else Output.reconfigure(ctx)

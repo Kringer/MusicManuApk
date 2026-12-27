@@ -64,7 +64,7 @@ class SettingsActivity : Activity() {
         content.addView(buttonRow(actionButton("💡 Lumières : boîtier et ambiances…") { startActivity(Intent(this, LightsActivity::class.java)) }))
         content.addView(smallHint("Ambiances des projecteurs LED (couleur, clignotement…) par titre ou à partir d'une page, envoyées en Wi-Fi à un boîtier Art-Net vers DMX. Le projecteur (2e écran) se règle depuis le lecteur.").apply { gravity = android.view.Gravity.START })
         content.addView(buttonRow(actionButton("📺 Télé : paroles pour le public…") { Tv.open(this) }))
-        content.addView(smallHint("Les paroles suivent les pages sur un autre appareil (application MusicManu TV), par le Wi-Fi. Elles se préparent dans la bibliothèque : ⋮ › « 📺 Paroles pour la télé ».").apply { gravity = android.view.Gravity.START })
+        content.addView(smallHint("Les paroles suivent les pages sur un autre appareil (MusicManu en mode télé), par le Wi-Fi. Elles se préparent dans la bibliothèque : ⋮ › « 📺 Paroles pour la télé ».").apply { gravity = android.view.Gravity.START })
         val backupSection = section("Sauvegarde")
         content.addView(backupSection)
         content.addView(smallHint("« Tout sauvegarder » met TOUT dans un seul fichier .zip : documents, setlists, tags, contacts, concerts, groupes, éclairage (boîtier, appareils, ambiances, scénarios, enchaînements, lumières de chaque titre), projection, fonds d'écran et réglages. « Restaurer » le reprend sur cet appareil ou sur un autre."))

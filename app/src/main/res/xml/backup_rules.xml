@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copie automatique d'Android (jusqu'à Android 11) : le mode télé et ses réglages restent propres à chaque appareil. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="device.xml" />
+    <exclude domain="sharedpref" path="screen.xml" />
+    <exclude domain="file" path="screen_media/" />
+</full-backup-content>

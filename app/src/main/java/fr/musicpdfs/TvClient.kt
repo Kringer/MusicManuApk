@@ -12,7 +12,7 @@ import java.net.NetworkInterface
 import java.net.URL
 
 /**
- * Envoi des paroles à l'application « MusicManu TV » (téléphone, boîtier Android…), sur le Wi-Fi local.
+ * Envoi des paroles à l'écran du public (autre appareil Android, MusicManu en mode télé : screen/TvServer.kt), sur le Wi-Fi local.
  *
  * L'éclairage et la lecture passent avant tout : un seul thread à part, de priorité basse, des délais courts,
  * et seule la dernière page compte (les pages tournées entre-temps sont oubliées). Écran absent ou en panne :
@@ -27,7 +27,7 @@ import java.net.URL
  *  - GET /beat/<key> → {same} : toutes les 5 s, l'écran montre-t-il toujours cette page (sinon on la renvoie) ;
  *  - POST /screen {on} : démarrer l'affichage, ou écran noir ; GET /ping → {app, name, state}.
  *  - Recherche : datagramme « MUSICMANU-TV? » sur le port UDP 8766, réponse {app, name, port}.
- * Évolution : les deux applications se mettent à jour séparément. Un champ inconnu est ignoré, un champ absent prend sa valeur
+ * Évolution : les deux appareils ne sont pas toujours à la même version. Un champ inconnu est ignoré, un champ absent prend sa valeur
  * par défaut, une commande inconnue répond 404 sans gêner la suite ; on ajoute des champs, on ne change jamais le sens d'un
  * champ existant. « v » (version de l'échange, 1) ne sert qu'à signaler un jour une rupture. Le point d'accès n'en sait rien.
  * C'est l'écran qui met en page et fait défiler : la tablette n'envoie que le texte et la durée.
@@ -166,7 +166,7 @@ class TvClient(
 
     /** Ce que répond une adresse (thread d'arrière-plan). */
     class Answer(/** Nom de l'écran, null s'il ne répond pas. */ val name: String?, /** "show", "black" ou "home". */ val state: String,
-                 val ms: Long, /** L'appareil est là, mais MusicManu TV n'y est pas ouvert. */ val refused: Boolean)
+                 val ms: Long, /** L'appareil est là, mais MusicManu n'y est pas ouvert en mode télé. */ val refused: Boolean)
 
     fun ping(host: String): Answer {
         val t = now()
@@ -209,7 +209,7 @@ class TvClient(
                 val ip = pk.address.hostAddress ?: continue
                 val port = o.optInt("port", PORT)
                 val host = if (port == PORT) ip else "$ip:$port"
-                found[host] = Node(host, o.optString("name").ifBlank { "MusicManu TV" })
+                found[host] = Node(host, o.optString("name").ifBlank { "Écran" })
                 if (!full) break
             }
         } finally { s.close() }

@@ -204,17 +204,26 @@ qui suit la pédale. Sans second écran, rien ne change.
   paroles… » lit un PDF ou un .txt (pages, ou lignes `---`), « ✎ Tout le texte… » édite toutes les pages d'un bloc.
   Deux pages côte à côte sur la tablette : les deux textes à la suite. Le défilement marche aussi sur un projecteur branché.
 
-## Télé : MusicManu TV par le Wi-Fi (v9.3, `TvActivity.kt`, `Tv.kt`, `TvClient.kt`)
+## Télé : un autre appareil pour le public, par le Wi-Fi (v9.3, `TvActivity.kt`, `Tv.kt`, `TvClient.kt`)
 
-Les mêmes paroles sur un autre appareil Android (téléphone, boîtier en HDMI) où est installée
-[MusicManu TV](https://github.com/Kringer/MusicManuTV), sur le même Wi-Fi (celui de l'ESP32 convient : il ne fait que transmettre).
+Les mêmes paroles sur un autre appareil Android (téléphone, boîtier en HDMI) où MusicManu est installé et mis en
+**mode télé** (v9.4), sur le même Wi-Fi (celui de l'ESP32 convient : il ne fait que transmettre).
 - Accueil → **📺 Télé** : activer l'envoi, chercher l'écran, voir s'il répond, démarrer ou écran noir, textes d'essai,
   « 🩺 Vérifier la liaison » (dit si l'appareil est absent, si l'app n'y est pas ouverte ou si le Wi-Fi bloque). Désactivé par défaut.
 - Un seul thread de priorité basse, séparé des lumières et de la lecture ; seule la dernière page compte ; délais courts.
 - Peu d'octets : texte compressé (gzip) envoyé une fois par page, images en WebP 1280 × 720 envoyées une seule fois,
   puis une question de quelques octets toutes les 5 s. Protocole décrit en tête de `TvClient.kt`.
-- `ProjectionView.kt` et `TvClient.kt` sont recopiés dans MusicManuTV (affichage, tests) : modifier les deux.
 - Clés `tv_on`, `tv_host`.
+
+### Mode télé (v9.4, `ScreenMode.kt`, paquet `screen/`)
+
+- Sur l'appareil relié à la télé : **📺 Télé** › « 🖥 Cet appareil est l'écran du public ». Retenu : l'app s'ouvre ensuite
+  directement ainsi. Android TV : mode télé d'office au premier lancement. Retour : « ↩ Quitter le mode télé » à son accueil.
+- **Show** (plein écran ; s'ouvre tout seul quand la tablette lance une setlist) et **Configuration** (fond derrière les
+  paroles et sa transparence, photos, vidéos, logo avant et après). Tout se fait aussi à la télécommande.
+- N'envoie rien : `Lights.enabled` et `Tv.enabled` sont faux dans ce mode.
+- Réglages propres à l'appareil (`device`, `screen`, dossier `screen_media`) : hors des sauvegardes et des transferts.
+- Réception : `screen/TvServer.kt` (HTTP 8765, recherche UDP 8766), ouverte seulement quand un écran du mode télé est affiché.
 
 ## Lumières : ambiances DMX par page (`Lights.kt`, `LightsActivity.kt`, `LightsEditorActivity.kt`, `RigEditorActivity.kt`)
 

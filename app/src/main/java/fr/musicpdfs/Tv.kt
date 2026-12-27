@@ -17,10 +17,10 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** L'écran « MusicManu TV » : réglages, images envoyées, fenêtre de réglage. Désactivé par défaut : l'app n'envoie alors rien. */
+/** L'écran du public (un autre appareil, MusicManu en mode télé) : réglages, images envoyées, fenêtre de réglage. Désactivé par défaut : l'app n'envoie alors rien. */
 object Tv {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    fun enabled(ctx: Context) = prefs(ctx).getBoolean("tv_on", false)
+    fun enabled(ctx: Context) = prefs(ctx).getBoolean("tv_on", false) && !ScreenMode.on(ctx)
     fun host(ctx: Context): String = prefs(ctx).getString("tv_host", "") ?: ""
     fun setEnabled(ctx: Context, on: Boolean) { prefs(ctx).edit().putBoolean("tv_on", on).apply(); if (!on) client(ctx).show(null) }
     fun setHost(ctx: Context, h: String) = prefs(ctx).edit().putString("tv_host", h.trim()).apply()
