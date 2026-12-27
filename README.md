@@ -279,12 +279,16 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
 
 ## Sauvegarde (⚙ Réglages / sauvegarde)
 
-- « Exporter tout » : un seul fichier `.zip` avec tous les documents, les setlists (et leur ordre),
-  les tags (icônes comprises) et leurs attributions, les pages créées, les fonds d'écran importés
-  et tous les réglages : fond choisi, taille, intensité, affichage Liste/Par tag, groupes repliés (`Backup.kt`).
+- « 💾 Tout sauvegarder » : un seul fichier `.zip` avec tous les documents, les setlists (et leur ordre),
+  les tags, les contacts, les concerts, les groupes (photos et logos compris), les fonds d'écran importés et tous les réglages,
+  dont l'éclairage (boîtier, configurations, appareils, ambiances, scénarios, enchaînements, lumières et tempo des titres,
+  lumières et boutons propres à une setlist) et la projection (`Backup.kt`). « Exporter une partie… » : au choix.
   Après l'export, le fichier est relu et comparé à l'application (« Sauvegarde créée et vérifiée »).
-- « Importer une sauvegarde » : sur un autre appareil, « Tout remplacer » (identique à la sauvegarde)
+- « Restaurer » : sur un autre appareil, « Tout remplacer » (identique à la sauvegarde)
   ou « Fusionner » (ajoute ; les éléments de même identifiant sont mis à jour).
+  Fusion des réglages (`SettingsMerge.kt`) : ambiances, scénarios, enchaînements et configurations sont réunis ; le montage
+  (boîtier et appareils) reçu devient actif et celui d'avant est gardé dans les configurations enregistrées.
+  Bibliothèque exportée seule : les lumières et la projection des titres partent avec (`song_settings` dans `data.json`).
   Le texte des PDF pour la recherche est relu automatiquement après l'import.
   Après l'import, l'application est comparée à la sauvegarde et le résultat est affiché.
   Les filtres temporaires (Tous/PDF/Images, filtre de tags, texte recherché) ne sont pas sauvegardés.
