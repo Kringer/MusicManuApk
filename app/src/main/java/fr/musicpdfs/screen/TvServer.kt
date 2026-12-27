@@ -1,5 +1,6 @@
 package fr.musicpdfs.screen
 
+import fr.musicpdfs.SeeThrough
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -23,12 +24,14 @@ data class Show(
     /** Durée du défilement en secondes (0 = texte fixe). */
     val secs: Int,
     /** Image de fond, et image montrée telle quelle à la place du texte (identifiants). */
-    val bg: String?, val page: String?
+    val bg: String?, val page: String?,
+    /** Papier de la page à rendre transparent : SeeThrough.WHITE ou BLACK ; null : page telle quelle. */
+    val paper: String? = null
 )
 
 /**
  * Reçoit les paroles de la tablette (MusicManu en mode normal) sur le réseau local, en HTTP sur le port [port] :
- *  - POST /show {key, text, secs, elapsed, bg, page, next} → {missing: [images à envoyer]}
+ *  - POST /show {key, text, secs, elapsed, bg, page, paper, next} → {missing: [images à envoyer]}
  *    (compressé en gzip ou non) ;
  *  - PUT /img/<id> : une image (gardée en mémoire) ; POST /clear : lecture terminée ;
  *  - GET /beat/<key> → {same} : cette page est-elle toujours celle en cours ;
@@ -192,7 +195,8 @@ class TvServer(
         method == "POST" && path == "/clear" -> { apply(Show("", "", 0, null, null), 0); "{}" }
         method == "POST" && path == "/show" -> {
             val o = json(body)
-            val s = Show(o.optString("key"), o.optString("text").trim(), o.optInt("secs").coerceIn(0, 7200), id(o, "bg"), id(o, "page"))
+            val s = Show(o.optString("key"), o.optString("text").trim(), o.optInt("secs").coerceIn(0, 7200), id(o, "bg"), id(o, "page"),
+                o.optString("paper").takeIf { it == SeeThrough.WHITE || it == SeeThrough.BLACK })
             apply(s, maxOf(0L, o.optLong("elapsed")))
             val next = o.optJSONArray("next") ?: JSONArray()
             val wanted = listOfNotNull(s.page, s.bg) + (0 until minOf(next.length(), 4)).map { next.optString(it) }.filter { ID.matches(it) }

@@ -68,10 +68,10 @@ object Tv {
         }
     }
 
-    /** Une page du document de la tablette, telle quelle. */
+    /** Une page du document de la tablette, telle quelle, sans bords ajoutés : l'écran sait où elle s'arrête. */
     fun page(song: Song, page: Int, dark: Boolean): TvClient.Img {
         val f = Store.file(song); val pdf = song.isPdf
-        return TvClient.Img(id("page|${song.id}|$page|${f.lastModified()}|${f.length()}|$dark")) {
+        return TvClient.Img(id("page2|${song.id}|$page|${f.lastModified()}|${f.length()}|$dark")) {
             val bmp = if (!pdf) Docs.decodeImage(f, W, H) else ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
                 val r = PdfRenderer(fd)
                 try {
@@ -86,8 +86,13 @@ object Tv {
                 } finally { r.close() }
             }
             bmp?.let { b ->
-                draw { c -> c.drawBitmap(b, null, centered(b.width.toFloat(), b.height.toFloat()), Paint().apply { if (dark) colorFilter = darkFilter() }) }
-                    .also { b.recycle() }
+                val s = minOf(1f, W.toFloat() / b.width, H.toFloat() / b.height)
+                val out = Bitmap.createBitmap(maxOf(1, (b.width * s).toInt()), maxOf(1, (b.height * s).toInt()), Bitmap.Config.ARGB_8888)
+                out.eraseColor(Color.WHITE)
+                Canvas(out).drawBitmap(b, null, RectF(0f, 0f, out.width.toFloat(), out.height.toFloat()),
+                    Paint(Paint.FILTER_BITMAP_FLAG).apply { if (dark) colorFilter = darkFilter() })
+                b.recycle()
+                pack(out).also { out.recycle() }
             }
         }
     }

@@ -47,7 +47,10 @@ object Projection {
     const val MODE_PAGE = "page"
     const val MODE_MIRROR = "mirror"
     val MODES = listOf(MODE_LYRICS, MODE_IMAGE, MODE_PAGE, MODE_MIRROR)
-    val MODE_LABELS = listOf("Paroles + image", "Image seule", "Page du PDF", "Recopie de la tablette")
+    val MODE_LABELS = listOf("Paroles + image", "Image seule", "Page du PDF (sur l'image de fond)", "Recopie de la tablette")
+
+    /** Part de l'image de fond qui se voit à travers le papier, en mode « Page du PDF ». */
+    const val PAGE_BG_VISIBLE = 0.4f
 
     /** Image de fond : aucune (fond noir). */
     const val BG_NONE = "none"

@@ -199,6 +199,9 @@ qui suit la pédale. Sans second écran, rien ne change.
 - Réglages rangés dans les préférences `settings` (clés `proj_*`) : inclus dans les sauvegardes.
 - Pour tester sans projecteur : Options pour les développeurs → « Simuler des écrans secondaires ».
 
+- (v9.6) « Page du PDF » : l'image de fond se voit à travers le papier (`SeeThrough.kt`), blanc ou noir selon le mode clair ou
+  sombre ; sans image de fond, page entière comme avant. Sur l'écran en mode télé : image de la tablette, sinon le fond de sa
+  Configuration, avec sa « Visibilité du fond ». « Recopie de la tablette » reste exacte.
 - (v9.3) Par page aussi : « ⏱ Durée… » (le texte monte doucement pendant ce temps puis s'arrête sur les dernières lignes ;
   tourner la page passe toujours à la suite) et « 🚫 Rien » (`secs` et `text` vide dans `proj_song_*`). « 📄 Importer les
   paroles… » lit un PDF ou un .txt (pages, ou lignes `---`), « ✎ Tout le texte… » édite toutes les pages d'un bloc.

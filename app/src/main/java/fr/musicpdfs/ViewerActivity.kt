@@ -928,9 +928,19 @@ class ViewerActivity : Activity() {
             Projection.MODE_PAGE -> {
                 val size = projector.size ?: return
                 val filter = if (dark) darkFilter() else null
+                val key = Projection.bgFor(this, cfg, ref.page); val black = dark
                 worker.execute {
                     val bmp = try { render(ref, size.x, size.y) } catch (e: Throwable) { null }
-                    main.post { if (gen == projGen && !isFinishing) projector.view?.setContent(null, "", bmp, filter) }
+                    fun post(show: (ProjectionView) -> Unit) = main.post { if (gen == projGen && !isFinishing) projector.view?.let(show) }
+                    if (bmp == null || key == Projection.BG_NONE) { post { it.setContent(null, "", bmp, filter) }; return@execute }
+                    // découpe à part : la page de la tablette ne doit jamais attendre
+                    try {
+                        projWorker.execute {
+                            val bg = Projection.bitmap(this, key)
+                            val cut = if (bg == null) null else try { SeeThrough.cut(bmp, black, filter) } catch (e: Throwable) { null }
+                            post { if (cut == null) it.setContent(null, "", bmp, filter) else it.setPageOver(cut, black, bg, Projection.PAGE_BG_VISIBLE) }
+                        }
+                    } catch (e: java.util.concurrent.RejectedExecutionException) {} // lecteur fermé
                 }
             }
             Projection.MODE_IMAGE -> showBg(v, Projection.bgFor(this, cfg, ref.page), "", gen)
@@ -957,17 +967,18 @@ class ViewerActivity : Activity() {
         val ref = pages[current]
         val cfg = projConfig(ref.song) ?: return
         val mode = Projection.mode(this)
-        fun images(i: Int): TvClient.Img? {
-            val r = pages.getOrNull(i) ?: return null
-            if (mode == Projection.MODE_PAGE || mode == Projection.MODE_MIRROR) return songsShown.getOrNull(r.song)?.let { Tv.page(it, r.page, dark) }
-            return projConfig(r.song)?.let { Tv.background(this, Projection.bgFor(this, it, r.page)) }
-        }
         val whole = mode == Projection.MODE_PAGE || mode == Projection.MODE_MIRROR
+        fun page(i: Int) = if (!whole) null else pages.getOrNull(i)?.let { r -> songsShown.getOrNull(r.song)?.let { Tv.page(it, r.page, dark) } }
+        // recopie de la tablette : exactement la page, sans image de fond
+        fun bg(i: Int) = if (mode == Projection.MODE_MIRROR) null else
+            pages.getOrNull(i)?.let { r -> projConfig(r.song)?.let { Tv.background(this, Projection.bgFor(this, it, r.page)) } }
         val (text, secs) = if (mode == Projection.MODE_LYRICS) publicText(cfg) else "" to 0
-        val img = images(current)
+        val after = spreadEnd(current) + 1
         val start = System.nanoTime() - (android.os.SystemClock.elapsedRealtime() - tvStart) * 1_000_000
         Tv.client(this).show(TvClient.Frame("$tvSession-$tvTurn", text, secs, start,
-            bg = if (whole) null else img, page = if (whole) img else null, next = listOfNotNull(images(spreadEnd(current) + 1))))
+            bg = bg(current), page = page(current),
+            paper = if (mode != Projection.MODE_PAGE) null else if (dark) SeeThrough.BLACK else SeeThrough.WHITE,
+            next = listOfNotNull(page(after), bg(after))))
     }
 
     /** Image de fond lue en arrière-plan (la page de la tablette ne doit jamais attendre). */

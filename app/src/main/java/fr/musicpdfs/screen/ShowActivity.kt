@@ -16,6 +16,7 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
 import fr.musicpdfs.ProjectionView
+import fr.musicpdfs.SeeThrough
 import java.util.concurrent.Executors
 
 /**
@@ -38,7 +39,7 @@ class ShowActivity : Activity() {
     private var gen = 0
     /** Dernières images décodées (thread decoder). */
     private val bitmaps = object : LinkedHashMap<String, Bitmap>(4, 0.75f, true) {
-        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Bitmap>) = size > 3
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Bitmap>) = size > 5
     }
     private val refresh = object : Runnable {
         override fun run() { updateStatus(); main.postDelayed(this, 2000) }
@@ -139,21 +140,37 @@ class ShowActivity : Activity() {
         status.visibility = View.GONE
         if (s.key.isEmpty()) { idle(); return } // lecture terminée sur la tablette
         val text = if (settings.lyrics) s.text else ""
-        val wanted = s.page ?: s.bg
+        if (s.page != null) { displayPage(s, s.page, g); return }
+        val wanted = s.bg
         if (wanted == null) { under(text); view.setContent(null, text, secs = s.secs, start = start); return }
         decoder.execute {
-            val bmp = bitmaps[wanted] ?: Receiver.image(wanted)?.let { Pictures.decode(it, 1920) }?.also { bitmaps[wanted] = it }
+            val bmp = decoded(wanted)
             main.post {
                 if (g != gen || isFinishing) return@post
-                if (s.page != null) {
-                    // page pas encore arrivée : on garde ce qui est à l'écran un court instant
-                    if (bmp != null) { media.play(Settings.BLACK, 0); view.setContent(null, "", bmp) }
-                } else {
-                    // les paroles n'attendent pas l'image ; celle de la tablette remplace le fond réglé ici
-                    if (bmp != null) media.play(Settings.BLACK, 0) else under(text)
-                    view.setContent(bmp, text, secs = s.secs, start = start)
-                }
+                // les paroles n'attendent pas l'image ; celle de la tablette remplace le fond réglé ici
+                if (bmp != null) media.play(Settings.BLACK, 0) else under(text)
+                view.setContent(bmp, text, secs = s.secs, start = start)
             }
+        }
+    }
+
+    /** Image reçue (thread decoder) ; null si elle n'est pas encore arrivée. */
+    private fun decoded(id: String): Bitmap? = bitmaps[id] ?: Receiver.image(id)?.let { Pictures.decode(it, 1920) }?.also { bitmaps[id] = it }
+
+    /** Page du PDF, seule sur fond noir, ou sur l'image de la tablette ou le fond réglé ici, vus à travers le papier. */
+    private fun displayPage(s: Show, id: String, g: Int) = decoder.execute {
+        val bg = s.bg?.let { decoded(it) }
+        val over = s.paper != null && (bg != null || settings.behind != Settings.BLACK)
+        val dark = s.paper == SeeThrough.BLACK
+        val bmp = if (!over) decoded(id) else bitmaps["$id/${s.paper}"] ?: decoded(id)?.let { full ->
+            bitmaps.remove(id)
+            SeeThrough.cut(full, dark).also { bitmaps["$id/${s.paper}"] = it }
+        }
+        main.post {
+            // page pas encore arrivée : on garde ce qui est à l'écran un court instant
+            if (g != gen || isFinishing || bmp == null) return@post
+            if (over && bg == null) media.play(settings.behind, 100) else media.play(Settings.BLACK, 0)
+            if (over) view.setPageOver(bmp, dark, bg, settings.opacity / 100f) else view.setContent(null, "", bmp)
         }
     }
 
