@@ -166,6 +166,7 @@ object Lights {
     class DeviceProfile(val label: String, val head: String, val seg: String, val count: Int, val tail: String)
     val DEVICE_PROFILES = listOf(
         DeviceProfile("Stairville CLB5 6P RGB WW — mode 26 canaux (intensité, 6 × RVB+Blanc, strobo)", "dim", "r,g,b,w", 6, "strobe"),
+        DeviceProfile("Stairville CLB2.4 Compact LED PAR — mode 14 canaux (intensité, 4 × RVB, strobo)", "dim", "r,g,b", 4, "strobe"),
         DeviceProfile("Barre 6 × RVB avec intensité et strobo (20 canaux)", "dim", "r,g,b", 6, "strobe"),
         DeviceProfile("Barre 8 × RVB avec intensité (25 canaux)", "dim", "r,g,b", 8, ""),
         DeviceProfile("Barre 4 × RVB+Blanc avec intensité et strobo (18 canaux)", "dim", "r,g,b,w", 4, "strobe"),
