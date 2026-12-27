@@ -60,6 +60,13 @@ object Projection {
     fun mode(ctx: Context): String = prefs(ctx).getString("proj_mode", MODE_LYRICS).takeIf { it in MODES } ?: MODE_LYRICS
     fun setMode(ctx: Context, m: String) = prefs(ctx).edit().putString("proj_mode", m).apply()
 
+    /** Page du PDF pour le public : comme la tablette, toujours claire ou toujours sombre. */
+    val THEMES = listOf("tablet", "light", "dark")
+    val THEME_LABELS = listOf("Comme la tablette", "Clair", "Sombre")
+    fun theme(ctx: Context): String = prefs(ctx).getString("proj_theme", THEMES[0]).takeIf { it in THEMES } ?: THEMES[0]
+    fun setTheme(ctx: Context, t: String) = prefs(ctx).edit().putString("proj_theme", t).apply()
+    fun pageDark(ctx: Context, tablet: Boolean) = when (theme(ctx)) { "light" -> false; "dark" -> true; else -> tablet }
+
     /** Image par défaut de tous les titres. */
     fun defaultBg(ctx: Context): String = prefs(ctx).getString("proj_bg", BG_NONE) ?: BG_NONE
     fun setDefaultBg(ctx: Context, k: String) = prefs(ctx).edit().putString("proj_bg", k).apply()

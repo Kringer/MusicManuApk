@@ -22,7 +22,7 @@ class TvServerTest {
     private val shows = LinkedBlockingQueue<Pair<Show, Long>>()
     private var server = newServer(0)
     private var host = "127.0.0.1:${server.localPort}"
-    private val client = TvClient({ it.openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection }, { DatagramSocket().apply { broadcast = true } }, { host }, { host = it })
+    private val client = TvClient({ h, p, t -> Socket().apply { connect(java.net.InetSocketAddress(h, p), t) } }, { DatagramSocket().apply { broadcast = true } }, { host }, { host = it })
 
     private var on = true
     private fun newServer(port: Int) = TvServer("Essai", port, state = { if (on) "show" else "black" }, onScreen = { on = it }, onTurn = { "Portrait" }) { s, e -> shows.add(s to e) }.also { it.start() }
@@ -93,6 +93,19 @@ class TvServerTest {
         assertEquals(Show("n", "Oui", 0, null, null), next().first)
         assertEquals(200, post("/show", """{"key":"m","paper":"rose"}""")); assertEquals(Show("m", "", 0, null, null), next().first)
         assertEquals(404, post("/confettis", "{}")); assertEquals("Essai", client.ping(host).name)
+    }
+
+    /** Morceaux d'image : dans l'ordre, en double, après un trou, et une image déjà là. */
+    @Test fun imagePartsCanBeResentAndResumed() {
+        fun part(at: Int, total: Int, s: String): String = (java.net.URL("http://$host/part/img/$at/$total").openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection).run {
+            requestMethod = "PUT"; doOutput = true; outputStream.use { it.write(s.toByteArray()) }
+            if (responseCode == 200) inputStream.use { String(it.readBytes()) } else "$responseCode"
+        }
+        assertEquals("""{"have":3}""", part(0, 8, "abc")); assertEquals("""{"have":3}""", part(0, 8, "abc"))
+        assertEquals("""{"have":3}""", part(5, 8, "fgh")); assertNull(server.image("img"))
+        assertEquals("""{"have":5}""", part(2, 8, "cde")); assertEquals("""{"have":5}""", part(5, 8, "fghi"))
+        assertEquals("""{"have":8}""", part(5, 8, "fgh")); assertEquals("abcdefgh", String(server.image("img")!!))
+        assertEquals("""{"have":8}""", part(0, 8, "xyz")); assertEquals("400", part(0, 99999999, "a")); assertEquals("400", part(-1, 5, "a"))
     }
 
     @Test fun badRequestsDoNoHarm() {

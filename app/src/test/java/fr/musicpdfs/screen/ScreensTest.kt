@@ -23,7 +23,6 @@ import org.robolectric.shadows.ShadowLooper
 import fr.musicpdfs.TvClient
 import java.io.File
 import java.net.DatagramSocket
-import java.net.HttpURLConnection
 import java.util.concurrent.TimeUnit
 
 /** Les écrans du mode télé, pilotés par le vrai client de la tablette. Captures dans build/captures. */
@@ -32,7 +31,7 @@ import java.util.concurrent.TimeUnit
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreensTest {
     private val app get() = RuntimeEnvironment.getApplication()
-    private val client = TvClient({ it.openConnection(java.net.Proxy.NO_PROXY) as HttpURLConnection }, { DatagramSocket() }, { "127.0.0.1" })
+    private val client = TvClient({ h, p, t -> java.net.Socket().apply { connect(java.net.InetSocketAddress(h, p), t) } }, { DatagramSocket() }, { "127.0.0.1" })
 
     private fun settle(ms: Long = 1500) { // le réseau et les images sont sur d'autres threads
         repeat(8) { Thread.sleep(60); ShadowLooper.idleMainLooper(ms / 8, TimeUnit.MILLISECONDS) }

@@ -202,6 +202,7 @@ qui suit la pédale. Sans second écran, rien ne change.
 - (v9.6) « Page du PDF » : l'image de fond se voit à travers le papier (`SeeThrough.kt`), blanc ou noir selon le mode clair ou
   sombre ; sans image de fond, page entière comme avant. Sur l'écran en mode télé : image de la tablette, sinon le fond de sa
   Configuration, avec sa « Visibilité du fond ». « Recopie de la tablette » reste exacte.
+- (v9.7) Page du PDF claire ou sombre pour le public, sans changer la tablette (`proj_theme`).
 - (v9.3) Par page aussi : « ⏱ Durée… » (le texte monte doucement pendant ce temps puis s'arrête sur les dernières lignes ;
   tourner la page passe toujours à la suite) et « 🚫 Rien » (`secs` et `text` vide dans `proj_song_*`). « 📄 Importer les
   paroles… » lit un PDF ou un .txt (pages, ou lignes `---`), « ✎ Tout le texte… » édite toutes les pages d'un bloc.
@@ -213,7 +214,10 @@ Les mêmes paroles sur un autre appareil Android (téléphone, boîtier en HDMI)
 **mode télé** (v9.4), sur le même Wi-Fi (celui de l'ESP32 convient : il ne fait que transmettre).
 - Accueil → **📺 Télé** : activer l'envoi, chercher l'écran, voir s'il répond, démarrer ou écran noir, textes d'essai,
   « 🩺 Vérifier la liaison » (dit si l'appareil est absent, si l'app n'y est pas ouverte ou si le Wi-Fi bloque). Désactivé par défaut.
-- Un seul thread de priorité basse, séparé des lumières et de la lecture ; seule la dernière page compte ; délais courts.
+- Deux threads de priorité basse, séparés des lumières et de la lecture ; seule la dernière page compte.
+- (v9.7) Conçu pour un Wi-Fi qui perd des paquets : la page part sur sa propre connexion sans attendre les images, sans réponse
+  dans le délai habituel on recommence aussitôt, une image bloquée est coupée et reprend où elle en était, les 3 pages suivantes sont envoyées d'avance, et le Wi-Fi de la
+  tablette reste éveillé pendant la lecture. « Vérifier la liaison » mesure 20 allers-retours. Essais : `BadLinkTest.kt`.
 - Peu d'octets : texte compressé (gzip) envoyé une fois par page, images en WebP 1280 × 720 envoyées une seule fois,
   puis une question de quelques octets toutes les 5 s. Protocole décrit en tête de `TvClient.kt`.
 - Clés `tv_on`, `tv_host`.
