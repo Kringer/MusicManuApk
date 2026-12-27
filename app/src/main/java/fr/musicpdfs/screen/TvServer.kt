@@ -32,7 +32,7 @@ data class Show(
  *    (compressé en gzip ou non) ;
  *  - PUT /img/<id> : une image (gardée en mémoire) ; POST /clear : lecture terminée ;
  *  - GET /beat/<key> → {same} : cette page est-elle toujours celle en cours ;
- *  - POST /screen {on} : démarrer l'affichage, ou écran noir ; GET /ping → {app, name, state}.
+ *  - POST /screen {on} : démarrer l'affichage, ou écran noir ; POST /turn → {turn} : sens suivant ; GET /ping → {app, name, state}.
  * Évolution : champ inconnu ignoré, champ absent = valeur par défaut, commande inconnue = 404 ; on ajoute des champs sans
  * jamais changer le sens d'un champ existant (règle détaillée dans TvClient.kt).
  * Et répond à la recherche « MUSICMANU-TV? » (UDP 8766). Rien n'est enregistré sur l'appareil.
@@ -46,6 +46,8 @@ class TvServer(
     private val state: () -> String = { "show" },
     /** Affichage démarré ou mis au noir depuis la tablette (sur un thread du réseau). */
     private val onScreen: (Boolean) -> Unit = {},
+    /** Tourner l'image d'un cran ; renvoie le nom du nouveau sens (sur un thread du réseau). */
+    private val onTurn: () -> String = { "" },
     /** Nouveau contenu ou image arrivée (sur un thread du réseau). [elapsedMs] : temps déjà passé sur cette page. */
     private val onShow: (Show, elapsedMs: Long) -> Unit
 ) {
@@ -186,6 +188,7 @@ class TvServer(
         method == "GET" && path == "/ping" -> JSONObject().put("app", APP).put("name", name).put("version", 1).put("state", state()).toString()
         method == "GET" && path.startsWith("/beat/") -> JSONObject().put("same", synchronized(lock) { show?.key == path.drop(6) }).toString()
         method == "POST" && path == "/screen" -> { onScreen(json(body).optBoolean("on", true)); "{}" }
+        method == "POST" && path == "/turn" -> JSONObject().put("turn", onTurn()).toString()
         method == "POST" && path == "/clear" -> { apply(Show("", "", 0, null, null), 0); "{}" }
         method == "POST" && path == "/show" -> {
             val o = json(body)

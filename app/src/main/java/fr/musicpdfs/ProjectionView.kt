@@ -72,17 +72,18 @@ class ProjectionView(ctx: Context) : View(ctx) {
         fillLayout = null; strokeLayout = null
         if (text.isEmpty() || w <= 0 || h <= 0) return
         val maxW = (w * 0.92f).toInt()
+        val m = minOf(w, h).toFloat() // écran en portrait : la largeur commande
         val longestWord = text.split(Regex("\\s+")).maxByOrNull { it.length } ?: ""
         // Tout le texte tient dans l'écran
-        var size = largest(8f, h / 7f) { s ->
+        var size = largest(8f, m / 7f) { s ->
             fill.textSize = s
             fill.measureText(longestWord) <= maxW && makeLayout(text, fill, maxW).height <= h * 0.9f
         }
         if (secs > 0) {
             // Défilement : gros, et sans couper les lignes si possible
             val lines = text.lines()
-            val big = largest(h / 14f, h / 9f) { s -> fill.textSize = s; lines.all { fill.measureText(it) <= maxW } }
-            size = maxOf(size, minOf(big, largest(8f, h / 9f) { s -> fill.textSize = s; fill.measureText(longestWord) <= maxW }))
+            val big = largest(m / 14f, m / 9f) { s -> fill.textSize = s; lines.all { fill.measureText(it) <= maxW } }
+            size = maxOf(size, minOf(big, largest(8f, m / 9f) { s -> fill.textSize = s; fill.measureText(longestWord) <= maxW }))
         }
         fill.textSize = size
         stroke.textSize = size

@@ -21,7 +21,7 @@ class ConfigActivity : Activity() {
         build()
     }
 
-    override fun onStart() { super.onStart(); Receiver.enter(this, "home", { _, _ -> }, {}) }
+    override fun onStart() { super.onStart(); Receiver.enter(this, "home", { _, _ -> }, {}, { build() }) }
     override fun onStop() { super.onStop(); Receiver.leave(this) }
 
     private fun name(list: List<Pair<String, String>>, v: String) = list.first { it.first == v }.second
@@ -31,6 +31,10 @@ class ConfigActivity : Activity() {
         col.removeAllViews()
         col.put(label("⚙  Configuration", 24f, bold = true))
         col.put(card("▶  Voir le résultat", "Ouvre le Show") { startActivity(Intent(this, ShowActivity::class.java)) })
+
+        col.put(card("🔄  Sens de l'écran", s.turnLabel + ". Aussi pendant le Show : toucher l'écran, ou OK sur la télécommande") {
+            choose("Sens de l'écran (pendant le Show)", s.turns, s.turn) { s.put(Settings.TURN, it) }
+        })
 
         col.addView(section("Pendant les paroles"))
         col.put(card("Fond derrière les paroles", name(Settings.SOURCES, s.behind)) { choose("Fond derrière les paroles", Settings.SOURCES, s.behind) { s.put(Settings.BEHIND, it) } })

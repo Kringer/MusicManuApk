@@ -28,7 +28,7 @@ class ScreenHomeActivity : Activity() {
         val col = column()
         col.put(label("MusicManu, mode télé", 28f, bold = true))
         col.put(label("version ${packageManager.getPackageInfo(packageName, 0).versionName}", 13f, SUB))
-        val show = card("▶  Show", "Plein écran : attend la tablette et affiche les paroles", true) { openShow() }
+        val show = card("▶  Show", "Plein écran : attend la tablette et affiche les paroles. Toucher l'écran (ou OK) pour le tourner", true) { openShow() }
         col.put(show)
         col.put(card("⚙  Configuration", "Fond derrière les paroles, photos, vidéos et logo avant et après le show", true) {
             startActivity(Intent(this, ConfigActivity::class.java))
