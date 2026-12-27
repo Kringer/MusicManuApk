@@ -134,7 +134,7 @@ class WorkshopView(ctx: Context) : View(ctx) {
                 if (m.isNotEmpty()) c.drawText(m, cx + cell / 2 - context.dpf(6f), cy - cell / 2 + context.dpf(10f), mark)
                 // nom de l'effet sous la LED
                 fxText.color = if (fx[g] == Lights.FX_FIXED) SUB_COLOR else TEXT_COLOR
-                c.drawText(fxName(fx[g]) + if (fx[g] != Lights.FX_FIXED) " · ${speed[g]}" else "", cx, cy + cell / 2 + context.dpf(11f), fxText)
+                c.drawText(fxName(fx[g]) + if (fx[g] != Lights.FX_FIXED && fx[g] != Lights.FX_AUTO) " · ${speed[g]}" else "", cx, cy + cell / 2 + context.dpf(11f), fxText)
             }
         }
         // animation tant qu'un effet tourne et que l'atelier est affiché
@@ -202,11 +202,11 @@ class WorkshopView(ctx: Context) : View(ctx) {
         /** Petit repère de l'effet sur la LED. */
         fun fxName(f: String) = when (f) {
             Lights.FX_BLINK -> "Clignote"; Lights.FX_STROBE -> "Flash"; Lights.FX_PULSE -> "Respire"; Lights.FX_RAINBOW -> "Arc-en-ciel"
-            Lights.FX_CHASE -> "Chenillard"; Lights.FX_MUSIC -> "Musique"; else -> "Fixe"
+            Lights.FX_CHASE -> "Chenillard"; Lights.FX_MUSIC -> "Musique"; Lights.FX_AUTO -> "Auto"; else -> "Fixe"
         }
         fun fxMark(f: String) = when (f) {
             Lights.FX_BLINK -> "✦"; Lights.FX_STROBE -> "⚡"; Lights.FX_PULSE -> "〰"; Lights.FX_RAINBOW -> "🌈"
-            Lights.FX_CHASE -> "➜"; Lights.FX_MUSIC -> "🎵"; else -> ""
+            Lights.FX_CHASE -> "➜"; Lights.FX_MUSIC -> "🎵"; Lights.FX_AUTO -> "🤖"; else -> ""
         }
     }
 

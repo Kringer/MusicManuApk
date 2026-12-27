@@ -240,6 +240,9 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   répété le long de chaque appareil ; clé `pat` de l'ambiance. Les effets (clignotement, flash…) s'appliquent au motif.
 - **Configurations enregistrées** (clé `dmx_profiles`) : boîtier + univers + appareils gardés sous un nom, à reprendre
   d'un appui (changement de salle ou de boîtier).
+- (v9.0) **Mode musique des appareils** (rôle de canal `auto`, valeur `autoval`) : profil **CLB2.4 en 7 canaux**.
+  « 🤖 Auto » dans le lecteur (toutes les barres, ou une par une), effet « 🤖 Auto » par LED dans l'atelier,
+  case dans une ambiance ; couleurs à 0 et canal auto à sa valeur. ⬛ Noir reprend toujours la main.
 - (v8.9) Profil **Stairville CLB2.4 Compact LED PAR, mode 14 canaux** (intensité + 4 × RVB + strobo).
 - (v8.8) **Fondu entre ambiances** (`dmx_fade_ms`, réglage dans DMX ; boutons d'effet et Noir instantanés),
   **vitesse par LED** (`ledSpeed`, « ⏩ Vitesse » sur la sélection) et **📋 Modèles** de l'atelier (`WorkshopTemplates`,

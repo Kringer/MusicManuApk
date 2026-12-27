@@ -240,6 +240,11 @@ class LightsActivity : Activity() {
                 val f = Lights.EFFECTS[i]
                 for (g in ws.selected) ws.fx[g] = f
                 if (f == Lights.FX_MUSIC) askMic()
+                if (f == Lights.FX_AUTO) {
+                    val noAuto = ws.selected.filter { g -> ws.rig.patches.none { p -> g in p.first until p.first + p.device.count && p.device.hasAuto } }
+                    if (noAuto.isNotEmpty()) toast("LED " + noAuto.sorted().joinToString(", ") { (it + 1).toString() } +
+                        " : cet appareil n'a pas de mode musique déclaré (canal « auto »), il restera fixe dans cette couleur.")
+                }
                 if (f == Lights.FX_CHASE && ws.selected.size == 1)
                     toast("Chenillard : il passe d'une LED « chenillard » à la suivante. Seule, elle clignote : choisissez-en plusieurs.")
                 ws.selected.clear(); workshopInfo(); workshopLive()
@@ -354,7 +359,7 @@ class LightsActivity : Activity() {
             val list = Lights.scenes(this)
             val old = list.firstOrNull { it.id == wsSceneId }
             val sc = workshopScene().apply { id = if (asNew || wsSceneId == null) Lights.newSceneId() else wsSceneId!!; this.name = n
-                if (old != null && !asNew) { w = old.w; dim = old.dim; dot = old.dot; onMs = old.onMs; offMs = old.offMs } }
+                if (old != null && !asNew) { w = old.w; dim = old.dim; dot = old.dot; onMs = old.onMs; offMs = old.offMs; auto = old.auto } }
             val i = list.indexOfFirst { it.id == sc.id }
             if (i >= 0) list[i] = sc else list.add(sc)
             Lights.saveScenes(this, list)
@@ -779,6 +784,11 @@ class LightsActivity : Activity() {
                 .setNegativeButton("Annuler", null).show()
         }
         box.addView(msBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        if (Lights.hasAutoDevice(this)) box.addView(CheckBox(this).apply {
+            text = "🤖 Les barres à mode musique se débrouillent seules (les autres appareils prennent cette ambiance)"
+            setTextColor(TEXT_COLOR); isChecked = s.auto
+            setOnCheckedChangeListener { _, c -> s.auto = c; live() }
+        })
         box.addView(CheckBox(this).apply {
             text = "Pastille dans le lecteur"; setTextColor(TEXT_COLOR); isChecked = s.dot
             setOnCheckedChangeListener { _, c -> s.dot = c }

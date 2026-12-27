@@ -341,4 +341,52 @@ class LightsRigTest {
         assertEquals(listOf(0, 0, 255), (47..49).map { u(f[it]) })   // 2e CLB2.4, PAR 1 bleu
         assertEquals(255, u(f[46])); assertEquals(0, u(f[59]))       // intensité à fond, strobo à 0
     }
+
+    private fun clb24x7(id: String): Lights.Device {
+        val prof = Lights.DEVICE_PROFILES.first { it.label.contains("CLB2.4") && it.label.contains("7 canaux") }
+        return Lights.Device(id, id, Lights.KIND_BAR, Lights.parseLayout(prof.seg), count = prof.count,
+            head = Lights.parseRoles(prof.head), tail = Lights.parseRoles(prof.tail))
+    }
+
+    @Test fun clb24SevenChannelsColourAndAuto() {
+        // ordre de Manu : CLB2.4, PAR, PAR, CLB2.4 (7 canaux) → adresses 1, 8, 11, 14
+        val devs = listOf(clb24x7("g"), Lights.Device("p1", "PAR 1", layout = listOf("r", "g", "b")),
+            Lights.Device("p2", "PAR 2", layout = listOf("r", "g", "b")), clb24x7("d"))
+        val rig = Lights.buildRig(devs, 0)
+        assertEquals(listOf(1, 8, 11, 14), rig.patches.map { it.address })
+        assertEquals(7, rig.patches[0].device.channels); assertTrue(rig.patches[0].device.hasAuto)
+        val pink = Lights.Scene("p", "Rose", 255, 30, 120)
+        var f = pink.frame(0.0, rig, 100)[0]!!
+        assertEquals(listOf(255, 255, 30, 120, 0, 0, 0), (0 until 7).map { u(f[it]) })      // je pilote : couleur, programme 0
+        // barre 1 en mode musique (Atelier), PAR bleu / rouge, barre 2 pilotée
+        val s = Lights.Scene("m", "Mix", 0, 0, 0, chain = true, pattern = listOf(0xFFFFFF, 0x0000FF, 0xFF0000, 0x00FF00),
+            ledFx = mapOf(0 to Lights.FX_AUTO))
+        f = s.frame(0.0, rig, 100)[0]!!
+        assertEquals(listOf(255, 0, 0, 0, 255, 0, 0), (0 until 7).map { u(f[it]) })          // barre 1 : se débrouille
+        assertEquals(listOf(0, 0, 255), (7..9).map { u(f[it]) })                              // PAR 1 bleu
+        assertEquals(listOf(255, 0, 0), (10..12).map { u(f[it]) })                            // PAR 2 rouge
+        assertEquals(listOf(255, 0, 255, 0, 0, 0, 0), (13..19).map { u(f[it]) })             // barre 2 : verte, pilotée
+        try {
+            Lights.autoDevices = setOf("d")                                                    // depuis le lecteur : barre 2 rendue
+            f = pink.frame(0.0, rig, 100)[0]!!
+            assertEquals(255, u(f[17])); assertEquals(listOf(0, 0, 0), (14..16).map { u(f[it]) })
+            assertEquals(0, u(f[4])); assertEquals(255, u(f[1]))                              // barre 1 reste à moi
+            Lights.autoAll = true
+            f = Lights.Scene(Lights.OFF, "Noir", 0, 0, 0, dim = 0).frame(0.0, rig, 100)[0]!!                                     // Noir : jamais de mode musique
+            assertTrue((0 until 20).all { f[it].toInt() == 0 || it == 0 || it == 13 })
+            assertEquals(0, u(f[4])); assertEquals(0, u(f[17]))
+        } finally { Lights.autoAll = false; Lights.autoDevices = emptySet() }
+    }
+
+    @Test fun twoLedsAlternateWithChase() {
+        // barre rouge et barre bleue qui clignotent en alternance, PAR fixes
+        val devs = listOf(clb24x7("g"), Lights.Device("p1", "PAR 1", layout = listOf("r", "g", "b")), clb24x7("d"))
+        val rig = Lights.buildRig(devs, 0)
+        val s = Lights.Scene("a", "Alterne", 0, 0, 0, effect = Lights.FX_CHASE, speed = 1, chain = true,
+            pattern = listOf(0xFF0000, 0xFFFFFF, 0x0000FF), still = setOf(1))
+        val a = s.frame(0.2, rig, 100)[0]!!; val b = s.frame(2.5, rig, 100)[0]!!
+        assertEquals(255, u(a[1])); assertEquals(0, u(a[13]))     // d'abord la rouge
+        assertEquals(0, u(b[1])); assertEquals(255, u(b[13]))     // puis la bleue
+        assertEquals(255, u(a[7])); assertEquals(255, u(b[7]))    // PAR fixe blanc
+    }
 }
