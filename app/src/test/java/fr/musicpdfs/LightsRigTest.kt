@@ -307,4 +307,38 @@ class LightsRigTest {
         assertEquals(setOf(2, 3), WorkshopTemplates.middle(6))
         assertEquals(listOf(0xFF0000, 0x00FF00), WorkshopTemplates.grad(2, listOf(0xFF0000, 0x00FF00)).toList())
     }
+
+    @Test fun clb24AddedAtTheEndKeepsTheRestInPlace() {
+        // CLB5 (26) + 2 PAR RVB (3) puis la CLB2.4 en 14 canaux : elle commence à 33, les autres ne bougent pas
+        val prof = Lights.DEVICE_PROFILES.first { it.label.startsWith("Stairville CLB2.4") }
+        val clb24 = Lights.Device("c", "CLB2.4", Lights.KIND_BAR, Lights.parseLayout(prof.seg), count = prof.count,
+            head = Lights.parseRoles(prof.head), tail = Lights.parseRoles(prof.tail))
+        val devs = listOf(clb5("a"), Lights.Device("p1", "PAR 1", layout = listOf("r", "g", "b")),
+            Lights.Device("p2", "PAR 2", layout = listOf("r", "g", "b")), clb24)
+        val rig = Lights.buildRig(devs, 0)
+        assertEquals(listOf(1, 27, 30, 33), rig.patches.map { it.address })
+        assertEquals(14, rig.patches[3].device.channels)
+        assertEquals(46, rig.patches[3].last)
+        val f = Lights.Scene("v", "Vert", 0, 255, 30).frame(0.0, rig, 100)[0]!!
+        assertEquals(listOf(255) + List(4) { listOf(0, 255, 30) }.flatten() + listOf(0), (32 until 46).map { u(f[it]) })
+        assertEquals(255, u(f[0])); assertEquals(listOf(0, 255, 30), (26..28).map { u(f[it]) })   // CLB5 et PAR 1 inchangés
+    }
+
+    @Test fun twoClb24BarsMakeSixteenLeds() {
+        val prof = Lights.DEVICE_PROFILES.first { it.label.startsWith("Stairville CLB2.4") }
+        fun bar(id: String) = Lights.Device(id, id, Lights.KIND_BAR, Lights.parseLayout(prof.seg), count = prof.count,
+            head = Lights.parseRoles(prof.head), tail = Lights.parseRoles(prof.tail))
+        val devs = listOf(clb5("a"), Lights.Device("p1", "PAR 1", layout = listOf("r", "g", "b")),
+            Lights.Device("p2", "PAR 2", layout = listOf("r", "g", "b")), bar("g"), bar("d"))
+        val rig = Lights.buildRig(devs, 0)
+        assertEquals(listOf(1, 27, 30, 33, 47), rig.patches.map { it.address })
+        assertEquals(60, rig.patches[4].last)
+        assertEquals(16, rig.units)
+        // à la suite : LED 13 à 16 = PAR de la 2e CLB2.4
+        val cols = List(16) { if (it >= 12) 0x0000FF else 0xFF0000 }
+        val f = Lights.Scene("x", "x", 0, 0, 0, pattern = cols, chain = true).frame(0.0, rig, 100)[0]!!
+        assertEquals(listOf(255, 0, 0), (33..35).map { u(f[it]) })   // 1re CLB2.4, PAR 1 rouge
+        assertEquals(listOf(0, 0, 255), (47..49).map { u(f[it]) })   // 2e CLB2.4, PAR 1 bleu
+        assertEquals(255, u(f[46])); assertEquals(0, u(f[59]))       // intensité à fond, strobo à 0
+    }
 }
