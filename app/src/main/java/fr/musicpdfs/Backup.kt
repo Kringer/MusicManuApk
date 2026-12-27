@@ -11,17 +11,26 @@ import java.util.zip.ZipOutputStream
 
 /**
  * Sauvegarde complète dans un seul fichier .zip :
- *   data.json        titres, setlists (et leur ordre), tags, contacts et leurs concerts, réglages
+ *   data.json        titres, setlists (et leur ordre), tags, contacts et leurs concerts, groupes, réglages
+ *                    (dont l'éclairage, les lumières et la projection de chaque titre : voir SettingsMerge)
  *   pdfs/...         tous les documents (PDF et images)
  *   backgrounds/...  les fonds d'écran importés
  *   contacts/...     photos et logos des contacts
+ *   bands/...        photos et logos des groupes
  * Le texte des PDF (recherche) n'est pas sauvegardé : il est relu automatiquement après l'import.
  */
 object Backup {
-    /** Tous les réglages (fond, taille, intensité, affichage par tag, groupes repliés…), avec leur type. */
-    private fun settingsJson(ctx: Context): JSONObject {
+    /** Tous les réglages (fond, éclairage, lumières et projection de chaque titre…), en valeurs simples. */
+    private fun settings(ctx: Context): Map<String, Any> {
+        val m = HashMap<String, Any>()
+        for ((k, v) in ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).all) if (v != null) m[k] = v
+        return m
+    }
+
+    /** Réglages avec leur type. */
+    private fun encode(m: Map<String, Any>): JSONObject {
         val o = JSONObject()
-        for ((k, v) in ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).all) {
+        for ((k, v) in m.toSortedMap()) {
             val e = when (v) {
                 is String -> JSONObject().put("s", v)
                 is Int -> JSONObject().put("i", v)
@@ -36,30 +45,37 @@ object Backup {
         return o
     }
 
-    private fun restoreSettings(ctx: Context, s: JSONObject, replace: Boolean) {
-        val e = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
-        if (replace) e.clear()
-        val keys = s.keys()
-        while (keys.hasNext()) {
-            val k = keys.next()
+    private fun decode(s: JSONObject): Map<String, Any> {
+        val m = HashMap<String, Any>()
+        for (k in s.keys()) {
             val v = s.get(k)
             if (v is JSONObject) when {
-                v.has("s") -> e.putString(k, v.getString("s"))
-                v.has("i") -> e.putInt(k, v.getInt("i"))
-                v.has("b") -> e.putBoolean(k, v.getBoolean("b"))
-                v.has("l") -> e.putLong(k, v.getLong("l"))
-                v.has("f") -> e.putFloat(k, v.getDouble("f").toFloat())
-                v.has("set") -> {
-                    val a = v.getJSONArray("set")
-                    e.putStringSet(k, (0 until a.length()).map { a.getString(it) }.toSet())
-                }
-            } else when (v) { // ancien format (v2.1)
-                is String -> e.putString(k, v)
-                is Boolean -> e.putBoolean(k, v)
-                is Int -> e.putInt(k, v)
-            }
+                v.has("s") -> m[k] = v.getString("s")
+                v.has("i") -> m[k] = v.getInt("i")
+                v.has("b") -> m[k] = v.getBoolean("b")
+                v.has("l") -> m[k] = v.getLong("l")
+                v.has("f") -> m[k] = v.getDouble("f").toFloat()
+                v.has("set") -> { val a = v.getJSONArray("set"); m[k] = (0 until a.length()).map { a.getString(it) }.toSet() }
+            } else if (v is String || v is Boolean || v is Int) m[k] = v // ancien format (v2.1)
         }
-        e.apply()
+        return m
+    }
+
+    /** Réglages contenus dans une sauvegarde (null : aucun). */
+    private fun settingsOf(data: JSONObject): Map<String, Any>? =
+        (data.optJSONObject("settings") ?: data.optJSONObject("song_settings"))?.let { decode(it) }
+
+    private fun writeSettings(ctx: Context, m: Map<String, Any>) {
+        val e = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear()
+        for ((k, v) in m) when (v) {
+            is String -> e.putString(k, v)
+            is Int -> e.putInt(k, v)
+            is Boolean -> e.putBoolean(k, v)
+            is Long -> e.putLong(k, v)
+            is Float -> e.putFloat(k, v)
+            is Set<*> -> e.putStringSet(k, v.map { it.toString() }.toSet())
+        }
+        if (!e.commit()) throw java.io.IOException("les réglages n'ont pas pu être enregistrés")
     }
 
     class ExportResult(val bytes: Long, val problems: List<String>)
@@ -74,13 +90,20 @@ object Backup {
     fun buildFile(ctx: Context, dest: File, parts: Set<String> = ALL, progress: (Int, Int) -> Unit): Built {
         Store.init(ctx)
         val data = Store.exportJson()
-        data.put("settings", settingsJson(ctx))
+        val all = settings(ctx)
+        data.put("settings", encode(if (LIBRARY in parts) all else SettingsMerge.withoutSongs(all)))
+        // bibliothèque sans les réglages : les lumières et la projection des titres partent quand même avec eux
+        if (LIBRARY in parts && SETTINGS !in parts) data.put("song_settings", encode(SettingsMerge.forLibrary(all)))
         // export partiel : on ne garde que les parties choisies
         for ((part, keys) in KEYS) if (part !in parts) keys.forEach { data.remove(it) }
         data.put("parts", org.json.JSONArray(PART_ORDER.filter { it in parts }))
         fun dir(d: File, prefix: String) = d.listFiles()?.filter { it.isFile }?.map { prefix + it.name to it } ?: emptyList()
         val files = (if (LIBRARY in parts) dir(Store.pdfDir(), "pdfs/") else emptyList()) +
-            (if (SETTINGS in parts) dir(Backgrounds.dir(ctx), "backgrounds/") else emptyList()) +
+            dir(Backgrounds.dir(ctx), "backgrounds/").let { l ->
+                if (SETTINGS in parts) l
+                else if (LIBRARY in parts) SettingsMerge.projectionFiles(all).let { used -> l.filter { it.second.name in used } }
+                else emptyList()
+            } +
             (if (CONTACTS in parts) dir(Store.contactDir(), "contacts/") else emptyList()) +
             (if (BANDS in parts) dir(Store.bandDir(), "bands/") else emptyList())
         val sizes = files.associate { (name, f) -> name to f.length() }
@@ -187,7 +210,7 @@ object Backup {
         }
         val got = json
         if (got == null) return listOf("data.json absent")
-        for (key in listOf("songs", "setlists", "tags", "song_tags", "contacts", "contact_events", "bands", "settings")) {
+        for (key in listOf("songs", "setlists", "tags", "song_tags", "contacts", "contact_events", "bands", "settings", "song_settings")) {
             if (expected.opt(key)?.toString() != got.opt(key)?.toString()) problems.add("données « $key » différentes")
         }
         for ((name, size) in files) {
@@ -227,18 +250,18 @@ object Backup {
             ?: (ALL - BANDS + (if (data.has("bands")) setOf(BANDS) else emptySet()))
 
     fun partLabel(p: String) = when (p) {
-        LIBRARY -> "📚 Bibliothèque et setlists"; CONTACTS -> "👥 Contacts"; AGENDA -> "📅 Concerts (agenda)"; BANDS -> "🎸 Groupes"; else -> "⚙ Réglages et fonds d'écran"
+        LIBRARY -> "📚 Bibliothèque et setlists"; CONTACTS -> "👥 Contacts"; AGENDA -> "📅 Concerts (agenda)"; BANDS -> "🎸 Groupes"; else -> "⚙ Réglages, éclairage et fonds d'écran"
     }
 
     /** Fenêtre « Que voulez-vous exporter ? » (cases à cocher, tout coché par défaut). */
     fun chooseParts(a: android.app.Activity, title: String, onOk: (Set<String>) -> Unit) {
         Store.init(a)
         val detail = mapOf(
-            LIBRARY to "${Store.librarySongs().size} documents, ${Store.setlists.size} setlists, ${Store.tags.size} tags",
+            LIBRARY to "${Store.librarySongs().size} documents, ${Store.setlists.size} setlists, ${Store.tags.size} tags, avec les lumières et la projection des titres",
             CONTACTS to "${Store.contacts.size} contacts : photos, logos, statuts, badges, relances",
             AGENDA to "${Store.contactEvents.size} concerts : cachets, paiements, groupes, setlists",
             BANDS to "${Store.bands.size} groupes : membres, photos, notes, statuts, tarifs, liens",
-            SETTINGS to "fond d'écran, lecteur, relances…"
+            SETTINGS to "boîtier, appareils, ambiances, scénarios, enchaînements, lecteur, fonds d'écran…"
         )
         val labels = PART_ORDER.map { "${partLabel(it)}  (${detail[it]})" }.toTypedArray()
         val checked = BooleanArray(PART_ORDER.size) { true }
@@ -259,6 +282,12 @@ object Backup {
         val tags get() = data.optJSONArray("tags")?.length() ?: 0
         val contacts get() = data.optJSONArray("contacts")?.length() ?: 0
         val bands get() = data.optJSONArray("bands")?.length() ?: 0
+        /** Titres dont le document n'est pas dans le fichier (sauvegarde incomplète ou abîmée). */
+        val missingDocs: List<String> by lazy {
+            val a = data.optJSONArray("songs") ?: org.json.JSONArray()
+            (0 until a.length()).map { a.getJSONObject(it) }
+                .filter { File(dir, "pdfs/${it.getString("id")}.${it.optString("kind", "pdf")}").length() == 0L }.map { it.optString("title") }
+        }
     }
 
     /** Décompresse une sauvegarde dans un dossier temporaire (thread d'arrière-plan). */
@@ -285,22 +314,28 @@ object Backup {
         return Content(dir, data)
     }
 
-    /** Applique une sauvegarde décompressée (thread d'arrière-plan ; appeler ensuite Store.reload()). */
-    fun apply(ctx: Context, c: Content, replace: Boolean) {
+    /**
+     * Applique une sauvegarde décompressée (thread d'arrière-plan ; appeler ensuite Store.reload()).
+     * Les fichiers actuels ne sont effacés qu'une fois les nouveaux en place.
+     * Renvoie le nom sous lequel le montage lumière d'avant a été gardé, s'il a changé.
+     */
+    fun apply(ctx: Context, c: Content, replace: Boolean): String? {
         val parts = partsOf(c.data)
-        if (replace) { // on ne remplace que les parties contenues dans le fichier
-            if (LIBRARY in parts) Store.pdfDir().listFiles()?.forEach { it.delete() }
-            if (SETTINGS in parts) Backgrounds.dir(ctx).listFiles()?.forEach { it.delete() }
-            if (CONTACTS in parts) Store.contactDir().listFiles()?.forEach { it.delete() }
-            if (BANDS in parts) Store.bandDir().listFiles()?.forEach { it.delete() }
+        // calculés avant de toucher à quoi que ce soit : une sauvegarde illisible ne change rien
+        val merged = settingsOf(c.data)?.let {
+            val day = java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.FRANCE).format(java.util.Date())
+            SettingsMerge.merge(settings(ctx), it, replace, LIBRARY in parts, SETTINGS in parts, Lights.defaultLooks(), "Avant import du $day")
         }
         Store.importJson(c.data, replace, parts)
-        moveAll(File(c.dir, "pdfs"), Store.pdfDir())
-        moveAll(File(c.dir, "backgrounds"), Backgrounds.dir(ctx))
-        moveAll(File(c.dir, "contacts"), Store.contactDir())
-        moveAll(File(c.dir, "bands"), Store.bandDir())
-        c.data.optJSONObject("settings")?.let { restoreSettings(ctx, it, replace) }
+        merged?.let { writeSettings(ctx, it.settings) }
+        moveAll(File(c.dir, "pdfs"), Store.pdfDir(), replace && LIBRARY in parts)
+        // réglages seuls : les images projetées par les titres de l'appareil restent
+        val keep = if (LIBRARY in parts) emptySet() else SettingsMerge.projectionFiles(settings(ctx))
+        moveAll(File(c.dir, "backgrounds"), Backgrounds.dir(ctx), replace && SETTINGS in parts, keep)
+        moveAll(File(c.dir, "contacts"), Store.contactDir(), replace && CONTACTS in parts)
+        moveAll(File(c.dir, "bands"), Store.bandDir(), replace && BANDS in parts)
         c.dir.deleteRecursively()
+        return merged?.savedRig
     }
 
     /** Après un import : compare l'application à la sauvegarde (données, fichiers, réglages). */
@@ -316,19 +351,19 @@ object Backup {
         if (replace) {
             for (key in keys) {
                 // même contenu, quel que soit l'ordre des lignes en base
-                val a = expected.optJSONArray(key)?.let { arr -> (0 until arr.length()).map { arr.getJSONObject(it).toString() }.sorted() } ?: emptyList()
-                val b = now.optJSONArray(key)?.let { arr -> (0 until arr.length()).map { arr.getJSONObject(it).toString() }.sorted() } ?: emptyList()
-                if (a != b) problems.add("« $key » différent de la sauvegarde")
+                if (differs(expected.optJSONArray(key), now.optJSONArray(key))) problems.add("« $key » différent de la sauvegarde")
             }
             val st = { o: JSONObject -> o.optJSONArray("song_tags")?.let { a -> (0 until a.length()).map { a.getJSONArray(it).toString() }.sorted() } ?: emptyList() }
             if (LIBRARY in parts && st(expected) != st(now)) problems.add("attributions de tags différentes")
-            val es = expected.optJSONObject("settings")
-            if (es != null && es.toString() != settingsJson(ctx).toString()) problems.add("réglages différents")
         } else {
             for (key in keys) {
                 val missing = ids(expected, key) - ids(now, key)
                 if (missing.isNotEmpty()) problems.add("${missing.size} élément(s) « $key » non importé(s)")
             }
+        }
+        settingsOf(expected)?.let { es ->
+            if (replace && LIBRARY in parts && SETTINGS in parts) { if (es != settings(ctx)) problems.add("réglages différents") }
+            else SettingsMerge.missing(settings(ctx), es).let { if (it > 0) problems.add("$it réglage(s) de lumière ou de projection non importé(s)") }
         }
         val songs = now.optJSONArray("songs") ?: org.json.JSONArray()
         for (i in 0 until songs.length()) {
@@ -339,12 +374,30 @@ object Backup {
         return problems
     }
 
-    private fun moveAll(from: File, to: File) {
+    /** Déplace les fichiers reçus ; [clean] : efface ensuite ceux qui n'en font pas partie (sauf [keep]). */
+    private fun moveAll(from: File, to: File, clean: Boolean, keep: Set<String> = emptySet()) {
         to.mkdirs()
+        val names = HashSet(keep)
         from.listFiles()?.forEach { f ->
+            names.add(f.name)
             val dest = File(to, f.name)
             dest.delete()
             if (!f.renameTo(dest)) { f.copyTo(dest, overwrite = true); f.delete() }
+        }
+        if (clean) to.listFiles()?.forEach { if (it.name !in names) it.delete() }
+    }
+
+    /** 250 (relu du fichier) et 250.0 (base) sont la même valeur. */
+    private fun value(v: Any?): String? = if (v is Number) v.toDouble().toString() else v?.toString()
+
+    /** Lignes de [expected] absentes ou différentes dans [now] ; un champ inconnu d'une ancienne sauvegarde est ignoré. */
+    private fun differs(expected: org.json.JSONArray?, now: org.json.JSONArray?): Boolean {
+        val e = expected ?: org.json.JSONArray(); val n = now ?: org.json.JSONArray()
+        if (e.length() != n.length()) return true
+        val byId = (0 until n.length()).map { n.getJSONObject(it) }.associateBy { it.optString("id") }
+        return (0 until e.length()).any { i ->
+            val a = e.getJSONObject(i); val b = byId[a.optString("id")]
+            b == null || a.keys().asSequence().any { k -> value(a.get(k)) != value(b.opt(k)) }
         }
     }
 }

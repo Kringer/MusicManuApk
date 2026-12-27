@@ -65,12 +65,13 @@ class SettingsActivity : Activity() {
         content.addView(smallHint("Ambiances des projecteurs LED (couleur, clignotement…) par titre ou à partir d'une page, envoyées en Wi-Fi à un boîtier Art-Net vers DMX. Le projecteur (2e écran) se règle depuis le lecteur.").apply { gravity = android.view.Gravity.START })
         val backupSection = section("Sauvegarde")
         content.addView(backupSection)
-        content.addView(smallHint("Exporte TOUT (documents, setlists et leur ordre, tags, contacts et leurs concerts, fonds d'écran, réglages) dans un seul fichier .zip, à réimporter sur une autre tablette ou un téléphone pour retrouver exactement la même chose."))
+        content.addView(smallHint("« Tout sauvegarder » met TOUT dans un seul fichier .zip : documents, setlists, tags, contacts, concerts, groupes, éclairage (boîtier, appareils, ambiances, scénarios, enchaînements, lumières de chaque titre), projection, fonds d'écran et réglages. « Restaurer » le reprend sur cet appareil ou sur un autre."))
         content.addView(smallHint(Stage.lastBackupLabel(this)).apply { setTextColor(TEXT_COLOR) })
         content.addView(buttonRow(
-            actionButton("📤 Exporter tout") { pickExport() },
-            actionButton("📥 Importer") { pickRestore() }
+            actionButton("💾 Tout sauvegarder", primary = true) { createBackup(Backup.ALL) },
+            actionButton("📥 Restaurer") { pickRestore() }
         ))
+        content.addView(buttonRow(actionButton("📤 Exporter une partie…") { pickExport() }))
         content.addView(smallHint("En Bluetooth, d'un appareil à l'autre sans fichier ni Internet : sur l'un « 📶 Recevoir », sur l'autre « 📲 Envoyer ». Les deux appareils doivent être associés en Bluetooth (une seule fois, dans les paramètres d'Android)."))
         content.addView(buttonRow(
             actionButton("📲 Envoyer") { BtTransfer.send(this) },
@@ -232,7 +233,10 @@ class SettingsActivity : Activity() {
 
     private var exportParts: Set<String> = Backup.ALL
 
-    private fun pickExport() = Backup.chooseParts(this, "Que voulez-vous exporter ?") { parts ->
+    private fun pickExport() = Backup.chooseParts(this, "Que voulez-vous exporter ?") { createBackup(it) }
+
+    /** Choix de l'emplacement du fichier, puis export des [parts]. */
+    private fun createBackup(parts: Set<String>) {
         exportParts = parts
         val date = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.FRENCH).format(java.util.Date())
         val what = if (parts == Backup.ALL) "sauvegarde" else parts.joinToString("-") {
@@ -291,15 +295,19 @@ class SettingsActivity : Activity() {
             runOnUiThread {
                 progress.dismiss()
                 if (content == null) { toast("Ce fichier n'est pas une sauvegarde MusicManu lisible."); return@runOnUiThread }
+                if (uri.scheme == "file") uri.path?.let { File(it).delete() } // reçu en Bluetooth : décompressé, plus utile
                 val parts = content.parts
+                val lost = content.missingDocs
+                val warning = if (lost.isEmpty()) "" else "\n\n⚠️ Sauvegarde incomplète, il manque ${lost.size} document(s) : " + lost.take(5).joinToString(", ") + (if (lost.size > 5) "…" else "")
                 val summary = parts.joinToString("\n") { "• " + Backup.partLabel(it) + when (it) {
                     Backup.LIBRARY -> " : ${content.songs} document(s), ${content.setlists} setlist(s), ${content.tags} tag(s)"
                     Backup.CONTACTS -> " : ${content.contacts} contact(s)"
                     Backup.AGENDA -> " : ${content.events} concert(s)"
                     Backup.BANDS -> " : ${content.bands} groupe(s)"
                     else -> ""
-                } }
-                val empty = Store.songs.isEmpty() && Store.setlists.isEmpty() && Store.tags.isEmpty() && Store.contacts.isEmpty()
+                } } + warning
+                val empty = Store.songs.isEmpty() && Store.setlists.isEmpty() && Store.tags.isEmpty() && Store.contacts.isEmpty() &&
+                    Store.contactEvents.isEmpty() && Store.bands.isEmpty()
                 val b = AlertDialog.Builder(this).setTitle("Importer la sauvegarde ?")
                 if (parts != Backup.ALL) {
                     // export partiel : seules ces parties sont touchées, le reste de l'application ne change pas
@@ -314,7 +322,7 @@ class SettingsActivity : Activity() {
                     b.setMessage("Contenu :\n$summary")
                         .setPositiveButton("Importer") { _, _ -> applyRestore(content, true) }
                 } else {
-                    b.setMessage("Contenu :\n$summary\n\n• Tout remplacer : l'application devient identique à la sauvegarde (le contenu actuel est effacé).\n• Fusionner : ajoute la sauvegarde au contenu actuel (les éléments identiques sont mis à jour).")
+                    b.setMessage("Contenu :\n$summary\n\n• Tout remplacer : l'application devient identique à la sauvegarde (le contenu actuel est effacé).\n• Fusionner : ajoute la sauvegarde au contenu actuel (les éléments identiques sont mis à jour). Vos ambiances, scénarios et enchaînements restent.")
                         .setPositiveButton("Tout remplacer") { _, _ ->
                             confirm("Effacer tout le contenu actuel et le remplacer par la sauvegarde ?", "Tout remplacer") { applyRestore(content, true) }
                         }
@@ -329,18 +337,21 @@ class SettingsActivity : Activity() {
         val progress = android.app.ProgressDialog(this).apply { setMessage("Import en cours…"); setCancelable(false); show() }
         Thread {
             val expected = content.data
-            val error = try { Backup.apply(this, content, replace); null } catch (e: Throwable) { e.message ?: e.toString() }
+            var savedRig: String? = null
+            val error = try { savedRig = Backup.apply(this, content, replace); null } catch (e: Throwable) { e.message ?: e.toString() }
             runOnUiThread {
                 progress.dismiss()
                 Store.reload()
                 Backgrounds.clearCache()
+                Lights.Output.reconfigure(this) // lumières en cours : avec les réglages importés
                 TextIndex.indexMissing(this)
                 val problems = if (error != null) listOf(error) else Backup.checkImported(this, expected, replace)
                 val msg = if (problems.isEmpty())
                     "✅ Sauvegarde importée et vérifiée : ${Store.librarySongs().size} document(s), ${Store.setlists.size} setlist(s), ${Store.tags.size} tag(s), ${Store.contacts.size} contact(s), ${Store.bands.size} groupe(s)." +
                         if (replace && content.parts == Backup.ALL) "\nL'application est identique à la sauvegarde." else ""
                 else "⚠️ Import terminé avec des différences :\n• " + problems.take(10).joinToString("\n• ")
-                AlertDialog.Builder(this).setMessage(msg).setPositiveButton("OK") { _, _ -> recreate() }.setCancelable(false).show()
+                val rig = savedRig?.let { "\n\n💡 Le boîtier et les appareils reçus remplacent les vôtres, qui restent disponibles dans Lumières › configurations enregistrées : « $it »." } ?: ""
+                AlertDialog.Builder(this).setMessage(msg + rig).setPositiveButton("OK") { _, _ -> recreate() }.setCancelable(false).show()
             }
         }.start()
     }

@@ -645,6 +645,11 @@ object Lights {
         Scene("chase", "Chenillard rouge", 255, 0, 0, effect = FX_CHASE, speed = 6, dot = false),
     )
 
+    /** Listes fournies avec l'app, en vigueur tant que l'utilisateur ne les a pas modifiées (import d'une sauvegarde). */
+    fun defaultLooks(): Map<String, String> = mapOf(
+        SettingsMerge.SCENES to JSONArray().apply { defaultScenes().forEach { put(it.toJson()) } }.toString(),
+        SettingsMerge.SEQS to JSONArray().apply { defaultSequences().forEach { put(it.toJson()) } }.toString())
+
     private val offScene = Scene(OFF, "Éteint (noir)", 0, 0, 0, dim = 0)
     /** Lumière toute prête : les barres à mode musique se débrouillent, les autres appareils s'éteignent. */
     const val AUTO_ID = "auto_bars"
