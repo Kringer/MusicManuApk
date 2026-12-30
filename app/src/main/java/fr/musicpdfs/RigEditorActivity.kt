@@ -589,31 +589,7 @@ class RigView(ctx: Context, private val devices: MutableList<Lights.Device>) : V
         // pictogramme selon le type
         val ix = r.left + context.dpf(10f); val iy = r.top + context.dpf(12f)
         val ih = context.dpf(28f)
-        fill.color = lit
-        when (d.kind) {
-            Lights.KIND_PAR -> {
-                val n = d.count.coerceIn(1, 4)
-                for (k in 0 until n) {
-                    fill.color = segColor(d, k, scenes, lit)
-                    c.drawCircle(ix + ih / 2 + k * (ih * 0.75f), iy + ih / 2, ih / 2 - context.dpf(1f), fill)
-                }
-            }
-            Lights.KIND_BAR -> {
-                val n = d.count.coerceIn(1, 24)
-                val w = context.dpf(88f)
-                val sw = w / n
-                for (k in 0 until n) {
-                    fill.color = segColor(d, k, scenes, lit)
-                    c.drawRoundRect(RectF(ix + k * sw + 1, iy + ih / 3, ix + (k + 1) * sw - 1, iy + ih * 2 / 3 + 2),
-                        context.dpf(2f), context.dpf(2f), fill)
-                }
-            }
-            Lights.KIND_LETTERS -> {
-                val lp = Paint(text).apply { color = lit; textSize = context.dpf(24f) }
-                c.drawText("ABC", ix, iy + ih - context.dpf(3f), lp)
-            }
-            else -> c.drawRoundRect(RectF(ix, iy, ix + ih, iy + ih), context.dpf(5f), context.dpf(5f), fill)
-        }
+        FixtureArt.draw(c, RectF(ix, r.top + context.dpf(7f), ix + context.dpf(88f), r.top + context.dpf(45f)), d.kind, d.name, d.count) { k -> segColor(d, k, scenes, lit) }
         if (scene != null && scene.effect != Lights.FX_FIXED) {
             val fx = when (scene.effect) { Lights.FX_BLINK -> "✱"; Lights.FX_STROBE -> "⚡"; Lights.FX_PULSE -> "∿"; Lights.FX_RAINBOW -> "🌈"; else -> "»" }
             c.drawText(fx, r.right - context.dpf(42f), iy + ih - context.dpf(6f), text)

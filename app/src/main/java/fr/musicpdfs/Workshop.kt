@@ -3,9 +3,12 @@ package fr.musicpdfs
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
+import android.text.TextUtils
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -31,19 +34,24 @@ class WorkshopView(ctx: Context) : View(ctx) {
     var onSelection: () -> Unit = {}
     var onMoved: () -> Unit = {}
 
-    private val cell = ctx.dpf(46f)
-    private val gap = ctx.dpf(6f)
-    private val pad = ctx.dpf(8f)
-    private val header = ctx.dpf(26f)
+    /** Tablette : le dessin est plus grand. */
+    private val zoom = if (ctx.isPhone) 1f else 1.35f
+    private fun u(v: Float) = context.dpf(v * zoom)
+    private val cell = u(46f)
+    private val gap = u(6f)
+    private val pad = u(8f)
+    /** Haut d'un bloc : dessin de l'appareil et son nom (c'est aussi la poignée pour le déplacer). */
+    private val header = u(38f)
     /** Place du nom de l'effet sous chaque LED. */
-    private val label = ctx.dpf(15f)
+    private val label = u(15f)
     private val selColor = 0xFF2196F3.toInt()
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-    private val title = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = TEXT_COLOR; textSize = ctx.dpf(13f); typeface = Typeface.DEFAULT_BOLD }
-    private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = ctx.dpf(13f); typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
-    private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = ctx.dpf(12f); textAlign = Paint.Align.CENTER }
-    private val fxText = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = ctx.dpf(10f); textAlign = Paint.Align.CENTER; color = SUB_COLOR }
+    private val art = RectF()
+    private val title = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = TEXT_COLOR; textSize = u(13f); typeface = Typeface.DEFAULT_BOLD }
+    private val num = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = u(13f); typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER }
+    private val mark = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = TEXT_COLOR; textSize = u(12f); textAlign = Paint.Align.CENTER }
+    private val fxText = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = u(10f); textAlign = Paint.Align.CENTER; color = SUB_COLOR }
 
     /** Charge le montage ; garde les couleurs déjà posées si le nombre de LED ne change pas. */
     fun setRig(list: MutableList<Lights.Device>, r: Lights.Rig) {
@@ -54,39 +62,96 @@ class WorkshopView(ctx: Context) : View(ctx) {
             speed = IntArray(r.units) { speed.getOrElse(it) { 5 } }
             selected.retainAll { it < r.units }
         }
+        blocks.clear()
         requestLayout(); invalidate()
     }
 
-    private fun perRow(d: Lights.Device) = d.count.coerceIn(1, if (d.count <= 12) 12 else 8)
-    private fun blockSize(d: Lights.Device): Pair<Float, Float> {
-        val per = perRow(d); val rows = (d.count + per - 1) / per
-        val w = maxOf(per * (cell + gap) - gap + pad * 2, context.dpf(110f))
-        return w to header + rows * (cell + label + gap) - gap + pad * 2
+    // ---------- place des appareils ----------
+
+    /** Cadre de chaque appareil à l'écran. */
+    private val blocks = HashMap<Lights.Device, RectF>()
+    private var blocksFor = 0L
+    /** Les appareils rangés en lignes par l'atelier, parce que leurs places enregistrées se chevaucheraient. */
+    private var flowed = false
+
+    private fun perRow(d: Lights.Device, w: Int = width): Int {
+        val fit = ((w - pad * 4 + gap) / (cell + gap)).toInt().coerceAtLeast(1) // jamais plus large que l'écran
+        return d.count.coerceIn(1, minOf(fit, if (d.count <= 12) 12 else 8))
     }
-    private fun blockRect(d: Lights.Device): RectF {
-        val (w, h) = blockSize(d)
-        val x = pad + d.x * (width - w - pad * 2).coerceAtLeast(0f)
-        val y = pad + d.y * (height - h - pad * 2).coerceAtLeast(0f)
-        return RectF(x, y, x + w, y + h)
+    private fun artWidth(d: Lights.Device) = u(if (d.kind == Lights.KIND_BAR) 58f else 34f)
+    private fun blockSize(d: Lights.Device, w: Int = width): Pair<Float, Float> {
+        val per = perRow(d, w); val rows = (d.count + per - 1) / per
+        val need = pad * 3 + artWidth(d) + minOf(title.measureText("⠿ " + d.name), u(150f))
+        return maxOf(per * (cell + gap) - gap + pad * 2, need).coerceAtMost((w - pad * 2).coerceAtLeast(1f)) to header + rows * (cell + label + gap) - gap + pad * 2
     }
+
+    /** Appareils en lignes, de haut en bas puis de gauche à droite ; chaque ligne remplit la largeur. Renvoie la hauteur utilisée. */
+    private fun flow(w: Int, out: MutableMap<Lights.Device, RectF>): Float {
+        var y = pad; val line = ArrayList<Lights.Device>(); var used = 0f
+        fun flush() {
+            if (line.isEmpty()) return
+            val extra = (w - pad * 2 - used).coerceAtLeast(0f) / line.size
+            val h = line.maxOf { blockSize(it, w).second }; var x = pad
+            for (d in line) { val bw = blockSize(d, w).first + extra; out[d] = RectF(x, y, x + bw, y + h); x += bw + pad }
+            y += h + pad; line.clear(); used = 0f
+        }
+        for (d in rig.patches.map { it.device }.sortedWith(compareBy({ Math.round(it.y * 8) }, { it.x }))) {
+            val bw = blockSize(d, w).first
+            if (line.isNotEmpty() && used + pad + bw > w - pad * 2) flush()
+            used += bw + if (line.isEmpty()) 0f else pad
+            line.add(d)
+        }
+        flush()
+        return y
+    }
+
+    private fun place() {
+        val key = width.toLong() shl 32 or height.toLong()
+        if (blocks.isNotEmpty() && blocksFor == key) return
+        blocks.clear(); blocksFor = key
+        val all = rig.patches.map { it.device }
+        for (d in all) {
+            val (w, h) = blockSize(d)
+            val x = pad + d.x * (width - w - pad * 2).coerceAtLeast(0f)
+            val y = pad + d.y * (height - h - pad * 2).coerceAtLeast(0f)
+            blocks[d] = RectF(x, y, x + w, y + h)
+        }
+        flowed = all.indices.any { i -> (i + 1 until all.size).any { j -> RectF.intersects(blocks[all[i]]!!, blocks[all[j]]!!) } }
+        if (flowed) { blocks.clear(); flow(width, blocks) }
+    }
+    private fun blockRect(d: Lights.Device): RectF { place(); return blocks[d] ?: RectF() }
+
+    /** Place enregistrée (entre 0 et 1) d'après le cadre à l'écran. */
+    private fun store(d: Lights.Device) {
+        val r = blocks[d] ?: return; val (w, h) = blockSize(d)
+        d.x = ((r.left - pad) / (width - w - pad * 2).coerceAtLeast(1f)).coerceIn(0f, 1f)
+        d.y = ((r.top - pad) / (height - h - pad * 2).coerceAtLeast(1f)).coerceIn(0f, 1f)
+    }
+
     private fun ledCenter(p: Lights.Patch, k: Int): Pair<Float, Float> {
         val r = blockRect(p.device); val per = perRow(p.device)
         val col = k % per; val row = k / per
-        return (r.left + pad + col * (cell + gap) + cell / 2) to (r.top + header + pad + row * (cell + label + gap) + cell / 2)
+        val left = r.centerX() - (per * (cell + gap) - gap) / 2
+        return (left + col * (cell + gap) + cell / 2) to (r.top + header + pad / 2 + row * (cell + label + gap) + cell / 2)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        // assez haut pour empiler les appareils, au moins la place donnée
-        val need = (devices.sumOf { blockSize(it).second.toDouble() } + pad * (devices.size + 1)).toInt()
-        val h = maxOf(need, MeasureSpec.getSize(heightMeasureSpec), context.dpf(240f).toInt())
-        setMeasuredDimension(w, h)
+        // assez haut pour ranger tous les appareils, au moins la place donnée
+        setMeasuredDimension(w, maxOf(flow(w, HashMap()).toInt() + 1, MeasureSpec.getSize(heightMeasureSpec), context.dp(if (context.isPhone) 120 else 240)))
+    }
+
+    /** Couleur vue à cet instant : l'effet de la LED appliqué (clignote, respire, arc-en-ciel…). Noir = éteinte. */
+    private fun shown(g: Int, scene: Lights.Scene?, t: Double): Int {
+        val base = colors.getOrElse(g) { 0 }
+        if (base == 0) return Color.BLACK
+        if (scene == null) return base or 0xFF000000.toInt()
+        val st = Lights.ledState(scene, t, g, g, rig.units, 100); val lv = st.level.coerceIn(0f, 1f)
+        return Color.rgb(Math.round(st.rgb[0] * lv), Math.round(st.rgb[1] * lv), Math.round(st.rgb[2] * lv))
     }
 
     override fun onDraw(c: Canvas) {
         super.onDraw(c)
-        fill.color = 0xCC0C0C0C.toInt()
-        c.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), context.dpf(12f), context.dpf(12f), fill)
         if (rig.patches.isEmpty()) {
             num.color = SUB_COLOR
             c.drawText("Aucun appareil : ajoutez-les dans l'onglet DMX › Appareils.", width / 2f, height / 2f, num)
@@ -94,47 +159,52 @@ class WorkshopView(ctx: Context) : View(ctx) {
         }
         val scene = sceneOf?.invoke()
         val t = (android.os.SystemClock.elapsedRealtime() - t0) / 1000.0
-        val rad = cell / 2 - context.dpf(5f)
+        val rad = cell / 2 - u(5f); val round = u(14f)
         for (p in rig.patches) {
             val d = p.device
             val r = blockRect(d)
-            fill.color = if (d === dragging) 0xFF2A2A2A.toInt() else CARD
-            c.drawRoundRect(r, context.dpf(12f), context.dpf(12f), fill)
-            stroke.color = 0xFF4A4A4A.toInt(); stroke.strokeWidth = context.dpf(1.5f)
-            c.drawRoundRect(r, context.dpf(12f), context.dpf(12f), stroke)
-            c.drawText("⠿ " + d.name, r.left + pad, r.top + context.dpf(18f), title)
+            val live = (0 until d.count).any { p.first + it in selected }
+            fill.shader = LinearGradient(0f, r.top, 0f, r.bottom, if (d === dragging) 0xFF343B47.toInt() else PANEL_TOP, PANEL_BOTTOM, Shader.TileMode.CLAMP)
+            c.drawRoundRect(r, round, round, fill)
+            fill.shader = null
+            // cadre vert : l'appareil contient des LED choisies
+            if (live) { stroke.color = 0x4034D97B; stroke.strokeWidth = u(5f); c.drawRoundRect(r, round, round, stroke) }
+            stroke.color = if (live) 0xFF34D97B.toInt() else 0xFF55657C.toInt(); stroke.strokeWidth = u(1.5f)
+            c.drawRoundRect(r, round, round, stroke)
+            val aw = artWidth(d)
+            art.set(r.left + pad, r.top + u(5f), r.left + pad + aw, r.top + u(37f))
+            FixtureArt.draw(c, art, d.kind, d.name, d.count) { k -> shown(p.first + k, scene, t) }
+            val tx = r.left + pad * 2 + aw
+            c.drawText(TextUtils.ellipsize("⠿ " + d.name, title, r.right - pad - tx, TextUtils.TruncateAt.END).toString(), tx, r.top + u(26f), title)
             for (k in 0 until d.count) {
                 val g = p.first + k
                 if (g >= colors.size) break
                 val (cx, cy) = ledCenter(p, k)
                 val base = colors[g]
-                // couleur vue à cet instant : l'effet de la LED appliqué (clignote, respire, arc-en-ciel…)
-                val shown = if (scene != null && base != 0) {
-                    val st = Lights.ledState(scene, t, g, g, rig.units, 100)
-                    val lv = st.level.coerceIn(0f, 1f)
-                    Color.rgb(Math.round(st.rgb[0] * lv), Math.round(st.rgb[1] * lv), Math.round(st.rgb[2] * lv))
-                } else if (base == 0) 0xFF202020.toInt() else base or 0xFF000000.toInt()
-                fill.color = if (Color.red(shown) + Color.green(shown) + Color.blue(shown) < 24) 0xFF202020.toInt() else shown
+                val seen = shown(g, scene, t)
+                val lit = Color.red(seen) + Color.green(seen) + Color.blue(seen) >= 24
+                if (lit) { fill.color = withAlpha(seen, 60); c.drawCircle(cx, cy, rad + u(4f), fill) }
+                fill.color = if (lit) seen else 0xFF1A1D23.toInt()
                 c.drawCircle(cx, cy, rad, fill)
                 // liseré de la couleur choisie (visible même quand la LED est éteinte par l'effet)
-                stroke.color = if (base == 0) 0xFF555555.toInt() else base or 0xFF000000.toInt()
-                stroke.strokeWidth = context.dpf(2f)
+                stroke.color = if (base == 0) 0xFF6B7482.toInt() else base or 0xFF000000.toInt()
+                stroke.strokeWidth = u(2f)
                 c.drawCircle(cx, cy, rad, stroke)
                 if (g in selected) {
                     // sélection : anneau bleu détaché par un trait noir, lisible sur une LED blanche
-                    stroke.color = Color.BLACK; stroke.strokeWidth = context.dpf(3f)
-                    c.drawCircle(cx, cy, rad + context.dpf(2.5f), stroke)
-                    stroke.color = selColor; stroke.strokeWidth = context.dpf(3.5f)
-                    c.drawCircle(cx, cy, rad + context.dpf(5f), stroke)
+                    stroke.color = Color.BLACK; stroke.strokeWidth = u(3f)
+                    c.drawCircle(cx, cy, rad + u(2.5f), stroke)
+                    stroke.color = selColor; stroke.strokeWidth = u(3.5f)
+                    c.drawCircle(cx, cy, rad + u(5f), stroke)
                 }
                 val light = Color.red(fill.color) * 0.3 + Color.green(fill.color) * 0.59 + Color.blue(fill.color) * 0.11 > 150
                 num.color = if (light) Color.BLACK else Color.WHITE
-                c.drawText((g + 1).toString(), cx, cy + context.dpf(5f), num)
+                c.drawText((g + 1).toString(), cx, cy + u(5f), num)
                 val m = fxMark(fx[g])
-                if (m.isNotEmpty()) c.drawText(m, cx + cell / 2 - context.dpf(6f), cy - cell / 2 + context.dpf(10f), mark)
+                if (m.isNotEmpty()) c.drawText(m, cx + cell / 2 - u(6f), cy - cell / 2 + u(10f), mark)
                 // nom de l'effet sous la LED
                 fxText.color = if (fx[g] == Lights.FX_FIXED) SUB_COLOR else TEXT_COLOR
-                c.drawText(fxName(fx[g]) + if (fx[g] != Lights.FX_FIXED && fx[g] != Lights.FX_AUTO) " · ${speed[g]}" else "", cx, cy + cell / 2 + context.dpf(11f), fxText)
+                c.drawText(fxName(fx[g]) + if (fx[g] != Lights.FX_FIXED && fx[g] != Lights.FX_AUTO) " · ${speed[g]}" else "", cx, cy + cell / 2 + u(11f), fxText)
             }
         }
         // animation tant qu'un effet tourne et que l'atelier est affiché
@@ -174,9 +244,8 @@ class WorkshopView(ctx: Context) : View(ctx) {
                 if (!moved) return true
                 val d = dragging
                 if (d != null) {
-                    val (w, h) = blockSize(d)
-                    d.x = ((e.x - grabDx - pad) / (width - w - pad * 2).coerceAtLeast(1f)).coerceIn(0f, 1f)
-                    d.y = ((e.y - grabDy - pad) / (height - h - pad * 2).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                    blocks[d]?.let { r ->
+                        r.offsetTo((e.x - grabDx).coerceIn(pad, maxOf(pad, width - r.width() - pad)), (e.y - grabDy).coerceIn(pad, maxOf(pad, height - r.height() - pad))) }
                     invalidate()
                 } else if (downLed >= 0) {
                     // pinceau : chaque LED survolée s'ajoute à la sélection
@@ -187,13 +256,20 @@ class WorkshopView(ctx: Context) : View(ctx) {
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                if (dragging != null) { if (moved) onMoved(); dragging = null; invalidate() }
+                if (dragging != null) {
+                    if (moved) {
+                        // rangés en lignes : les autres gardent la place où on les voyait
+                        if (flowed) blocks.keys.toList().forEach { store(it) } else store(dragging!!)
+                        blocks.clear(); onMoved()
+                    }
+                    dragging = null; invalidate()
+                }
                 else if (!moved && downLed >= 0) { if (!selected.remove(downLed)) selected.add(downLed); invalidate(); performClick() }
                 else if (!moved && downLed < 0) { selected.clear(); invalidate() }
                 onSelection()
                 return true
             }
-            MotionEvent.ACTION_CANCEL -> { dragging = null; invalidate(); return true }
+            MotionEvent.ACTION_CANCEL -> { dragging = null; blocks.clear(); invalidate(); return true }
         }
         return super.onTouchEvent(e)
     }

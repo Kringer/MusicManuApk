@@ -29,13 +29,13 @@ class StatsActivity : Activity() {
         setupActionBar(true)
         filters = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(40)) }
-        setContentView(ScrollView(this).apply {
+        setContentView(BottomNav.under(this, ScrollView(this).apply {
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(filters)
                 addView(body)
             })
-        })
+        }, BottomNav.MORE))
     }
 
     override fun onResume() {

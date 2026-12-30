@@ -13,9 +13,11 @@ import android.view.View
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.HorizontalScrollView
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 
 /**
@@ -24,11 +26,17 @@ import android.widget.TextView
  */
 class LightsActivity : Activity() {
     private lateinit var status: TextView
+    private lateinit var sendCard: LinearLayout
+    private lateinit var sendTitle: TextView
+    private lateinit var sendIcon: ImageView
+    private lateinit var sendSwitch: Switch
     private lateinit var boxInfo: LinearLayout
     private lateinit var sceneList: LinearLayout
     private lateinit var seqList: LinearLayout
     private lateinit var scenarioList: LinearLayout
-    private lateinit var defaultBtn: android.widget.Button
+    private lateinit var defaultText: TextView
+    private lateinit var tabs: TabRow
+    private lateinit var masterBar: SeekBar
     private val main = Handler(Looper.getMainLooper())
     private val refreshStatus = object : Runnable {
         override fun run() { showStatus(); main.postDelayed(this, 1000) }
@@ -36,88 +44,57 @@ class LightsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "💡 Lumières (DMX / Art-Net)"
+        title = if (isPhone) "Lumières" else "Lumières (DMX / Art-Net)"
         setupActionBar(true)
-        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(40)) }
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(6), dp(10), dp(24)) }
+        fun gap(v: View, top: Int = 10) = content.addView(v, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) })
 
-        content.addView(smallHint("La tablette envoie les ambiances en Wi-Fi (protocole Art-Net) à un boîtier « Art-Net vers DMX », " +
-            "relié par câble DMX aux projecteurs LED. La tablette et le boîtier doivent être sur le même Wi-Fi. " +
-            "Choisissez ensuite une ambiance par titre ou « à partir de cette page » (bibliothèque ⋮ › 💡 Lumières, ou appui long dans le lecteur).")
-            .apply { gravity = Gravity.START })
-        content.addView(CheckBox(this).apply {
-            text = "Envoyer les ambiances aux lumières"
-            setTextColor(TEXT_COLOR); textSize = 16f
-            isChecked = Lights.enabled(context)
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            setOnCheckedChangeListener { _, c -> Lights.setEnabled(context, c); showStatus() }
-        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
-        status = subText().apply { setPadding(dp(18), dp(2), dp(18), dp(6)) }
-        content.addView(status)
-
-        content.addView(section("Boîtier et appareils"))
+        gap(buildSendCard(), 0)
         boxInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(boxInfo)
-        content.addView(section("Intensité générale"))
-        content.addView(SeekBar(this).apply {
-            max = 100; progress = Lights.master(context)
-            setPadding(dp(24), dp(12), dp(24), dp(12))
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) { if (fromUser) Lights.setMaster(context, p) }
-                override fun onStartTrackingTouch(sb: SeekBar) {}
-                override fun onStopTrackingTouch(sb: SeekBar) {}
-            })
+        gap(boxInfo, 4)
+
+        // intensité générale, et fondu entre deux ambiances (0 à 5 s par quarts de seconde)
+        gap(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = panel(); setPadding(dp(12), dp(8), dp(12), dp(8))
+            masterBar = sliderRow(this, R.drawable.ic_sun, "Intensité générale", 100, Lights.master(context), { "$it %" }) { Lights.setMaster(context, it) }
+            addView(View(context).apply { setBackgroundColor(PANEL_LINE) }, LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(6); bottomMargin = dp(6) })
+            sliderRow(this, R.drawable.ic_fade, "Fondu entre ambiances", 20, Lights.fadeMs(context) / 250,
+                { if (it == 0) "aucun" else String.format(java.util.Locale.FRANCE, "%.2f", it / 4.0).removeSuffix("0") + " s" }) { Lights.setFadeMs(context, it * 250) }
         })
 
-        // fondu entre deux ambiances (0 à 5 s par quarts de seconde)
-        content.addView(section("Fondu entre ambiances"))
-        val fadeLbl = smallHint("").apply { gravity = Gravity.START }
-        fun showFade(ms: Int) { fadeLbl.text = if (ms == 0) "Aucun : la lumière change d'un coup." else
-            "La lumière passe en douceur d'une ambiance à l'autre en " + String.format(java.util.Locale.FRANCE, "%.2f", ms / 1000.0).trimEnd('0').trimEnd(',') + " s. " +
-            "Les boutons d'effet et ⬛ Noir restent instantanés." }
-        showFade(Lights.fadeMs(this))
-        content.addView(SeekBar(this).apply {
-            max = 20; progress = Lights.fadeMs(context) / 250
-            setPadding(dp(24), dp(12), dp(24), dp(4))
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) { if (fromUser) { Lights.setFadeMs(context, p * 250); showFade(p * 250) } }
-                override fun onStartTrackingTouch(sb: SeekBar) {}
-                override fun onStopTrackingTouch(sb: SeekBar) {}
-            })
-        })
-        content.addView(fadeLbl)
-
-        content.addView(section("Ambiances"))
-        content.addView(smallHint("Appui sur une ambiance : la modifier. « ▶ » : l'envoyer tout de suite aux lumières pour voir.").apply { gravity = Gravity.START })
+        // trois listes, une à la fois
         sceneList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(sceneList)
-        content.addView(buttonRow(
-            actionButton("＋ Nouvelle ambiance", primary = true) { editScene(null) },
-            actionButton("⏹ Éteindre (noir)") { tryScene(Lights.OFF) }
-        ))
-        content.addView(section("Scénarios"))
-        content.addView(smallHint("Une ambiance par appareil : par exemple le PAR de gauche en rouge, la barre en bleu qui clignote, les lettres en rose. " +
-            "Un scénario se choisit comme une ambiance : pour un titre, à partir d'une page, dans un enchaînement ou d'un appui sur sa pastille.").apply { gravity = Gravity.START })
         scenarioList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(scenarioList)
-        content.addView(buttonRow(actionButton("＋ Nouveau scénario", primary = true) { RigEditorActivity.openScenario(this, null) }))
-        content.addView(section("Enchaînements"))
-        content.addView(smallHint("Des ambiances l'une après l'autre, chacune pendant sa durée, avec un fondu entre deux si vous voulez, en boucle ou non. " +
-            "Un enchaînement se choisit comme une ambiance : pour un titre, à partir d'une page, ou d'un appui sur sa pastille.").apply { gravity = Gravity.START })
         seqList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(seqList)
-        content.addView(buttonRow(actionButton("＋ Nouvel enchaînement", primary = true) { editSequence(null) }))
+        fun page(list: View, label: String, new: () -> Unit) = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(list)
+            addView(evenRow(listOf(iconButton(label, R.drawable.ic_plus, primary = true) { new() },
+                iconButton("Éteindre (noir)", R.drawable.ic_stop) { tryScene(Lights.OFF) }), 48), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+        val lists = listOf(page(sceneList, if (isPhone) "Ambiance" else "Nouvelle ambiance") { editScene(null) },
+            page(scenarioList, if (isPhone) "Scénario" else "Nouveau scénario") { RigEditorActivity.openScenario(this, null) },
+            page(seqList, if (isPhone) "Enchaînement" else "Nouvel enchaînement") { editSequence(null) })
+        fun showList(i: Int) = lists.forEachIndexed { k, v -> v.visibility = if (k == i) View.VISIBLE else View.GONE }
+        gap(TextTabs(this, listOf("Ambiances", "Scénarios", "Enchaînements")) { showList(it) }, 14)
+        lists.forEach { gap(it, 5) }
+        showList(0)
 
-        content.addView(section("Pastilles dans le lecteur"))
-        content.addView(smallHint("Pendant la lecture, une rangée de ronds de couleur : un appui lance l'ambiance ou l'enchaînement tout de suite. " +
-            "Elle reste jusqu'à la prochaine page qui change d'ambiance. Choisissez les pastilles en cochant « Pastille dans le lecteur » dans chaque ambiance ou enchaînement.").apply { gravity = Gravity.START })
-        content.addView(chips(Lights.DOTS_LABELS, Lights.DOTS_MODES.indexOf(Lights.dotsMode(this))) { Lights.setDotsMode(this, Lights.DOTS_MODES[it]) })
+        // pendant la lecture d'une setlist
+        gap(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = panel(); setPadding(dp(12), dp(10), dp(12), dp(10))
+            addView(titleText(15f).apply { text = "Pendant la lecture" })
+            addView(subText().apply { text = "Pastilles de couleur à toucher"; setPadding(0, dp(6), 0, 0) })
+            addView(chips(Lights.DOTS_LABELS, Lights.DOTS_MODES.indexOf(Lights.dotsMode(context))) { Lights.setDotsMode(context, Lights.DOTS_MODES[it]) }.apply { setPadding(0, dp(4), 0, dp(4)) })
+            addView(subText().apply { text = "Ambiance des titres qui n'en ont pas"; setPadding(0, dp(6), 0, dp(4)) })
+            defaultText = TextView(context).apply {
+                setTextColor(TEXT_COLOR); textSize = 14f; background = buttonBackground(false); setPadding(dp(12), dp(10), dp(12), dp(10))
+                isClickable = true; isFocusable = true; setOnClickListener { chooseDefault() }
+            }
+            addView(defaultText, LinearLayout.LayoutParams(-1, -2))
+        }, 18)
 
-        content.addView(section("Ambiance par défaut"))
-        defaultBtn = actionButton("") { chooseDefault() }.apply { setMaxLines(2); ellipsize = null }
-        content.addView(smallHint("Ambiance des titres qui n'en ont pas : « Ne rien changer » garde celle du titre précédent.").apply { gravity = Gravity.START })
-        content.addView(buttonRow(defaultBtn))
-
-        // deux onglets : DMX (réglages) et Statut (page web du boîtier, ex. ESP32 en http://192.168.4.1)
+        // trois onglets : DMX (réglages), Statut (page web du boîtier, ex. ESP32 en http://192.168.4.1) et Atelier
         dmxPage = ScrollView(this).apply { addView(content) }
         statusPage = buildStatusPage()
         workshopPage = buildWorkshopPage()
@@ -126,15 +103,88 @@ class LightsActivity : Activity() {
             addView(statusPage, android.widget.FrameLayout.LayoutParams(-1, -1))
             addView(workshopPage, android.widget.FrameLayout.LayoutParams(-1, -1))
         }
-        setContentView(LinearLayout(this).apply {
+        tabs = TabRow(this, listOf(TabItem("DMX", R.drawable.ic_sliders), TabItem(if (isPhone) "Statut" else "Statut du boîtier", R.drawable.ic_wifi, 0xFF4FC3F7.toInt()),
+            TabItem("Atelier", R.drawable.ic_palette, 0xFFFFC46B.toInt()))) { showTab(it) }
+        setContentView(BottomNav.under(this, LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false
-                addView(chips(listOf("🎛 DMX", "🌐 Statut du boîtier", "🎨 Atelier"), 0) { showTab(it) }.apply { setPadding(dp(12), dp(8), dp(12), dp(6)) }) })
+            addView(tabs, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), dp(8), dp(10), dp(6)) })
             addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
-        })
+        }, BottomNav.LIGHTS))
+        layoutWorkshop()
         showTab(0)
         applyBackground(R.drawable.logo_poultries_rooster)
         refreshBox(); refreshScenes(); refreshScenarios(); refreshSequences(); refreshDefault()
+    }
+
+    /** Grande carte en haut : l'envoi est-il actif, et vers quoi. Un appui l'active ou l'arrête. */
+    private fun buildSendCard(): View {
+        sendTitle = titleText(17f)
+        status = subText().apply { textSize = 13f }
+        sendIcon = ImageView(this).apply { setPadding(dp(9), dp(9), dp(9), dp(9)) }
+        sendSwitch = Switch(this).apply {
+            isChecked = Lights.enabled(context); contentDescription = "Envoyer les ambiances aux lumières"
+            setOnCheckedChangeListener { _, c -> Lights.setEnabled(context, c); showStatus() }
+        }
+        sendCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            addView(sendIcon, LinearLayout.LayoutParams(dp(44), dp(44)))
+            addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0); addView(sendTitle); addView(status) }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(sendSwitch)
+            isClickable = true; setOnClickListener { sendSwitch.toggle() }
+        }
+        return sendCard
+    }
+
+    /** Un réglage à glisser : icône, nom, curseur et valeur à droite. */
+    private fun sliderRow(box: LinearLayout, icon: Int, label: String, max: Int, value: Int, show: (Int) -> String, onChange: (Int) -> Unit): SeekBar {
+        val v = TextView(this).apply { setTextColor(TEXT_COLOR); textSize = 14f; gravity = Gravity.END; text = show(value) }
+        val bar = SeekBar(this).apply {
+            this.max = max; progress = value; contentDescription = label
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) { v.text = show(p); if (fromUser) onChange(p) }
+                override fun onStartTrackingTouch(sb: SeekBar) {}
+                override fun onStopTrackingTouch(sb: SeekBar) {}
+            })
+        }
+        box.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            addView(ImageView(context).apply { setImageDrawable(icon(icon)) }, LinearLayout.LayoutParams(dp(24), dp(24)))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(titleText(14f).apply { text = label; setPadding(dp(14), 0, 0, 0) })
+                addView(bar, LinearLayout.LayoutParams(-1, dp(28)))
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(v, LinearLayout.LayoutParams(dp(58), -2))
+        })
+        return bar
+    }
+
+    override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
+        if (tab == 2) menu.add(0, MENU_SAVE, 0, "Enregistrer l'ambiance").setIcon(icon(R.drawable.ic_save)).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add(0, MENU_HELP, 1, "Aide").setIcon(icon(R.drawable.ic_help)).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+        return true
+    }
+
+    private fun help() = when (tab) {
+        2 -> showHelp("Atelier", listOf(
+            "Touchez une LED, ou glissez le doigt dessus pour en choisir plusieurs, puis une couleur ou un effet. Les lumières suivent en direct.",
+            "Chaque LED peut avoir sa couleur, son effet et sa vitesse. Sans LED choisie, la vitesse s'applique à toutes.",
+            "Glissez le nom ⠿ d'un appareil pour le déplacer.",
+            "Repères : ✦ clignote, ⚡ flash, 〰 respiration, 🌈 arc-en-ciel, ➜ chenillard, 🎵 musique, 🤖 auto.",
+            "Onglet Réglages : partir d'un modèle, rouvrir une ambiance, l'enregistrer. Elle sert ensuite partout : pastilles, pages, setlists, enchaînements.",
+            "« Éteindre (noir) » coupe les lumières sans effacer votre dessin."))
+        1 -> showHelp("Statut du boîtier", listOf("La page du boîtier lui-même, lue sur son adresse.", "La tablette doit être sur le même Wi-Fi que lui. ↻ recharge la page."))
+        else -> showHelp("Lumières", listOf(
+            "La tablette envoie les ambiances en Wi-Fi (protocole Art-Net) à un boîtier « Art-Net vers DMX », relié par câble DMX aux projecteurs LED. La tablette et le boîtier doivent être sur le même Wi-Fi.",
+            "Choisissez une ambiance par titre ou « à partir de cette page » : bibliothèque ⋮ › 💡 Lumières, ou appui long dans le lecteur.",
+            "Ambiance : appui pour la modifier, ▶ pour l'envoyer tout de suite aux lumières.",
+            "Scénario : une ambiance par appareil, par exemple le PAR de gauche en rouge et la barre en bleu qui clignote.",
+            "Enchaînement : des ambiances l'une après l'autre, chacune pendant sa durée, avec un fondu ou non, en boucle ou non.",
+            "Scénarios et enchaînements se choisissent comme une ambiance.",
+            "Fondu : la lumière passe en douceur d'une ambiance à l'autre. Les boutons d'effet et ⬛ Noir restent instantanés.",
+            "Pastilles : ronds de couleur dans le lecteur, un appui lance l'ambiance jusqu'à la prochaine page qui en change. Cochez « Pastille dans le lecteur » dans chaque ambiance (ou ⋮).",
+            "Ambiance par défaut : « Ne rien changer » garde celle du titre précédent."))
     }
 
     private var started = false
@@ -144,63 +194,161 @@ class LightsActivity : Activity() {
         if (started) { refreshBox(); refreshScenarios(); refreshSequences(); refreshDefault(); if (tab == 1) bindWifi(); if (tab == 2) workshopReload() }
         started = true
     }
-    override fun onPause() { super.onPause(); main.removeCallbacks(refreshStatus); unbindWifi() }
+    override fun onPause() { super.onPause(); main.removeCallbacks(refreshStatus); unbindWifi(); keepDraft() }
 
     // ---------- Onglet « Atelier » : dessiner la lumière LED par LED sur le matériel ----------
 
     private lateinit var workshopPage: LinearLayout
     private lateinit var ws: WorkshopView
     private lateinit var wsInfo: TextView
-    private lateinit var wsFx: TextView
+    private lateinit var wsScroll: ScrollView
+    private lateinit var wsPanel: ScrollView
+    private lateinit var wsSpeedBar: SeekBar
+    private lateinit var wsMaster: SeekBar
+    private var wsFxTiles = listOf<IconButton>()
     private var wsDevices = mutableListOf<Lights.Device>()
     /** Ambiance ouverte dans l'atelier (null = nouvelle). */
     private var wsSceneId: String? = null
     private var wsName = ""
 
+    private class Draft(val colors: IntArray, val fx: Array<String>, val speed: IntArray, val sceneId: String?, val name: String)
+    private companion object {
+        const val MENU_SAVE = 9010
+        /** Dessin en cours, gardé quand on passe à un autre écran par la barre du bas. */
+        var draft: Draft? = null
+    }
+    private fun keepDraft() { if (ws.colors.isNotEmpty()) draft = Draft(ws.colors.copyOf(), ws.fx.copyOf(), ws.speed.copyOf(), wsSceneId, wsName) }
+
     private fun buildWorkshopPage(): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
         visibility = View.GONE
         ws = WorkshopView(context).apply {
             onSelection = { workshopInfo() }
             sceneOf = { workshopScene() }
             onMoved = { Lights.saveDevices(this@LightsActivity, wsDevices) }
         }
-        addView(ScrollView(context).apply { isFillViewport = true; setPadding(dp(10), dp(4), dp(10), dp(4)); addView(ws) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        wsInfo = subText().apply { setPadding(dp(14), dp(2), dp(14), dp(2)) }
-        addView(wsInfo)
-        // palette : touche = couleur des LED choisies
-        val palette = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), dp(4), dp(10), dp(4)) }
-        val colors = listOf(0xFF0000, 0xFF6E00, 0xFFC800, 0x00FF1E, 0x00DCFF, 0x0028FF, 0x8C00FF, 0xFF1E78, 0xFFFFFF, 0)
-        for (c in colors) palette.addView(TextView(context).apply {
-            gravity = Gravity.CENTER; text = if (c == 0) "✕" else ""; setTextColor(Color.WHITE)
-            background = roundRect(if (c == 0) 0xFF202020.toInt() else c or 0xFF000000.toInt(), 0xFF888888.toInt(), 24, 1)
-            helpTip(if (c == 0) "Éteinte" else "Couleur")
-            setOnClickListener {
-                if (ws.selected.isEmpty()) { toast("Choisissez d'abord des LED (appui, ou glissez le doigt dessus)."); return@setOnClickListener }
-                for (g in ws.selected) ws.colors[g] = c
+        wsScroll = ScrollView(context).apply { isFillViewport = true; addView(ws) }
+        val pages = listOf(workshopColors(), workshopEffects(), workshopSettings())
+        // les trois pages gardent la même hauteur : le dessin au-dessus ne bouge pas en changeant d'onglet
+        fun show(i: Int) = pages.forEachIndexed { k, v -> v.visibility = if (k == i) View.VISIBLE else View.INVISIBLE }
+        wsInfo = subText().apply { textSize = if (isPhone) 12f else 14f; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; minLines = if (isPhone) 2 else 1 }
+        wsPanel = ScrollView(context).apply { addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL; background = panel(16); setPadding(dp(8), dp(8), dp(8), dp(8))
+                addView(TabRow(context, listOf(TabItem("Couleurs", R.drawable.ic_palette), TabItem("Effets", R.drawable.ic_sparkle), TabItem("Réglages", R.drawable.ic_tune))) { show(it) })
+                addView(android.widget.FrameLayout(context).apply { pages.forEach { addView(it, android.widget.FrameLayout.LayoutParams(-1, -2)) } },
+                    LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            })
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = panel(12); setPadding(dp(10), dp(5), dp(10), dp(5))
+                addView(ImageView(context).apply { setImageDrawable(icon(R.drawable.ic_info, 0xFF82B1FF.toInt())) }, LinearLayout.LayoutParams(dp(20), dp(20)))
+                addView(wsInfo, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        }) }
+        addView(wsScroll); addView(wsPanel)
+        show(0)
+    }
+
+    /** Dessin au-dessus des réglages ; côte à côte sur un téléphone couché. */
+    private fun layoutWorkshop() {
+        val c = resources.configuration
+        val side = c.screenWidthDp > c.screenHeightDp && c.screenHeightDp < 600
+        workshopPage.orientation = if (side) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        workshopPage.setPadding(dp(10), 0, dp(10), 0)
+        wsScroll.layoutParams = if (side) LinearLayout.LayoutParams(0, -1, 1f) else LinearLayout.LayoutParams(-1, 0, 1f)
+        wsPanel.layoutParams = (if (side) LinearLayout.LayoutParams(0, -1, 1f) else LinearLayout.LayoutParams(-1, -2)).apply { if (side) leftMargin = dp(8) else topMargin = dp(8) }
+    }
+    override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); layoutWorkshop() }
+
+    /** Range des éléments sur une ou plusieurs lignes de même largeur. */
+    private fun grid(views: List<View>, perRow: Int, heightDp: Int): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        views.chunked(perRow).forEachIndexed { i, r -> addView(evenRow(r, heightDp, 6), LinearLayout.LayoutParams(-1, -2).apply { if (i > 0) topMargin = dp(6) }) }
+    }
+
+    /** Une touche = la couleur des LED choisies. */
+    private fun workshopColors(): View {
+        val colors = listOf(0xFF0000, 0xFF6E00, 0xFFC800, 0x00FF1E, 0x00DCFF, 0x0028FF, 0x8C00FF, 0xFF1E78, 0xFFFFFF, 0xFFB060, 0)
+        val names = listOf("Rouge", "Orange", "Jaune", "Vert", "Cyan", "Bleu", "Violet", "Rose", "Blanc", "Blanc chaud", "LED éteinte")
+        val cells = colors.mapIndexed { i, c ->
+            TextView(this).apply {
+                gravity = Gravity.CENTER; text = if (c == 0) "✕" else ""; setTextColor(Color.WHITE); textSize = 16f
+                background = android.graphics.drawable.StateListDrawable().apply {
+                    val col = if (c == 0) 0xFF202329.toInt() else c or 0xFF000000.toInt()
+                    addState(intArrayOf(android.R.attr.state_pressed), roundRect(col, Color.WHITE, 10, 3))
+                    addState(intArrayOf(android.R.attr.state_focused), roundRect(col, Color.WHITE, 10, 3))
+                    addState(intArrayOf(), roundRect(col, 0x88FFFFFF.toInt(), 10, 1))
+                }
+                isFocusable = true; helpTip(names[i])
+                setOnClickListener {
+                    if (ws.selected.isEmpty()) { toast("Choisissez d'abord des LED (appui, ou glissez le doigt dessus)."); return@setOnClickListener }
+                    for (g in ws.selected) ws.colors[g] = c
+                    workshopInfo(); workshopLive()
+                }
+            }
+        } + ImageView(this).apply {
+            // roue des couleurs : n'importe quelle autre couleur
+            background = buttonBackground(false); setPadding(dp(5), dp(5), dp(5), dp(5)); isFocusable = true
+            setImageDrawable(android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL; gradientType = android.graphics.drawable.GradientDrawable.SWEEP_GRADIENT
+                setColors(intArrayOf(Color.RED, Color.MAGENTA, Color.BLUE, Color.CYAN, Color.GREEN, Color.YELLOW, Color.RED)); setSize(dp(28), dp(28))
+            })
+            helpTip("Autre couleur"); setOnClickListener { workshopCustomColor() }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(grid(cells, if (isPhone) 6 else 12, if (isPhone) 38 else 48))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                fun b(v: View, w: Float) = addView(v, LinearLayout.LayoutParams(0, dp(if (isPhone) 42 else 50), w).apply { if (childCount > 0) leftMargin = dp(6) })
+                b(iconButton("Tout", R.drawable.ic_grid) { ws.selected.clear(); ws.selected.addAll(ws.colors.indices); workshopInfo() }, 1f)
+                b(iconButton("Aucune", R.drawable.ic_blink) { ws.selected.clear(); workshopInfo() }, 1.2f)
+                b(iconButton("Éteindre (noir)", R.drawable.ic_stop, primary = true) { tryScene(Lights.OFF) }, 1.8f)
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        }
+    }
+
+    /** Effet et vitesse des LED choisies. */
+    private fun workshopEffects(): View {
+        val icons = listOf(R.drawable.ic_dot, R.drawable.ic_power, R.drawable.ic_flash, R.drawable.ic_pulse, R.drawable.ic_rainbow, R.drawable.ic_chase, R.drawable.ic_music, R.drawable.ic_robot)
+        wsFxTiles = Lights.EFFECTS.mapIndexed { i, f -> iconButton(WorkshopView.fxName(f), icons[i], 0xFFD9B3FF.toInt(), vertical = true) { workshopSetFx(f) } }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(grid(wsFxTiles, if (isPhone) 4 else 8, if (isPhone) 52 else 64))
+            wsSpeedBar = sliderRow(this, R.drawable.ic_forward, "Vitesse", 9, 4, { "${it + 1} / 10" }) { p ->
+                for (g in ws.selected.ifEmpty { ws.speed.indices }) ws.speed[g] = p + 1
                 ws.invalidate(); workshopLive()
             }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)).apply { rightMargin = dp(8) })
-        palette.addView(TextView(context).apply {
-            gravity = Gravity.CENTER; text = "＋"; textSize = 20f; setTextColor(Color.WHITE)
-            background = roundRect(0xFF333333.toInt(), 0xFF888888.toInt(), 24, 1); helpTip("Autre couleur")
-            setOnClickListener { workshopCustomColor() }
-        }, LinearLayout.LayoutParams(dp(48), dp(48)))
-        addView(HorizontalScrollView(context).apply { addView(palette) })
-        wsFx = actionButton("⏩ Vitesse") { workshopSpeed() }
-        addView(buttonRow(
-            actionButton("Tout") { ws.selected.clear(); ws.selected.addAll(ws.colors.indices); ws.invalidate(); workshopInfo() },
-            actionButton("Aucune") { ws.selected.clear(); ws.invalidate(); workshopInfo() },
-            actionButton("✨ Effet…") { workshopChooseFx() }
-        ).apply { setPadding(dp(10), 0, dp(10), 0) })
-        addView(buttonRow(wsFx, actionButton("📋 Modèles") { workshopTemplates() }, actionButton("📂 Ouvrir") { workshopOpen() }, actionButton("💾 Enregistrer") { workshopSave() })
-            .apply { setPadding(dp(10), 0, dp(10), dp(8)) })
+        }
+    }
+
+    private fun workshopSettings(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(evenRow(listOf(
+            iconButton("Nouvelle", R.drawable.ic_new, vertical = true) { workshopClear() },
+            iconButton("Modèles", R.drawable.ic_template, 0xFFC4A7FF.toInt(), vertical = true) { workshopTemplates() },
+            iconButton("Ouvrir", R.drawable.ic_open, 0xFFFFC107.toInt(), vertical = true) { workshopOpen() },
+            iconButton("Enregistrer", R.drawable.ic_save, 0xFFC4A7FF.toInt(), vertical = true) { workshopSave() }), if (isPhone) 58 else 66, 6))
+        addView(View(context), LinearLayout.LayoutParams(-1, dp(8)))
+        wsMaster = sliderRow(this, R.drawable.ic_sun, "Intensité générale", 100, Lights.master(context), { "$it %" }) { Lights.setMaster(context, it) }
+    }
+
+    private fun workshopClear() {
+        fun clear() { wsSceneId = null; wsName = ""; ws.colors.fill(0); ws.fx.fill(Lights.FX_FIXED); ws.speed.fill(5); ws.selected.clear(); workshopInfo(); workshopLive() }
+        if (ws.colors.any { it != 0 }) confirm("Repartir d'un dessin vide ? Ce qui n'est pas enregistré sera perdu.", "Repartir de zéro") { clear() } else clear()
     }
 
     /** Recharge le matériel (il a pu changer dans l'onglet DMX). */
     private fun workshopReload() {
         wsDevices = Lights.devices(this)
         ws.setRig(wsDevices, Lights.buildRig(wsDevices, Lights.universe(this)))
+        draft?.let { d ->
+            // retour dans l'atelier : le dessin en cours, si le matériel est resté le même
+            if (d.colors.size == ws.colors.size && ws.colors.all { it == 0 }) {
+                d.colors.copyInto(ws.colors); d.fx.copyInto(ws.fx); d.speed.copyInto(ws.speed); wsSceneId = d.sceneId; wsName = d.name
+            }
+            draft = null
+        }
         workshopInfo()
     }
 
@@ -209,10 +357,13 @@ class LightsActivity : Activity() {
         val sel = ws.selected
         wsInfo.text = (if (wsSceneId != null) "« $wsName »  •  " else "") + when {
             ws.colors.isEmpty() -> "Ajoutez votre matériel dans l'onglet DMX › Appareils."
-            sel.isEmpty() -> "Touchez des LED, ou glissez le doigt dessus, puis une couleur ou « ✨ Effet ». Glissez le nom ⠿ d'un appareil pour le placer. " +
-                "Repères : ✦ clignote, ⚡ flash, 〰 respiration, 🌈 arc-en-ciel, ➜ chenillard, 🎵 musique."
+            sel.isEmpty() -> "Touchez une LED, glissez pour en sélectionner plusieurs, puis choisissez une couleur ou un effet."
             else -> "${sel.size} LED : " + sel.sorted().joinToString(", ") { (it + 1).toString() }
         }
+        // l'onglet Effets montre l'effet et la vitesse des LED choisies
+        val f = sel.map { ws.fx[it] }.distinct().singleOrNull()
+        wsFxTiles.forEachIndexed { i, b -> b.primary = Lights.EFFECTS[i] == f }
+        (sel.firstOrNull() ?: ws.speed.indices.firstOrNull())?.let { wsSpeedBar.progress = ws.speed[it] - 1 }
     }
 
     private fun workshopScene(): Lights.Scene {
@@ -232,49 +383,18 @@ class LightsActivity : Activity() {
     private fun workshopLive() { if (Lights.enabled(this) && ws.colors.isNotEmpty()) Lights.Output.play(this, workshopScene()) }
 
     /** Effet des LED choisies : chacune peut avoir le sien (un PAR qui clignote, un en arc-en-ciel, un fixe…). */
-    private fun workshopChooseFx() {
+    private fun workshopSetFx(f: String) {
         if (ws.selected.isEmpty()) { toast("Choisissez d'abord des LED."); return }
-        val labels = Lights.EFFECTS.mapIndexed { i, f -> (WorkshopView.fxMark(f).ifEmpty { "●" }) + "  " + Lights.EFFECT_LABELS[i] }
-        AlertDialog.Builder(this).setTitle("Effet de ${ws.selected.size} LED")
-            .setItems(labels.toTypedArray()) { _, i ->
-                val f = Lights.EFFECTS[i]
-                for (g in ws.selected) ws.fx[g] = f
-                if (f == Lights.FX_MUSIC) askMic()
-                if (f == Lights.FX_AUTO) {
-                    val noAuto = ws.selected.filter { g -> ws.rig.patches.none { p -> g in p.first until p.first + p.device.count && p.device.hasAuto } }
-                    if (noAuto.isNotEmpty()) toast("LED " + noAuto.sorted().joinToString(", ") { (it + 1).toString() } +
-                        " : cet appareil n'a pas de mode musique déclaré (canal « auto »), il restera fixe dans cette couleur.")
-                }
-                if (f == Lights.FX_CHASE && ws.selected.size == 1)
-                    toast("Chenillard : il passe d'une LED « chenillard » à la suivante. Seule, elle clignote : choisissez-en plusieurs.")
-                ws.selected.clear(); workshopInfo(); workshopLive()
-            }.setNegativeButton("Annuler", null).show()
-    }
-
-    /** Vitesse des LED choisies (ou de toutes si aucune n'est choisie) : un PAR peut respirer lentement, un autre clignoter vite. */
-    private fun workshopSpeed() {
-        val which = if (ws.selected.isEmpty()) ws.speed.indices.toList() else ws.selected.toList()
-        if (which.isEmpty()) return
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8)) }
-        box.addView(subText().apply { text = (if (ws.selected.isEmpty()) "Toutes les LED. Choisissez des LED avant pour ne régler qu'elles. "
-            else "${which.size} LED choisie(s). ") + "Avec la musique : sensibilité. Avec un tempo sur le titre, les effets suivent le temps." })
-        val lbl = subText()
-        fun show(v: Int) { lbl.text = "Vitesse : $v / 10" }
-        show(ws.speed[which.first()])
-        box.addView(lbl)
-        box.addView(SeekBar(this).apply {
-            max = 9; progress = ws.speed[which.first()] - 1
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
-                    if (!fromUser) return
-                    for (g in which) ws.speed[g] = p + 1
-                    show(p + 1); ws.invalidate(); workshopLive()
-                }
-                override fun onStartTrackingTouch(sb: SeekBar) {}
-                override fun onStopTrackingTouch(sb: SeekBar) {}
-            })
-        })
-        AlertDialog.Builder(this).setTitle("⏩ Vitesse").setView(box).setPositiveButton("OK") { _, _ -> ws.selected.clear(); workshopInfo() }.show()
+        for (g in ws.selected) ws.fx[g] = f
+        if (f == Lights.FX_MUSIC) askMic()
+        if (f == Lights.FX_AUTO) {
+            val noAuto = ws.selected.filter { g -> ws.rig.patches.none { p -> g in p.first until p.first + p.device.count && p.device.hasAuto } }
+            if (noAuto.isNotEmpty()) toast("LED " + noAuto.sorted().joinToString(", ") { (it + 1).toString() } +
+                " : cet appareil n'a pas de mode musique déclaré (canal « auto »), il restera fixe dans cette couleur.")
+        }
+        if (f == Lights.FX_CHASE && ws.selected.size == 1)
+            toast("Chenillard : il passe d'une LED « chenillard » à la suivante. Seule, elle clignote : choisissez-en plusieurs.")
+        workshopInfo(); workshopLive()
     }
 
     private fun workshopCustomColor() {
@@ -315,7 +435,7 @@ class LightsActivity : Activity() {
                 // nouvelle ambiance : on ne remplace pas celle qui était ouverte
                 wsSceneId = null; wsName = t.name.substringBefore(" (")
                 ws.selected.clear(); workshopInfo(); workshopLive()
-                toast("Modèle « ${t.name} » : retouchez-le puis 💾 Enregistrer.")
+                toast("Modèle « ${t.name} » : retouchez-le puis enregistrez-le.")
             }
             .setNegativeButton("Retour") { _, _ -> workshopTemplates() }.show()
     }
@@ -325,24 +445,22 @@ class LightsActivity : Activity() {
         val list = Lights.scenes(this)
         val labels = listOf("✨ Nouvelle (tout éteint)") + list.map { (if (it.chain) "🎨 " else "") + it.name }
         AlertDialog.Builder(this).setTitle("Ouvrir dans l'atelier").setItems(labels.toTypedArray()) { _, i ->
-            if (i == 0) {
-                wsSceneId = null; wsName = ""
-                ws.colors.fill(0); ws.fx.fill(Lights.FX_FIXED); ws.speed.fill(5)
-            } else {
-                val sc = list[i - 1]
-                wsSceneId = sc.id; wsName = sc.name
-                // une LED = sa place dans le montage ; une ambiance sans motif = sa couleur partout
-                for (p in ws.rig.patches) for (k in 0 until p.device.count) {
-                    val gi = p.first + k
-                    if (gi >= ws.colors.size) continue
-                    val idx = if (sc.chain) gi else k
-                    ws.colors[gi] = if (sc.pattern.isNotEmpty()) sc.pattern[idx % sc.pattern.size] else (sc.r shl 16) or (sc.g shl 8) or sc.b
-                    ws.fx[gi] = sc.effectAt(idx)
-                    ws.speed[gi] = sc.speedAt(idx)
-                }
-            }
-            ws.selected.clear(); workshopInfo(); workshopLive()
+            if (i == 0) workshopClear() else workshopLoad(list[i - 1])
         }.setNegativeButton("Annuler", null).show()
+    }
+
+    private fun workshopLoad(sc: Lights.Scene) {
+        wsSceneId = sc.id; wsName = sc.name
+        // une LED = sa place dans le montage ; une ambiance sans motif = sa couleur partout
+        for (p in ws.rig.patches) for (k in 0 until p.device.count) {
+            val gi = p.first + k
+            if (gi >= ws.colors.size) continue
+            val idx = if (sc.chain) gi else k
+            ws.colors[gi] = if (sc.pattern.isNotEmpty()) sc.pattern[idx % sc.pattern.size] else (sc.r shl 16) or (sc.g shl 8) or sc.b
+            ws.fx[gi] = sc.effectAt(idx)
+            ws.speed[gi] = sc.speedAt(idx)
+        }
+        ws.selected.clear(); workshopInfo(); workshopLive()
     }
 
     private fun workshopSave() {
@@ -404,7 +522,9 @@ class LightsActivity : Activity() {
         statusPage.visibility = if (i == 1) View.VISIBLE else View.GONE
         workshopPage.visibility = if (i == 2) View.VISIBLE else View.GONE
         if (i == 1) loadStatus(false) else unbindWifi()
-        if (i == 2) workshopReload()
+        if (i == 2) { workshopReload(); wsMaster.progress = Lights.master(this) }
+        if (i == 0) masterBar.progress = Lights.master(this)
+        invalidateOptionsMenu() // « Enregistrer » n'existe que dans l'atelier
     }
 
     /**
@@ -479,53 +599,75 @@ class LightsActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun section(t: String) = titleText(18f).apply { text = t; setTextColor(RED); setPadding(dp(16), dp(18), dp(16), dp(4)) }
-
+    private var shownState: Any? = null
     private fun showStatus() {
+        val on = Lights.enabled(this); val err = Lights.Output.lastError; val cur = Lights.Output.currentId; val name = Lights.Output.currentName
+        val n = Lights.devices(this).size
+        val state = listOf(on, err, cur, name, n, Lights.ip(this))
+        if (state == shownState) return // appelé chaque seconde
+        shownState = state
+        val warn = on && err != null
+        sendTitle.text = if (!on) "Envoi désactivé" else if (warn) "Envoi impossible" else "Envoi activé"
         status.text = when {
-            !Lights.enabled(this) -> "Désactivé : l'app n'envoie rien aux lumières."
-            Lights.Output.lastError != null -> "⚠ Envoi impossible : ${Lights.Output.lastError}\nVérifiez que la tablette est connectée au Wi-Fi du boîtier."
-            Lights.Output.currentName != null -> "✅ Envoi en cours vers ${Lights.ip(this)} : ${Lights.Output.currentName}"
-            else -> "Prêt. Rien n'est envoyé tant qu'aucune ambiance n'est choisie."
+            !on -> "L'app n'envoie rien aux lumières. Appui pour activer."
+            warn -> "$err\nVérifiez que la tablette est sur le Wi-Fi du boîtier."
+            name != null -> "En cours : $name"
+            else -> "Art-Net → DMX • $n appareil" + (if (n > 1) "s" else "") + " • prêt"
         }
+        val c = if (!on) 0xFF9AA1AD.toInt() else if (warn) 0xFFFFB300.toInt() else 0xFF3DDC5A.toInt()
+        sendCard.background = roundRect(if (on) (if (warn) 0xF2362A0C.toInt() else 0xF2123A1C.toInt()) else PANEL_TOP, withAlpha(c, 170), 14, 1, PANEL_BOTTOM)
+        sendIcon.background = roundRect(withAlpha(c, 38), withAlpha(c, 90), 22)
+        sendIcon.setImageDrawable(icon(R.drawable.ic_wifi, c))
+        // la ligne de l'ambiance qui joue est encadrée de rouge
+        for (l in listOf(sceneList, scenarioList, seqList)) for (i in 0 until l.childCount) l.getChildAt(i).let { it.isActivated = on && it.tag != null && it.tag == cur }
     }
 
     private fun tryScene(id: String) {
-        if (!Lights.enabled(this)) { toast("Cochez d'abord « Envoyer les ambiances aux lumières »."); return }
+        if (!Lights.enabled(this)) { toast("Activez d'abord l'envoi aux lumières (onglet DMX, en haut)."); return }
         Lights.play(this, id); showStatus()
     }
 
     // ---------- Boîtier ----------
 
-    private fun infoRow(label: String, value: String, onClick: () -> Unit) {
+    private fun infoRow(icon: Int, name: String, value: String, onClick: () -> Unit) {
         val row = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            addView(titleText(15f).apply { text = value })
-            addView(subText().apply { text = label })
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(9), dp(8), dp(9))
+            addView(ImageView(context).apply { setImageDrawable(icon(icon)) }, LinearLayout.LayoutParams(dp(26), dp(26)))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(6), 0)
+                addView(titleText(15f).apply { text = name })
+                addView(subText().apply { text = value; textSize = 13f; maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(ImageView(context).apply { setImageDrawable(icon(R.drawable.ic_chevron)) }, LinearLayout.LayoutParams(dp(26), dp(26)))
             background = cardBackground()
-            isClickable = true
+            isClickable = true; isFocusable = true
             setOnClickListener { onClick() }
         }
-        boxInfo.addView(row, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), dp(3), dp(10), dp(3)) })
+        boxInfo.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
     }
 
     private fun refreshBox() {
         boxInfo.removeAllViews()
         val ip = Lights.ip(this)
-        infoRow("Adresse du boîtier (appui : modifier ou chercher sur le Wi-Fi)",
-            if (ip == "255.255.255.255") "Tous les boîtiers du Wi-Fi (diffusion)" else ip) { editIp() }
-        infoRow("Univers Art-Net (0 en général ; certains boîtiers comptent à partir de 1)", "Univers ${Lights.universe(this)}") {
-            askNumber("Univers Art-Net", Lights.universe(this), 0, 32767) { save(universe = it) }
-        }
+        infoRow(R.drawable.ic_router, "Boîtier", (if (ip == "255.255.255.255") "Tous les boîtiers du Wi-Fi" else ip) + " • Univers ${Lights.universe(this)}") { boxMenu() }
         val rig = Lights.rig(this)
-        infoRow("Appareils branchés à la suite (PAR LED, barres, lettres…) : appui pour les placer, les relier et régler leurs canaux",
-            "💡 " + (if (rig.patches.size == 1) "1 appareil" else "${rig.patches.size} appareils") + " : " +
-                rig.patches.mapIndexed { i, p -> "${i + 1}. ${p.device.name}" }.joinToString(" › ").ifEmpty { "aucun" } +
+        infoRow(R.drawable.ic_layers, "Appareils (${rig.patches.size})",
+            rig.patches.mapIndexed { i, p -> "${i + 1}. ${p.device.name}" }.joinToString(" › ").ifEmpty { "Aucun : appuyez pour en ajouter" } +
                 (if (Lights.overlaps(rig).isNotEmpty()) "\n⚠ Adresses DMX qui se chevauchent" else "")) { RigEditorActivity.openRig(this) }
         val profiles = Lights.profiles(this)
-        infoRow("Configurations enregistrées (boîtier + appareils) : pour changer de salle ou de matériel sans tout ressaisir",
-            "💾 " + if (profiles.isEmpty()) "Aucune configuration enregistrée" else profiles.joinToString(", ") { it.name }) { profilesMenu() }
+        infoRow(R.drawable.ic_folder, "Configurations", if (profiles.isEmpty()) "Aucune configuration enregistrée" else profiles.joinToString(", ") { it.name }) { profilesMenu() }
+    }
+
+    private fun boxMenu() {
+        AlertDialog.Builder(this).setTitle("Boîtier Art-Net")
+            .setItems(arrayOf("Adresse : ${Lights.ip(this)}", "🔍 Chercher le boîtier sur le Wi-Fi", "Univers Art-Net : ${Lights.universe(this)}\n(0 en général, certains comptent à partir de 1)")) { _, i ->
+                when (i) {
+                    0 -> editIp()
+                    1 -> discover()
+                    else -> askNumber("Univers Art-Net", Lights.universe(this), 0, 32767) { save(universe = it) }
+                }
+            }.setNegativeButton("Fermer", null).show()
     }
 
     private fun profilesMenu() {
@@ -624,61 +766,71 @@ class LightsActivity : Activity() {
 
     private fun swatch(id: String) = View(this).apply { background = Lights.swatch(context, id) }
 
+    /** Une ligne des listes : couleurs, nom, résumé, ▶ et ⋮. */
+    private fun lookRow(list: LinearLayout, id: String, name: String, sub: String, dot: Boolean, onOpen: () -> Unit, onMenu: (View) -> Unit) {
+        list.addView(LinearLayout(this).apply {
+            tag = id
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(7), dp(4), dp(7))
+            background = cardBackground()
+            isClickable = true; isFocusable = true
+            setOnClickListener { onOpen() }
+            addView(View(context).apply { background = Lights.swatch(context, id, 11, 0x99FFFFFF.toInt()) }, LinearLayout.LayoutParams(dp(44), dp(44)))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
+                addView(titleText(16f).apply { text = name; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+                addView(subText().apply { text = sub + if (dot) " • Pastille" else ""; textSize = 13f; maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(iconOnly(R.drawable.ic_play, "Essayer « $name »", framed = true) { tryScene(id) }, LinearLayout.LayoutParams(dp(48), dp(42)))
+            addView(iconOnly(R.drawable.ic_kebab, "Plus d'actions") { onMenu(it) }, LinearLayout.LayoutParams(dp(40), dp(42)))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        shownState = null
+    }
+
+    private fun rowMenu(anchor: View, vararg items: Pair<String, () -> Unit>) = android.widget.PopupMenu(this, anchor).apply {
+        items.forEachIndexed { i, it -> menu.add(0, i, i, it.first) }
+        setOnMenuItemClickListener { items[it.itemId].second(); true }
+    }.show()
+    private fun dotLabel(on: Boolean) = if (on) "Retirer la pastille du lecteur" else "Mettre en pastille dans le lecteur"
+
+    private fun refreshLooks() { refreshScenes(); refreshScenarios(); refreshSequences(); refreshDefault() }
+
     private fun refreshScenes() {
         sceneList.removeAllViews()
-        for (s in Lights.scenes(this)) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(8), dp(8), dp(8))
-                background = cardBackground()
-                isClickable = true
-                setOnClickListener { editScene(s) }
-                addView(swatch(s.id), LinearLayout.LayoutParams(dp(40), dp(40)))
-                addView(LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
-                    addView(titleText(15f).apply { text = s.name })
-                    addView(subText().apply { text = effectLabel(s) + (if (s.pattern.isNotEmpty()) " • 🎨 LED par LED" else "") + (if (s.dim < 100) " • ${s.dim} %" else "") + if (s.dot) " • ● pastille" else "" })
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(actionButton("▶") { tryScene(s.id) }.apply { helpTip("Essayer") }, LinearLayout.LayoutParams(dp(60), dp(48)))
-            }
-            sceneList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), dp(3), dp(10), dp(3)) })
+        for (s in Lights.scenes(this)) lookRow(sceneList, s.id, s.name,
+            effectLabel(s) + (if (s.pattern.isNotEmpty()) " • LED par LED" else "") + (if (s.dim < 100) " • ${s.dim} %" else ""), s.dot, { editScene(s) }) { v ->
+            rowMenu(v, "Modifier" to { editScene(s) }, "Ouvrir dans l'atelier" to { tabs.select(2); workshopLoad(s) },
+                dotLabel(s.dot) to { Lights.saveScenes(this, Lights.scenes(this).onEach { if (it.id == s.id) it.dot = !s.dot }); refreshLooks() },
+                "Supprimer" to { deleteScene(s) })
         }
+        if (sceneList.childCount == 0) empty(sceneList, "Aucune ambiance. Créez-en une : une couleur, une intensité, un effet.")
+        showStatus()
+    }
+
+    private fun empty(list: LinearLayout, t: String) = list.addView(subText().apply { text = t; background = panel(12); setPadding(dp(14), dp(12), dp(14), dp(12)) },
+        LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+
+    private fun deleteScene(s: Lights.Scene) = confirm("Supprimer l'ambiance « ${s.name} » ? Les pages qui l'utilisent ne changeront plus les lumières.", "Supprimer") {
+        Lights.saveScenes(this, Lights.scenes(this).filter { it.id != s.id }); refreshLooks()
     }
 
     private fun refreshScenarios() {
         scenarioList.removeAllViews()
         val devs = Lights.devices(this)
-        for (t in Lights.scenarios(this)) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(8), dp(8), dp(8))
-                background = cardBackground()
-                isClickable = true
-                setOnClickListener { RigEditorActivity.openScenario(this@LightsActivity, t.id) }
-                addView(swatch(t.id), LinearLayout.LayoutParams(dp(40), dp(40)))
-                addView(LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
-                    addView(titleText(15f).apply { text = "🎛 " + t.name })
-                    addView(subText().apply {
-                        text = devs.joinToString(" • ") { d -> d.name + " : " +
-                            (if ((0 until d.count).any { t.parts.containsKey(Lights.segKey(d.id, it)) }) "LED par LED"
-                            else Lights.sceneLabel(context, t.parts[d.id] ?: Lights.OFF).substringBefore(" (")) } +
-                            if (t.dot) " • ● pastille" else ""
-                    })
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(actionButton("▶") { tryScene(t.id) }.apply { helpTip("Essayer") }, LinearLayout.LayoutParams(dp(60), dp(48)))
-            }
-            scenarioList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), dp(3), dp(10), dp(3)) })
+        for (t in Lights.scenarios(this)) lookRow(scenarioList, t.id, t.name, devs.joinToString(" • ") { d -> d.name + " : " +
+            (if ((0 until d.count).any { t.parts.containsKey(Lights.segKey(d.id, it)) }) "LED par LED"
+            else Lights.sceneLabel(this, t.parts[d.id] ?: Lights.OFF).substringBefore(" (")) }, t.dot, { RigEditorActivity.openScenario(this, t.id) }) { v ->
+            rowMenu(v, "Modifier" to { RigEditorActivity.openScenario(this, t.id) },
+                dotLabel(t.dot) to { Lights.saveScenarios(this, Lights.scenarios(this).onEach { if (it.id == t.id) it.dot = !t.dot }); refreshLooks() },
+                "Supprimer" to { confirm("Supprimer le scénario « ${t.name} » ? Les pages qui l'utilisent ne changeront plus les lumières.", "Supprimer") {
+                    Lights.saveScenarios(this, Lights.scenarios(this).filter { it.id != t.id }); refreshLooks() } })
         }
-        if (Lights.scenarios(this).isEmpty()) scenarioList.addView(subText().apply {
-            text = "Aucun scénario pour l'instant."; setPadding(dp(18), dp(2), dp(18), dp(2))
-        })
+        if (scenarioList.childCount == 0) empty(scenarioList, "Aucun scénario pour l'instant. Un scénario donne une ambiance à chaque appareil : le PAR en rouge, la barre en bleu qui clignote…")
+        showStatus()
     }
 
     private fun refreshDefault() {
-        defaultBtn.text = "Par défaut : " + Lights.sceneLabel(this, Lights.defaultScene(this))
+        defaultText.text = Lights.sceneLabel(this, Lights.defaultScene(this))
     }
 
     private fun chooseDefault() {
@@ -798,11 +950,7 @@ class LightsActivity : Activity() {
         preview.background = roundRect(s.color, 0xFF555555.toInt(), 8, 1)
 
         formDialog(if (orig == null) "Nouvelle ambiance" else "Ambiance", box,
-            deleteLabel = null, onDelete = if (orig == null) null else ({
-                confirm("Supprimer l'ambiance « ${orig.name} » ? Les pages qui l'utilisent ne changeront plus les lumières.", "Supprimer") {
-                    Lights.saveScenes(this, Lights.scenes(this).filter { it.id != orig.id }); refreshScenes(); refreshScenarios(); refreshSequences(); refreshDefault()
-                }
-            })) {
+            onDelete = if (orig == null) null else ({ deleteScene(orig) })) {
             val n = name.text.toString().trim()
             if (n.isEmpty()) { toast("Donnez un nom à l'ambiance."); return@formDialog false }
             s.name = n
@@ -941,27 +1089,20 @@ class LightsActivity : Activity() {
         seqList.removeAllViews()
         for (q in Lights.sequences(this)) {
             val total = q.steps.sumOf { it.sec.toDouble() }.toFloat()
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(8), dp(8), dp(8))
-                background = cardBackground()
-                isClickable = true
-                setOnClickListener { editSequence(q) }
-                addView(swatch(q.id), LinearLayout.LayoutParams(dp(40), dp(40)))
-                addView(LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
-                    addView(titleText(15f).apply { text = "🔁 " + q.name })
-                    addView(subText().apply {
-                        text = q.steps.joinToString(" › ") { Lights.sceneLabel(context, it.scene) } +
-                            "\n${q.steps.size} étape(s) • ${fmtSec(total)}" + (if (q.loop) " • en boucle" else "") +
-                            (if (q.fade > 0) " • fondu ${fmtSec(q.fade / 10f)}" else "") + if (q.dot) " • ● pastille" else ""
-                    })
-                }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(actionButton("▶") { tryScene(q.id) }.apply { helpTip("Essayer") }, LinearLayout.LayoutParams(dp(60), dp(48)))
+            lookRow(seqList, q.id, q.name, q.steps.joinToString(" › ") { Lights.sceneLabel(this, it.scene) } +
+                "\n${q.steps.size} étape" + (if (q.steps.size > 1) "s" else "") + " • ${fmtSec(total)}" + (if (q.loop) " • en boucle" else "") +
+                (if (q.fade > 0) " • fondu ${fmtSec(q.fade / 10f)}" else ""), q.dot, { editSequence(q) }) { v ->
+                rowMenu(v, "Modifier" to { editSequence(q) },
+                    dotLabel(q.dot) to { Lights.saveSequences(this, Lights.sequences(this).onEach { if (it.id == q.id) it.dot = !q.dot }); refreshLooks() },
+                    "Supprimer" to { deleteSequence(q) })
             }
-            seqList.addView(row, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), dp(3), dp(10), dp(3)) })
         }
+        if (seqList.childCount == 0) empty(seqList, "Aucun enchaînement. C'est une suite d'ambiances, chacune pendant sa durée, en boucle ou non.")
+        showStatus()
+    }
+
+    private fun deleteSequence(q: Lights.Sequence) = confirm("Supprimer l'enchaînement « ${q.name} » ? Les pages qui l'utilisent ne changeront plus les lumières.", "Supprimer") {
+        Lights.saveSequences(this, Lights.sequences(this).filter { it.id != q.id }); refreshLooks()
     }
 
     /** Durée d'une étape, en secondes (décimales possibles). */
@@ -1099,16 +1240,12 @@ class LightsActivity : Activity() {
             setOnCheckedChangeListener { _, c -> q.dot = c }
         })
         box.addView(actionButton("▶ Essayer") {
-            if (!Lights.enabled(this)) toast("Cochez d'abord « Envoyer les ambiances aux lumières ».")
+            if (!Lights.enabled(this)) toast("Activez d'abord l'envoi aux lumières (onglet DMX, en haut).")
             else Lights.Output.play(this, Lights.resolve(this, q))
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
 
         formDialog(if (orig == null) "Nouvel enchaînement" else "Enchaînement", box,
-            onDelete = if (orig == null) null else ({
-                confirm("Supprimer l'enchaînement « ${orig.name} » ? Les pages qui l'utilisent ne changeront plus les lumières.", "Supprimer") {
-                    Lights.saveSequences(this, Lights.sequences(this).filter { it.id != orig.id }); refreshSequences(); refreshDefault()
-                }
-            })) {
+            onDelete = if (orig == null) null else ({ deleteSequence(orig) })) {
             val n = name.text.toString().trim()
             if (n.isEmpty()) { toast("Donnez un nom à l'enchaînement."); return@formDialog false }
             q.name = n
@@ -1122,7 +1259,11 @@ class LightsActivity : Activity() {
     }
 
     override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean {
-        if (item.itemId == android.R.id.home) { finish(); return true }
+        when (item.itemId) {
+            android.R.id.home -> { finish(); return true }
+            MENU_SAVE -> { workshopSave(); return true }
+            MENU_HELP -> { help(); return true }
+        }
         return super.onOptionsItemSelected(item)
     }
 }

@@ -286,6 +286,9 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
 - (v8.8) **Fondu entre ambiances** (`dmx_fade_ms`, réglage dans DMX ; boutons d'effet et Noir instantanés),
   **vitesse par LED** (`ledSpeed`, « ⏩ Vitesse » sur la sélection) et **📋 Modèles** de l'atelier (`WorkshopTemplates`,
   38 modèles : ballades, rock, solos, musique, finals, ambiances), dessinés sur tout le montage.
+- (v9.8) Éclairage : carte « Envoi activé », Ambiances / Scénarios / Enchaînements en onglets, menu ⋮ par ligne, aide « ? » en haut à
+  droite. Atelier : onglets Couleurs / Effets / Réglages, appareils dessinés avec leur nombre de LED (`FixtureArt`), rangés en lignes
+  si leurs places se chevauchent ; le dessin en cours est gardé en changeant d'écran.
 - (v8.7) Atelier : les LED à l'écran s'animent comme les vraies (`Lights.ledState`), sélection en anneau bleu détaché
   (visible sur une LED blanche), nom de l'effet écrit sous chaque LED.
 - (v8.6) **Un effet par LED** (`ledFx`) : dans l'atelier, « ✨ Effet… » donne à chaque LED le sien (clignote, flash,
@@ -340,6 +343,11 @@ Choix du fond d'écran : logos par défaut (un par écran), aucun, un des logos 
 image importée depuis la tablette. Taille (petit en bas, grand au centre, plein écran) et intensité.
 
 ## Apparence
+
+- (v9.8) **Design en briques** (`Design.kt`) : accueil avec une brique par module (icône, texte, chiffres du moment), statistiques
+  en bas ; il tient sur un écran de téléphone sans défiler (`DesignTest`). Icônes : Material Design Icons (Apache 2.0).
+- (v9.8) **Barre du bas** (`BottomNav`) : Accueil, Lumières, Setlists, Concerts, Plus, dans tous les modules ; jamais pendant la
+  lecture. Elle remplace le module ouvert (« retour » ne repasse pas par tous) et s'efface quand le clavier est ouvert.
 
 Design sombre et rouge d'après la maquette (cartes arrondies, boutons rouges, icônes PDF / image
 et calendrier dessinées en code), icône d'application fournie par Manu. Thème sombre, logos des groupes (The Poultries, Headless Cross) en filigrane très léger en bas de chaque écran (`res/drawable-nodpi/logo_*.png`).
