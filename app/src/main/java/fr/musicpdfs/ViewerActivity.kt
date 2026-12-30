@@ -873,6 +873,7 @@ class ViewerActivity : Activity() {
     override fun onStart() {
         super.onStart()
         tvVisible = true
+        if (Tv.enabled(this)) Tv.keepWifiAwake(this, true)
         projector.start()
     }
 
@@ -890,6 +891,7 @@ class ViewerActivity : Activity() {
         super.onStop()
         projector.stop()
         tvVisible = false
+        Tv.keepWifiAwake(this, false)
         if (Tv.enabled(this)) Tv.client(this).show(null)
     }
 
@@ -927,8 +929,8 @@ class ViewerActivity : Activity() {
         when (Projection.mode(this)) {
             Projection.MODE_PAGE -> {
                 val size = projector.size ?: return
-                val filter = if (dark) darkFilter() else null
-                val key = Projection.bgFor(this, cfg, ref.page); val black = dark
+                val key = Projection.bgFor(this, cfg, ref.page); val black = Projection.pageDark(this, dark)
+                val filter = if (black) darkFilter() else null
                 worker.execute {
                     val bmp = try { render(ref, size.x, size.y) } catch (e: Throwable) { null }
                     fun post(show: (ProjectionView) -> Unit) = main.post { if (gen == projGen && !isFinishing) projector.view?.let(show) }
@@ -968,7 +970,8 @@ class ViewerActivity : Activity() {
         val cfg = projConfig(ref.song) ?: return
         val mode = Projection.mode(this)
         val whole = mode == Projection.MODE_PAGE || mode == Projection.MODE_MIRROR
-        fun page(i: Int) = if (!whole) null else pages.getOrNull(i)?.let { r -> songsShown.getOrNull(r.song)?.let { Tv.page(it, r.page, dark) } }
+        val black = if (mode == Projection.MODE_PAGE) Projection.pageDark(this, dark) else dark
+        fun page(i: Int) = if (!whole) null else pages.getOrNull(i)?.let { r -> songsShown.getOrNull(r.song)?.let { Tv.page(it, r.page, black) } }
         // recopie de la tablette : exactement la page, sans image de fond
         fun bg(i: Int) = if (mode == Projection.MODE_MIRROR) null else
             pages.getOrNull(i)?.let { r -> projConfig(r.song)?.let { Tv.background(this, Projection.bgFor(this, it, r.page)) } }
@@ -977,8 +980,9 @@ class ViewerActivity : Activity() {
         val start = System.nanoTime() - (android.os.SystemClock.elapsedRealtime() - tvStart) * 1_000_000
         Tv.client(this).show(TvClient.Frame("$tvSession-$tvTurn", text, secs, start,
             bg = bg(current), page = page(current),
-            paper = if (mode != Projection.MODE_PAGE) null else if (dark) SeeThrough.BLACK else SeeThrough.WHITE,
-            next = listOfNotNull(page(after), bg(after))))
+            paper = if (mode != Projection.MODE_PAGE) null else if (black) SeeThrough.BLACK else SeeThrough.WHITE,
+            // d'avance : les pages suivantes sont déjà là quand on tourne
+            next = listOfNotNull(page(after), bg(after), page(after + 1), page(after + 2)).distinctBy { it.id }))
     }
 
     /** Image de fond lue en arrière-plan (la page de la tablette ne doit jamais attendre). */
@@ -1028,8 +1032,13 @@ class ViewerActivity : Activity() {
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         box.addView(subText().apply { text = "Ce que voit le public (projecteur ou télé) :"; setPadding(0, dp(12), 0, dp(4)) })
         val modeButtons = ArrayList<android.widget.Button>()
+        val themeButton = actionButton("") {}
+        val bgButton = actionButton("") {}
         fun refreshModes() {
             val m = Projection.mode(this)
+            themeButton.text = "🌓  Page du PDF : " + Projection.THEME_LABELS[Projection.THEMES.indexOf(Projection.theme(this))].lowercase()
+            themeButton.visibility = if (m == Projection.MODE_PAGE) View.VISIBLE else View.GONE
+            bgButton.text = "🖼  Image de fond de tous les titres : " + (if (Projection.defaultBg(this) == Projection.BG_NONE) "aucune" else "choisie") + "…"
             Projection.MODES.forEachIndexed { i, k -> modeButtons[i].text = (if (k == m) "● " else "○ ") + Projection.MODE_LABELS[i] }
         }
         Projection.MODES.forEachIndexed { i, k ->
@@ -1037,13 +1046,21 @@ class ViewerActivity : Activity() {
             modeButtons.add(b)
             box.addView(b, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         }
-        refreshModes()
-        box.addView(actionButton("🖼  Image par défaut (tous les titres)…") {
+        themeButton.setOnClickListener {
+            Projection.setTheme(this, Projection.THEMES[(Projection.THEMES.indexOf(Projection.theme(this)) + 1) % Projection.THEMES.size])
+            refreshModes(); refreshProjection()
+        }
+        themeButton.minHeight = dp(44)
+        box.addView(themeButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+        bgButton.setOnClickListener {
             Projection.chooseImage(this, "Image par défaut", Projection.defaultBg(this), null,
                 importer = { dlg?.dismiss(); startActivityForResult(Projection.pickIntent(), REQ_PROJ_IMAGE) }) {
-                Projection.setDefaultBg(this, it); refreshProjection()
+                Projection.setDefaultBg(this, it); refreshModes(); refreshProjection()
             }
-        }.apply { minHeight = dp(44) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+        }
+        bgButton.minHeight = dp(44)
+        box.addView(bgButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        refreshModes()
         val song = pages.getOrNull(current)?.let { songsShown.getOrNull(it.song) }
         if (song != null) box.addView(actionButton("📺  Paroles télé de « ${song.title} »…") {
             dlg?.dismiss(); closeNav(); Projection.openEditor(this, song)

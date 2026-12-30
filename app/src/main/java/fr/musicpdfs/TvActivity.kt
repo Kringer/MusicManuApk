@@ -34,7 +34,8 @@ class TvActivity : Activity() {
         override fun run() {
             val h = Tv.host(this@TvActivity)
             if (h.isEmpty()) state.text = "Aucun écran choisi. Touchez « Chercher l'écran »."
-            else background({ client.ping(h) }) { a -> state.text = describe(h, a) + "\nEnvoyé depuis l'ouverture : ${size(client.sentBytes)}" }
+            else background({ client.ping(h) }) { a -> state.text = describe(h, a) + "\nEnvoyé depuis l'ouverture : ${size(client.sentBytes)}" +
+                (if (client.lastPageMs >= 0) "\nDernière page arrivée en ${client.lastPageMs} ms • ${client.retries} renvoi(s)" else "") }
             main.postDelayed(this, 3000)
         }
     }
@@ -166,6 +167,15 @@ class TvActivity : Activity() {
         report.text = "Essai envoyé. Il s'efface quand vous quittez cette page."
     }
 
+    /** Vingt questions de suite : dit si c'est le Wi-Fi qui rate, et quoi essayer. */
+    private fun quality(l: List<Long?>): String {
+        val ok = l.filterNotNull(); val lost = l.size - ok.size
+        val figures = "${ok.size} réponses sur ${l.size}" + if (ok.isEmpty()) "" else ", ${ok.sorted()[ok.size / 2]} ms en général, ${ok.maxOrNull()} ms au pire"
+        if (lost == 0 && ok.all { it < 400 }) return "✅ Liaison bonne : $figures."
+        return "⚠ Le Wi-Fi perd ou retarde des messages : $figures.\nRapprochez les appareils du boîtier Wi-Fi" +
+            (if (Lights.enabled(this) && Lights.ip(this).endsWith(".255")) ", et dans 💡 Éclairage mettez l'adresse du boîtier (souvent 192.168.4.1) au lieu de ${Lights.ip(this)} : les lumières occuperont moins le Wi-Fi." else ".")
+    }
+
     /** Pas à pas : la tablette, le Wi-Fi, l'écran. Dit de quel côté chercher. */
     private fun diagnose() {
         val host = Tv.host(this)
@@ -187,6 +197,7 @@ class TvActivity : Activity() {
                     val a = client.ping(host)
                     val near = host.substringBefore(':').substringBeforeLast('.') == net
                     out.add(describe(host, a))
+                    if (a.name != null) out.add(quality(client.measure()))
                     if (a.name == null && !a.refused) out.add(
                         if (!near) "L'adresse de l'écran ne commence pas par « $net. » : il n'est sans doute pas sur le même Wi-Fi, ou son adresse a changé."
                         else "Comparez avec l'adresse affichée par l'écran. Si c'est bien la même et que l'application est ouverte, c'est que le Wi-Fi empêche ses appareils de se parler : il faudra modifier le programme de l'ESP32.")
