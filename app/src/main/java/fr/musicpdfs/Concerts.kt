@@ -191,7 +191,7 @@ object Concerts {
         hint = hintText; setText(value); inputType = type
         setTextColor(TEXT_COLOR); setHintTextColor(0xFF8A8A8A.toInt())
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-        background = a.roundRect(0xFF1E1E1E.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+        background = a.fieldBackground()
         setPadding(a.dp(12), a.dp(10), a.dp(12), a.dp(10))
     }
 
@@ -260,7 +260,7 @@ object Concerts {
     }
 
     /** Badge gris « INACTIF ». */
-    fun inactiveBadge(): CharSequence = android.text.SpannableString(" ⛔ INACTIF ").apply {
+    fun inactiveBadge(): CharSequence = android.text.SpannableString(" INACTIF ").apply {
         setSpan(android.text.style.BackgroundColorSpan(0xFF616161.toInt()), 0, length, 0)
         setSpan(android.text.style.ForegroundColorSpan(0xFFFFFFFF.toInt()), 0, length, 0)
         setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), 0, length, 0)

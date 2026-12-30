@@ -4,11 +4,11 @@ import android.app.Activity
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.StateListDrawable
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import fr.musicpdfs.cardBackground
 
 // Même allure que MusicManu : sombre et rouge, cartes arrondies. Le cadre rouge suit la télécommande.
 const val BG = 0xFF0D0D0D.toInt()
@@ -31,11 +31,7 @@ fun Context.label(t: String, size: Float, color: Int = TEXT, bold: Boolean = fal
 fun Context.card(title: String, sub: String, big: Boolean = false, onClick: () -> Unit): LinearLayout = LinearLayout(this).apply {
     orientation = LinearLayout.VERTICAL
     isFocusable = true; isClickable = true
-    background = StateListDrawable().apply {
-        addState(intArrayOf(android.R.attr.state_pressed), shape(0xFF2A1212.toInt(), RED, 3))
-        addState(intArrayOf(android.R.attr.state_focused), shape(0xFF2A1212.toInt(), RED, 3))
-        addState(intArrayOf(), shape(CARD, 0xFF2F2F2F.toInt(), 1))
-    }
+    background = cardBackground()
     val p = dp(if (big) 22 else 14); setPadding(p, p, p, p)
     addView(label(title, if (big) 24f else 17f, bold = true))
     if (sub.isNotEmpty()) addView(label(sub, if (big) 15f else 14f, SUB).apply { setPadding(0, dp(4), 0, 0) })

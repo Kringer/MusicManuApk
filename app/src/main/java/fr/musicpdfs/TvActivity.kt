@@ -7,7 +7,6 @@ import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -26,7 +25,7 @@ class TvActivity : Activity() {
     private lateinit var state: TextView
     private lateinit var report: TextView
     private lateinit var field: EditText
-    private lateinit var send: CheckBox
+    private lateinit var send: android.widget.Switch
     private var tests = 0
     private val client get() = Tv.client(this)
 
@@ -43,22 +42,19 @@ class TvActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setupActionBar(true)
-        title = "📺 Télé"
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), dp(6), dp(10), dp(40)) }
-        col.addView(card("🖥  Cet appareil est l'écran du public", "Passer en mode télé : plein écran, paroles, photos et vidéos. À faire sur l'appareil relié à la télé, pas sur la tablette.") {
+        title = "Télé"
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(6), 0, dp(40)) }
+        col.addView(card("Cet appareil est l'écran du public", "Passer en mode télé : plein écran, paroles, photos et vidéos. À faire sur l'appareil relié à la télé, pas sur la tablette.") {
             AlertDialog.Builder(this).setTitle("Passer cet appareil en mode télé ?")
                 .setMessage("Il n'enverra plus ni lumières ni paroles, et MusicManu s'y ouvrira directement en mode télé. Vos setlists restent là. Pour revenir : « Quitter le mode télé », en bas de son accueil.")
                 .setPositiveButton("Mode télé") { _, _ -> ScreenMode.switch(this, true) }
                 .setNegativeButton("Annuler", null).show()
-        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), dp(6), dp(10), dp(6)) })
         col.addView(section("Envoyer depuis cette tablette"))
         fun hint(t: String) = col.addView(smallHint(t).apply { gravity = Gravity.START })
         hint("Affiche les paroles au public sur un autre appareil (téléphone, boîtier Android branché à la télé) où MusicManu est installé et mis en mode télé. " +
             "Les deux doivent être sur le même Wi-Fi, par exemple celui du boîtier des lumières.")
-        send = CheckBox(this).apply {
-            text = "Envoyer les paroles à l'écran"; setTextColor(TEXT_COLOR); textSize = 17f; isChecked = Tv.enabled(context)
-            setOnCheckedChangeListener { _, on -> Tv.setEnabled(context, on) }
-        }
+        send = switchRow("Envoyer les paroles à l'écran", Tv.enabled(this)) { _, on -> Tv.setEnabled(this, on) }
         col.addView(send)
         state = titleText(16f)
         col.addView(cardShell(LinearLayout(this).apply { setPadding(dp(14), dp(12), dp(14), dp(12)); addView(state) }))
@@ -67,8 +63,9 @@ class TvActivity : Activity() {
         field = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setTextColor(TEXT_COLOR); setHintTextColor(SUB_COLOR); hint = "Adresse, ex. 192.168.4.3"; setText(Tv.host(context))
+            background = fieldBackground(); setPadding(dp(14), dp(12), dp(14), dp(12))
         }
-        col.addView(field)
+        col.addView(field, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(4), dp(12), 0) })
         col.addView(buttonRow(
             actionButton("🔍 Chercher l'écran", primary = true) { search() },
             actionButton("✓ Utiliser l'adresse") { choose(field.text.toString()) }
@@ -83,18 +80,19 @@ class TvActivity : Activity() {
         col.addView(section("Essais"))
         col.addView(buttonRow(
             actionButton("Texte fixe") { test(0) },
-            actionButton("Défilement 20 s") { test(20) },
+            actionButton(if (isPhone) "Défile 20 s" else "Défilement 20 s") { test(20) },
             actionButton("Effacer") { client.show(null); report.text = "Fin de l'essai." }
         ))
         col.addView(buttonRow(actionButton("🩺 Vérifier la liaison") { diagnose() }))
         report = subText().apply { setPadding(dp(8), dp(8), dp(8), dp(8)); setTextColor(TEXT_COLOR) }
         col.addView(report)
         hint("Les paroles de chaque titre se préparent dans la bibliothèque : ⋮ › « 📺 Paroles pour la télé ».")
+        intoPanels(col)
         setContentView(BottomNav.under(this, ScrollView(this).apply { addView(col) }, BottomNav.MORE))
         applyBackground(R.drawable.logo_poultries_hand)
     }
 
-    private fun section(t: String) = titleText(17f).apply { text = t; setTextColor(RED); setPadding(dp(8), dp(18), 0, dp(4)) }
+    private fun section(t: String) = sectionTitle(t)
 
     override fun onStart() { super.onStart(); refresh.run() }
 

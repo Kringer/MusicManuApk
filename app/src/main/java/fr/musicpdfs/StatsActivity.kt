@@ -143,7 +143,7 @@ class StatsActivity : Activity() {
             val max = byMonth.values.maxOfOrNull { it.size } ?: 1
             for (m in 1..12) {
                 val l = byMonth[m] ?: emptyList()
-                bar(months[m - 1].replaceFirstChar { it.uppercase() }, l.size, max,
+                shortBar(months[m - 1].replaceFirstChar { it.uppercase() }, l.size, max,
                     "${l.size}" + (l.mapNotNull { it.fee }.takeIf { it.isNotEmpty() }?.let { "  •  " + Concerts.money(it.sum()) } ?: ""))
             }
         }
@@ -158,7 +158,7 @@ class StatsActivity : Activity() {
         val dMax = byDay.filterKeys { it > 0 }.values.maxOfOrNull { it.size } ?: 1
         for (d in listOf(Calendar.MONDAY, Calendar.TUESDAY, Calendar.WEDNESDAY, Calendar.THURSDAY, Calendar.FRIDAY, Calendar.SATURDAY, Calendar.SUNDAY)) {
             val n = byDay[d]?.size ?: 0
-            bar(days[d].replaceFirstChar { it.uppercase() }, n, dMax, "$n")
+            shortBar(days[d].replaceFirstChar { it.uppercase() }, n, dMax, "$n")
         }
 
         // ---- Paiements ----
@@ -189,11 +189,12 @@ class StatsActivity : Activity() {
             line("${act.size} actif(s), ${Store.contacts.size - act.size} inactif(s)\n" + parts.joinToString("  •  ") +
                 "\nJamais joué chez : ${act.count { c -> Store.eventsOf(c.id).isEmpty() }} contact(s) actif(s)")
         }
+        intoPanels(body)
     }
 
     // ---------- Affichage ----------
 
-    private fun section(t: String) = body.addView(titleText(18f).apply { text = t; setTextColor(RED); setPadding(dp(16), dp(18), dp(16), dp(6)) })
+    private fun section(t: String) = body.addView(sectionTitle(t))
 
     private fun line(t: String) = body.addView(subText().apply { text = t; textSize = 15f; setPadding(dp(16), dp(4), dp(16), dp(4)) })
 
@@ -223,19 +224,37 @@ class StatsActivity : Activity() {
         }
     }
 
+    /** Mois ou jour : tout sur une ligne. */
+    private fun shortBar(label: String, n: Int, max: Int, value: String) {
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setGravity(Gravity.CENTER_VERTICAL)
+            setPadding(dp(16), dp(4), dp(16), dp(4))
+            addView(subText().apply { text = label; maxLines = 1; if (n > 0) setTextColor(TEXT_COLOR) }, LinearLayout.LayoutParams(0, -2, 0.27f))
+            val frac = if (max <= 0) 0f else n.toFloat() / max
+            addView(LinearLayout(context).apply {
+                background = roundRect(0xFF20242C.toInt(), 0, 4, 0)
+                addView(View(context).apply { background = barFill() }, LinearLayout.LayoutParams(0, dp(10), frac.coerceAtLeast(0.001f)))
+                addView(View(context), LinearLayout.LayoutParams(0, dp(10), (1f - frac).coerceAtLeast(0.001f)))
+            }, LinearLayout.LayoutParams(0, -2, 0.41f))
+            addView(subText().apply { text = value; textSize = 13f; gravity = Gravity.END }, LinearLayout.LayoutParams(0, -2, 0.32f))
+        })
+    }
+
+    private fun barFill() = roundRect(0xFFFF6B60.toInt(), 0, 4, 0, 0xFFB71C1C.toInt())
+
     /** Libellé, puis une barre proportionnelle et la valeur. */
     private fun bar(label: String, n: Int, max: Int, value: String) {
         body.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(5), dp(16), dp(5))
-            addView(titleText(15f).apply { text = label })
+            addView(iconTitle(15f, label))
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setGravity(Gravity.CENTER_VERTICAL)
                 val frac = if (max <= 0) 0f else n.toFloat() / max
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
-                    addView(View(context).apply { background = roundRect(RED, 0, 4, 0) }, LinearLayout.LayoutParams(0, dp(12), frac.coerceAtLeast(0.001f)))
+                    addView(View(context).apply { background = barFill() }, LinearLayout.LayoutParams(0, dp(12), frac.coerceAtLeast(0.001f)))
                     addView(View(context), LinearLayout.LayoutParams(0, dp(12), (1f - frac).coerceAtLeast(0.001f)))
                 }, LinearLayout.LayoutParams(0, -2, 0.45f))
                 addView(subText().apply { text = value; textSize = 13f; setPadding(dp(8), 0, 0, 0) }, LinearLayout.LayoutParams(0, -2, 0.55f))

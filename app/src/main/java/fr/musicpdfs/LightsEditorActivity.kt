@@ -42,7 +42,7 @@ class LightsEditorActivity : Activity() {
         Store.init(this)
         song = Store.song(intent.getStringExtra(EXTRA_ID) ?: "") ?: run { finish(); return }
         setupActionBar(true)
-        title = "💡 " + song.title
+        title = "Lumières : " + song.title
         // Une version de setlist sans réglages propres part de ceux du document d'origine
         setlistId = intent.getStringExtra(EXTRA_SETLIST)?.takeIf { Store.setlist(it) != null }
         cfg = Lights.configFor(this, song, setlistId)

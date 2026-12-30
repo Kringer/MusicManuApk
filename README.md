@@ -344,6 +344,10 @@ image importée depuis la tablette. Taille (petit en bas, grand au centre, plein
 
 ## Apparence
 
+- (v9.9) **Même design partout** : setlists, bibliothèque, contacts, concerts, groupes, statistiques, télé, réglages, éditeurs et
+  fenêtres. Fiches et réglages rangés en cadres (`sectionTitle` + `intoPanels`), interrupteurs (`switchRow`), actions en icônes dans
+  la barre de titre. Les symboles écrits dans les textes (📚, 🗑, ▶…) sont dessinés avec les icônes de l'application (`Glyphs`) ;
+  ceux que l'on choisit pour ses tags restent tels quels.
 - (v9.8) **Design en briques** (`Design.kt`) : accueil avec une brique par module (icône, texte, chiffres du moment), statistiques
   en bas ; il tient sur un écran de téléphone sans défiler (`DesignTest`). Icônes : Material Design Icons (Apache 2.0).
 - (v9.8) **Barre du bas** (`BottomNav`) : Accueil, Lumières, Setlists, Concerts, Plus, dans tous les modules ; jamais pendant la

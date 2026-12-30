@@ -41,7 +41,10 @@ object Tags {
     fun text(ctx: android.content.Context, t: Tag, textSp: Float = 16f): CharSequence {
         val size = (textSp * 1.25f * ctx.resources.displayMetrics.scaledDensity).toInt()
         val b = android.text.SpannableStringBuilder()
-        if (t.icon.isNotBlank()) b.append(iconText(ctx, t.icon, size))
+        if (t.icon.isNotBlank()) {
+            b.append(iconText(ctx, t.icon, size))
+            b.setSpan(Glyphs.Keep(), 0, b.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) // l'icône choisie reste la sienne
+        }
         if (t.icon.isNotBlank() && t.label.isNotBlank()) b.append(" ")
         b.append(t.label)
         return b

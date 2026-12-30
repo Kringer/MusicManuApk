@@ -117,12 +117,12 @@ class ContactsActivity : Activity() {
                 setPadding(dp(12), dp(10), dp(8), dp(10))
                 val av = if (isPhone) 44 else 52
                 addView(FrameLayout(context).apply {                  // 0 : photo (ou initiales)
-                    addView(TextView(context).apply {
+                    addView(IconText(context).apply {
                         gravity = Gravity.CENTER
                         setTextColor(TEXT_COLOR)
                         setTypeface(Typeface.DEFAULT_BOLD)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                        background = roundRect(RED_TINT, RED, av / 2, 1)
+                        background = badgeBackground(av / 2)
                     }, FrameLayout.LayoutParams(-1, -1))
                     addView(android.widget.ImageView(context).apply {
                         scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
@@ -140,18 +140,18 @@ class ContactsActivity : Activity() {
                     background = roundRect(0xFF2A2A2A.toInt(), 0, 8, 0); clipToOutline = true
                 }, LinearLayout.LayoutParams(dp(av), dp(av)).apply { leftMargin = dp(6) })
                 val bs = if (isPhone) 44 else 52
-                addView(TextView(context).apply {                    // 3 : appeler
+                addView(IconText(context).apply {                    // 3 : appeler
                     text = "📞"
                     gravity = Gravity.CENTER
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 19f else 22f)
-                    background = roundRect(0xFF262626.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+                    background = buttonBackground(false)
                     helpTip("Appeler")
                 }, LinearLayout.LayoutParams(dp(bs), dp(bs)).apply { leftMargin = dp(6) })
                 addView(android.widget.ImageView(context).apply {    // 4 : partager
-                    setImageDrawable(ShareIconDrawable(context))
+                    setImageDrawable(icon(R.drawable.ic_share))
                     scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
                     setPadding(dp(11), dp(11), dp(11), dp(11))
-                    background = roundRect(0xFF262626.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+                    background = buttonBackground(false)
                     helpTip("Partager le contact")
                 }, LinearLayout.LayoutParams(dp(bs), dp(bs)).apply { leftMargin = dp(6); rightMargin = dp(4) })
             }
@@ -238,9 +238,9 @@ class ContactsActivity : Activity() {
         list.setMultiChoiceModeListener(object : AbsListView.MultiChoiceModeListener {
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                 actionMode = mode
-                menu.add(0, 1, 0, "Tout").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
-                menu.add(0, 3, 0, "Partager").setIcon(ShareIconDrawable(this@ContactsActivity)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-                menu.add(0, 2, 0, "🗑").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                menu.add(0, 1, 0, "Tout sélectionner").setIcon(icon(R.drawable.ic_select_all)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                menu.add(0, 3, 0, "Partager").setIcon(icon(R.drawable.ic_share)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                menu.add(0, 2, 0, "Supprimer").setIcon(icon(R.drawable.ic_trash)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                 return true
             }
             override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
@@ -268,7 +268,7 @@ class ContactsActivity : Activity() {
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        addNewAndHelpMenu(menu, if (isPhone) "＋ Nouveau" else "＋ Nouveau contact")
+        addNewAndHelpMenu(menu, if (isPhone) "Nouveau" else "Nouveau contact")
         return true
     }
 

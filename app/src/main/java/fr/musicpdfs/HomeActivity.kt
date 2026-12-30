@@ -110,7 +110,7 @@ class HomeActivity : Activity() {
             val sl = Store.setlist(next.setlistId)!!
             val whenLabel = if (next.date == t) "Ce soir" else ContactsActivity.displayDate(next.date)
             shortcuts.addView(actionButton("▶  $whenLabel : ${sl.name}", primary = true) { Stage.play(this, sl) }.apply {
-                minHeight = dp(if (isPhone) 52 else 64)
+                minimumHeight = 0; minHeight = dp(if (compact) 40 else if (isPhone) 44 else 50); setPadding(dp(8), dp(4), dp(8), dp(4))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 17f else 20f)
                 maxLines = 2
                 helpTip("Lire la setlist du concert : " + Concerts.title(next))
@@ -142,6 +142,9 @@ class HomeActivity : Activity() {
     /** Téléphone peu haut : tout se resserre pour que l'accueil tienne sans défiler. */
     private val compact get() = isPhone && resources.configuration.screenHeightDp < 700
 
+    /** Tablette couchée : même chose pour l'en-tête. */
+    private val low get() = !isPhone && resources.configuration.screenHeightDp < 850
+
     /** Logo, nom, version et réglages, sous les projecteurs. */
     private fun header(): View = FrameLayout(this).apply {
         background = BeamsDrawable()
@@ -164,7 +167,7 @@ class HomeActivity : Activity() {
                     background = roundRect(0xCC20242C.toInt(), 0xFF4A515E.toInt(), 14); setPadding(dp(12), dp(2), dp(12), dp(3))
                 }, LinearLayout.LayoutParams(-2, -2))
             }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
-        }, FrameLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (big) 18 else if (compact) 2 else 8); bottomMargin = dp(if (big) 18 else if (compact) 5 else 10); leftMargin = dp(if (big) 48 else 8); rightMargin = dp(if (big) 48 else 40) })
+        }, FrameLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (low) 8 else if (big) 18 else if (compact) 2 else 8); bottomMargin = dp(if (low) 8 else if (big) 18 else if (compact) 5 else 10); leftMargin = dp(if (big) 48 else 8); rightMargin = dp(if (big) 48 else 40) })
         addView(iconOnly(R.drawable.ic_cog, "Réglages et sauvegarde") { startActivity(Intent(this@HomeActivity, SettingsActivity::class.java)) },
             FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END))
     }

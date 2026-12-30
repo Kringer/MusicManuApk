@@ -41,7 +41,7 @@ class BandEditActivity : Activity() {
         isClickable = true
         val size = if (isPhone) 96 else 120
         addView(FrameLayout(context).apply {
-            addView(TextView(context).apply {
+            addView(IconText(context).apply {
                 text = icon; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f)
                 background = roundRect(0xFF2A2A2A.toInt(), 0xFF3A3A3A.toInt(), 12, 1)
             }, FrameLayout.LayoutParams(-1, -1))
@@ -110,7 +110,7 @@ class BandEditActivity : Activity() {
         eventsBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         starRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), 0, dp(12), 0) }
-        for (i in 1..5) starRow.addView(TextView(this).apply {
+        for (i in 1..5) starRow.addView(IconText(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f)
             setPadding(dp(4), 0, dp(4), 0)
             setOnClickListener { if (ensureNamed()) { band.rating = if (band.rating == i) 0 else i; drawStars(); save() } }
@@ -122,7 +122,7 @@ class BandEditActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(4), 0, dp(40))
-            statusBanner = TextView(context).apply {
+            statusBanner = IconText(context).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f); setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
                 setTextColor(0xFFFFFFFF.toInt()); gravity = Gravity.CENTER
                 setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -168,9 +168,9 @@ class BandEditActivity : Activity() {
                     orientation = LinearLayout.HORIZONTAL
                     setGravity(Gravity.CENTER_VERTICAL)
                     addView(f, LinearLayout.LayoutParams(0, -2, 1f))
-                    addView(TextView(context).apply {
+                    addView(IconText(context).apply {
                         text = if (k == "phone") "📞" else "✉"; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f); setTextColor(TEXT_COLOR)
-                        background = roundRect(0xFF262626.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+                        background = buttonBackground(false)
                         helpTip(if (k == "phone") "Appeler" else "Écrire")
                         setOnClickListener {
                             val v = f.text.toString().trim()
@@ -188,9 +188,9 @@ class BandEditActivity : Activity() {
                     orientation = LinearLayout.HORIZONTAL
                     setGravity(Gravity.CENTER_VERTICAL)
                     addView(f, LinearLayout.LayoutParams(0, -2, 1f))
-                    addView(TextView(context).apply {
+                    addView(IconText(context).apply {
                         text = "↗"; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f); setTextColor(TEXT_COLOR)
-                        background = roundRect(0xFF262626.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+                        background = buttonBackground(false)
                         helpTip("Ouvrir")
                         setOnClickListener { openLink(f.text.toString()) }
                     }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { leftMargin = dp(6) })
@@ -200,6 +200,7 @@ class BandEditActivity : Activity() {
             addView(eventsBox)
             addView(buttonRow(actionButton("＋ Ajouter un concert", primary = true) { if (ensureNamed()) editEvent(null) }))
         }
+        intoPanels(content)
         setContentView(ScrollView(this).apply { addView(content) })
         refreshMembers()
         refreshEvents()
@@ -221,7 +222,7 @@ class BandEditActivity : Activity() {
 
     private fun lp() = LinearLayout.LayoutParams(-1, -2).apply { leftMargin = dp(12); rightMargin = dp(12); topMargin = dp(6) }
 
-    private fun section(t: String) = titleText(18f).apply { text = t; setTextColor(RED); setPadding(dp(16), dp(18), dp(16), dp(4)) }
+    private fun section(t: String) = sectionTitle(t)
 
     private fun field(hintText: String, value: String, type: Int) = EditText(this).apply {
         hint = hintText
@@ -230,7 +231,7 @@ class BandEditActivity : Activity() {
         setTextColor(TEXT_COLOR)
         setHintTextColor(0xFF8A8A8A.toInt())
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-        background = roundRect(0xFF1E1E1E.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+        background = fieldBackground()
         setPadding(dp(14), dp(12), dp(14), dp(12))
     }
 
@@ -311,9 +312,9 @@ class BandEditActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 setGravity(Gravity.CENTER_VERTICAL)
                 setPadding(dp(14), dp(8), dp(6), dp(8))
-                addView(titleText(16f).apply { text = "💶 " + rt.label.ifBlank { "Formule" } }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(iconTitle(16f, "💶 " + rt.label.ifBlank { "Formule" }), LinearLayout.LayoutParams(0, -2, 1f))
                 addView(titleText(16f).apply { text = rt.amount?.let { Concerts.money(it) } ?: "sur devis"; setTextColor(0xFFFFC107.toInt()); setPadding(dp(8), 0, dp(8), 0) })
-                if (i > 0) addView(TextView(context).apply {
+                if (i > 0) addView(IconText(context).apply {
                     text = "↑"; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f); setTextColor(0xFFBDBDBD.toInt())
                     helpTip("Monter")
                     setOnClickListener { band.rates.add(i - 1, band.rates.removeAt(i)); save(); refreshRates() }
@@ -356,24 +357,24 @@ class BandEditActivity : Activity() {
                 setPadding(dp(14), dp(8), dp(8), dp(8))
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    addView(titleText(16f).apply { text = "👤 " + m.name })
+                    addView(iconTitle(16f, "👤 " + m.name))
                     val sub = listOf(m.instrument.ifBlank { "" }.let { if (it.isNotBlank()) "🎵 $it" else "" }, if (m.phone.isNotBlank()) "📞 ${m.phone}" else "")
                         .filter { it.isNotBlank() }.joinToString("   ")
                     if (sub.isNotBlank()) addView(subText().apply { text = sub; setPadding(0, dp(2), 0, 0) })
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 if (m.phone.isNotBlank()) {
                     val bs = if (isPhone) 44 else 50
-                    addView(TextView(context).apply {
+                    addView(IconText(context).apply {
                         text = "📞"; gravity = Gravity.CENTER
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 19f else 22f)
-                        background = roundRect(0xFF262626.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+                        background = buttonBackground(false)
                         helpTip("Appeler")
                         setOnClickListener { ContactsActivity.dial(this@BandEditActivity, m.phone) }
                     }, LinearLayout.LayoutParams(dp(bs), dp(bs)).apply { leftMargin = dp(6) })
-                    addView(TextView(context).apply {
+                    addView(IconText(context).apply {
                         text = "💬"; gravity = Gravity.CENTER
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 19f else 22f)
-                        background = roundRect(0xFF262626.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+                        background = buttonBackground(false)
                         helpTip("SMS")
                         setOnClickListener { ContactsActivity.sms(this@BandEditActivity, m.phone) }
                     }, LinearLayout.LayoutParams(dp(bs), dp(bs)).apply { leftMargin = dp(6) })
@@ -412,7 +413,7 @@ class BandEditActivity : Activity() {
         eventsBox.removeAllViews()
         val ev = Store.eventsOfBand(band.id)
         val fees = ev.mapNotNull { it.fee }
-        if (ev.isNotEmpty()) eventsBox.addView(titleText(16f).apply {
+        if (ev.isNotEmpty()) eventsBox.addView(iconTitle(16f, "").apply {
             text = "🎤 ${ev.size} concert" + (if (ev.size > 1) "s" else "") +
                 if (fees.isNotEmpty()) "   •   💶 total ${Concerts.money(fees.sum())}   •   moyenne ${Concerts.money(fees.average())}" else ""
             setTextColor(0xFFFFC107.toInt()); setPadding(dp(16), dp(2), dp(16), dp(6))
@@ -422,7 +423,7 @@ class BandEditActivity : Activity() {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(14), dp(10), dp(14), dp(10))
-                addView(titleText(16f).apply {
+                addView(iconTitle(16f, "").apply {
                     text = (if (e.date > Concerts.today()) "📅 " else "🎤 ") + ContactsActivity.displayDate(e.date) +
                         (if (e.time.isNotBlank()) " à ${e.time}" else "") + " — " + Concerts.title(e)
                 })
@@ -441,8 +442,8 @@ class BandEditActivity : Activity() {
     // ---------- Menu ----------
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menu.add(0, 2, 0, "Envoyer les infos").setIcon(ShareIconDrawable(this)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        menu.add(0, 1, 0, "🗑").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add(0, 2, 0, "Envoyer les infos").setIcon(icon(R.drawable.ic_share)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add(0, 1, 0, "Supprimer").setIcon(icon(R.drawable.ic_trash)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         return true
     }
 

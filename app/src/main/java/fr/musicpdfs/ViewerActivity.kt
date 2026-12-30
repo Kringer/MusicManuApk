@@ -135,6 +135,7 @@ class ViewerActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Glyphs.install(this) // fenêtres : mêmes icônes que le reste de l'application
         Store.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or WindowManager.LayoutParams.FLAG_FULLSCREEN)
         // Mode concert (⚙ Réglages › Scène) : luminosité au maximum, « Ne pas déranger »

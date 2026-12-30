@@ -131,8 +131,8 @@ class AgendaActivity : Activity() {
         adapter.notifyDataSetChanged()
     }
 
-    private fun header(text: String) = titleText(17f).apply {
-        this.text = text; setTextColor(RED); setPadding(dp(18), dp(14), dp(18), dp(4))
+    private fun header(text: String) = sectionTitle(text).apply {
+        setPadding(dp(16), dp(12), dp(16), dp(4))
     }
 
     private fun row(convert: View?, e: ContactEvent): View {
@@ -144,9 +144,9 @@ class AgendaActivity : Activity() {
                 addView(LinearLayout(context).apply {               // 0 : date (jour / mois)
                     orientation = LinearLayout.VERTICAL
                     setGravity(Gravity.CENTER)
-                    background = roundRect(RED_TINT, RED, 10, 1)
-                    addView(TextView(context).apply { setTextColor(TEXT_COLOR); setTypeface(Typeface.DEFAULT_BOLD); setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f); gravity = Gravity.CENTER })
-                    addView(TextView(context).apply { setTextColor(TEXT_COLOR); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); gravity = Gravity.CENTER })
+                    background = badgeBackground(10)
+                    addView(IconText(context).apply { setTextColor(TEXT_COLOR); setTypeface(Typeface.DEFAULT_BOLD); setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f); gravity = Gravity.CENTER })
+                    addView(IconText(context).apply { setTextColor(TEXT_COLOR); setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f); gravity = Gravity.CENTER })
                 }, LinearLayout.LayoutParams(dp(58), dp(62)).apply { rightMargin = dp(12) })
                 addView(LinearLayout(context).apply {               // 1 : textes
                     orientation = LinearLayout.VERTICAL
@@ -154,9 +154,9 @@ class AgendaActivity : Activity() {
                     addView(subText())
                     addView(subText().apply { setTextColor(0xFFFFC107.toInt()) })
                 }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(TextView(context).apply {                   // 2 : Google Agenda
+                addView(IconText(context).apply {                   // 2 : Google Agenda
                     text = "📅"; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-                    background = roundRect(0xFF262626.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+                    background = buttonBackground(false)
                     helpTip("Ajouter à Google Agenda")
                 }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { leftMargin = dp(6) })
             }
@@ -178,7 +178,7 @@ class AgendaActivity : Activity() {
     }
 
     override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
-        addNewAndHelpMenu(menu, if (isPhone) "＋ Nouveau" else "＋ Nouveau concert")
+        addNewAndHelpMenu(menu, if (isPhone) "Nouveau" else "Nouveau concert")
         return true
     }
 
