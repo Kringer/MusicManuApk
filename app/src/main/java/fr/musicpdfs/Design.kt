@@ -303,7 +303,7 @@ class BottomNav(private val a: android.app.Activity, private val current: Int) :
                 t("Groupes", R.drawable.ic_guitar, 0xFF60A5FA.toInt(), BandsActivity::class.java),
                 t("Télé", R.drawable.ic_tv, 0xFF2DD4BF.toInt(), TvActivity::class.java)), 66))
             addView(a.evenRow(listOf(t("Statistiques", R.drawable.ic_chart, 0xFF8BC34A.toInt(), StatsActivity::class.java),
-                a.iconButton("Réglages", R.drawable.ic_cog, vertical = true) { dlg?.dismiss(); a.startActivity(android.content.Intent(a, SettingsActivity::class.java)) }), 66),
+                a.iconButton("Réglages", R.drawable.ic_cog, primary = a is SettingsActivity, vertical = true) { dlg?.dismiss(); if (a !is SettingsActivity) a.startActivity(android.content.Intent(a, SettingsActivity::class.java)) }), 66),
                 LayoutParams(-1, -2).apply { topMargin = a.dp(8) })
         }
         dlg = android.app.AlertDialog.Builder(a).setView(box).setNegativeButton("Fermer", null).show()

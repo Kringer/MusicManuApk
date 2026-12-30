@@ -59,7 +59,7 @@ class RigEditorActivity : Activity() {
             scenario = (if (isNewScenario) null else Lights.scenarios(this).firstOrNull { it.id == scId }?.copy())
                 ?: Lights.Scenario(Lights.newScenarioId(), "").also { isNewScenario = true }
         }
-        title = if (scenario == null) "💡 Appareils d'éclairage" else if (isNewScenario) "🎛 Nouveau scénario" else "🎛 Scénario"
+        title = if (scenario == null) "Appareils" else if (isNewScenario) "Nouveau scénario" else "Scénario"
 
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         rigView = RigView(this, devices).apply {
@@ -75,6 +75,7 @@ class RigEditorActivity : Activity() {
                 setText(sc.name); hint = "Nom du scénario (ex. Couplet rouge, Refrain qui clignote…)"; setSingleLine()
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 setTextColor(TEXT_COLOR); setHintTextColor(SUB_COLOR)
+                background = fieldBackground(); setPadding(dp(14), dp(10), dp(14), dp(10))
                 addTextChangedListener(object : android.text.TextWatcher {
                     override fun afterTextChanged(e: android.text.Editable?) { sc.name = e?.toString()?.trim().orEmpty() }
                     override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -92,7 +93,7 @@ class RigEditorActivity : Activity() {
         root.addView(summary)
 
         if (sc == null) {
-            val link = actionButton("🔗 Relier dans l'ordre") { toggleLink() }
+            val link = actionButton(if (isPhone) "🔗 Relier" else "🔗 Relier dans l'ordre") { toggleLink() }
             linkBtn = link
             root.addView(buttonRow(
                 actionButton("＋ Appareil", primary = true) { editDevice(null) },
@@ -102,10 +103,7 @@ class RigEditorActivity : Activity() {
         } else {
             root.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), 0, dp(10), 0)
-                addView(CheckBox(context).apply {
-                    text = "Pastille dans le lecteur"; setTextColor(TEXT_COLOR); isChecked = sc.dot
-                    setOnCheckedChangeListener { _, c -> sc.dot = c }
-                })
+                addView(switchRow("Pastille dans le lecteur", sc.dot) { _, c -> sc.dot = c }, LinearLayout.LayoutParams(-1, -2))
             })
             val buttons = ArrayList<View>()
             buttons.add(actionButton("Tous en…") { allSame() }.apply { helpTip("La même ambiance pour tous les appareils") })
@@ -177,7 +175,7 @@ class RigEditorActivity : Activity() {
     private fun finishLink() {
         val order = linkOrder ?: return
         linkOrder = null
-        linkBtn?.text = "🔗 Relier dans l'ordre"
+        linkBtn?.text = if (isPhone) "🔗 Relier" else "🔗 Relier dans l'ordre"
         if (order.isNotEmpty()) {
             val sorted = order.mapNotNull { id -> devices.firstOrNull { it.id == id } } + devices.filter { it.id !in order }
             devices.clear(); devices.addAll(sorted)
@@ -400,7 +398,7 @@ class RigEditorActivity : Activity() {
                 "${selected.size} sélectionnée(s) : " + selected.sorted().joinToString(", ") { (it + 1).toString() }
         }
         for (k in 0 until d.count) {
-            val v = TextView(this).apply {
+            val v = IconText(this).apply {
                 text = (k + 1).toString(); gravity = Gravity.CENTER; textSize = 20f
                 setTypeface(null, Typeface.BOLD)
                 setOnClickListener { if (!selected.remove(k)) selected.add(k); paint() }
@@ -551,7 +549,7 @@ class RigView(ctx: Context, private val devices: MutableList<Lights.Device>) : V
         c.drawRoundRect(b, context.dpf(10f), context.dpf(10f), fill)
         stroke.color = BLUE
         c.drawRoundRect(b, context.dpf(10f), context.dpf(10f), stroke)
-        drawCentered(c, "📶 Boîtier", b.centerX(), b.centerY() - context.dpf(4f), text)
+        drawCentered(c, "Boîtier", b.centerX(), b.centerY() - context.dpf(4f), text)
         drawCentered(c, "Art-Net", b.centerX(), b.centerY() + context.dpf(14f), small)
 
         val scenes = if (colorOf != null) Lights.scenes(context) else emptyList()
@@ -581,9 +579,9 @@ class RigView(ctx: Context, private val devices: MutableList<Lights.Device>) : V
             scene != null -> scene.color
             else -> 0xFF202020.toInt()
         }
-        fill.color = if (d === dragging) 0xFF2A2A2A.toInt() else CARD
+        fill.color = if (d === dragging) 0xFF2E343E.toInt() else 0xFF191C22.toInt()
         c.drawRoundRect(r, context.dpf(12f), context.dpf(12f), fill)
-        stroke.color = if (sel) RED else if (scene != null) lit else 0xFF4A4A4A.toInt()
+        stroke.color = if (sel) RED else if (scene != null) lit else 0xFF4A515E.toInt()
         c.drawRoundRect(r, context.dpf(12f), context.dpf(12f), stroke)
 
         // pictogramme selon le type

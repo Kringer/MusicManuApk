@@ -76,12 +76,12 @@ class BandsActivity : Activity() {
                 setPadding(dp(12), dp(10), dp(12), dp(10))
                 val av = if (isPhone) 48 else 56
                 addView(FrameLayout(context).apply {                  // 0 : photo (ou initiales)
-                    addView(TextView(context).apply {
+                    addView(IconText(context).apply {
                         gravity = Gravity.CENTER
                         setTextColor(TEXT_COLOR)
                         setTypeface(Typeface.DEFAULT_BOLD)
                         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-                        background = roundRect(RED_TINT, RED, 10, 1)
+                        background = badgeBackground(10)
                     }, FrameLayout.LayoutParams(-1, -1))
                     addView(android.widget.ImageView(context).apply {
                         scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
@@ -114,7 +114,7 @@ class BandsActivity : Activity() {
             setImageBitmap(logo); visibility = if (logo == null) View.GONE else View.VISIBLE
         }
         val texts = card.getChildAt(1) as LinearLayout
-        (texts.getChildAt(0) as TextView).text = "🎸 " + b.name
+        (texts.getChildAt(0) as TextView).text = b.name
         val l2 = android.text.SpannableStringBuilder()
         if (b.inactive) l2.append(Concerts.inactiveBadge()).append(if (b.inactiveReason.isNotBlank()) " " + b.inactiveReason + "   " else "   ")
         if (b.rating > 0) l2.append(ContactsActivity.stars(b.rating)).append("   ")
@@ -156,8 +156,8 @@ class BandsActivity : Activity() {
         list.setMultiChoiceModeListener(object : AbsListView.MultiChoiceModeListener {
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                 actionMode = mode
-                menu.add(0, 1, 0, "Tout").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
-                menu.add(0, 2, 0, "🗑").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                menu.add(0, 1, 0, "Tout sélectionner").setIcon(icon(R.drawable.ic_select_all)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                menu.add(0, 2, 0, "Supprimer").setIcon(icon(R.drawable.ic_trash)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                 return true
             }
             override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
@@ -184,7 +184,7 @@ class BandsActivity : Activity() {
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        addNewAndHelpMenu(menu, if (isPhone) "＋ Nouveau" else "＋ Nouveau groupe")
+        addNewAndHelpMenu(menu, if (isPhone) "Nouveau" else "Nouveau groupe")
         return true
     }
 

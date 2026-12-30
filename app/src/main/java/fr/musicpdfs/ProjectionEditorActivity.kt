@@ -53,7 +53,7 @@ class ProjectionEditorActivity : Activity() {
         Store.init(this)
         song = Store.song(intent.getStringExtra(EXTRA_ID) ?: "") ?: run { finish(); return }
         setupActionBar(true)
-        title = "📺 " + song.title
+        title = "Paroles télé : " + song.title
         // Une version de setlist sans réglages propres part de ceux du document d'origine
         cfg = Projection.configFor(this, song)
 
@@ -81,7 +81,7 @@ class ProjectionEditorActivity : Activity() {
         }
         list.addView(cardShell(head))
         list.addView(buttonRow(
-            actionButton("📄 Importer les paroles…") { pickLyrics() },
+            actionButton(if (isPhone) "📄 Importer…" else "📄 Importer les paroles…") { pickLyrics() },
             actionButton("✎ Tout le texte…") { editAll(null) }
         ))
         setContentView(ScrollView(this).apply { addView(list) })

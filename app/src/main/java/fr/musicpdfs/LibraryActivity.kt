@@ -169,7 +169,7 @@ class LibraryActivity : Activity() {
             addView(kindChips { filter = it; refresh() }.apply {
                 setPadding(dp(4), dp(4), dp(0), dp(4))
                 setGravity(android.view.Gravity.CENTER_VERTICAL)
-                background = roundRect(0x22FFFFFF, 0xFF3A3A3A.toInt(), 20, 1)
+                background = panel(20)
             })
             // séparateur
             addView(View(context).apply { setBackgroundColor(0xFF555555.toInt()) },
@@ -177,12 +177,12 @@ class LibraryActivity : Activity() {
             tagChip = filterChip("🏷 Tags ▾") { chooseTags() }.apply { if (isPhone) setPadding(dp(10), dp(6), dp(10), dp(6)) }
             addView(tagChip)
         }
-        viewChip = TextView(this).apply {
+        viewChip = IconText(this).apply {
             setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
             setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
             setTextColor(TEXT_COLOR)
             setPadding(dp(if (isPhone) 9 else 12), dp(6), dp(if (isPhone) 9 else 12), dp(6))
-            background = roundRect(0xFF262626.toInt(), 0xFF5A5A5A.toInt(), 8, 1)
+            background = buttonBackground(false)
             setOnClickListener { grouped = !grouped; saveGrouped(); refresh() }
             helpTip("Affichage : liste simple ou groupé par tag")
         }
@@ -194,11 +194,11 @@ class LibraryActivity : Activity() {
                 isHorizontalScrollBarEnabled = false
                 addView(filters)
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            foldChip = TextView(context).apply {
+            foldChip = IconText(context).apply {
                 setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 17f)
                 setTextColor(TEXT_COLOR)
                 setPadding(dp(10), dp(2), dp(10), dp(2))
-                background = roundRect(0xFF262626.toInt(), 0xFF5A5A5A.toInt(), 8, 1)
+                background = buttonBackground(false)
                 setOnClickListener {
                     val groups = Store.tags.map { it.id } + NO_TAG
                     if (collapsed.size >= groups.size) collapsed.clear() else collapsed.addAll(groups)
@@ -217,7 +217,7 @@ class LibraryActivity : Activity() {
     private fun saveGrouped() =
         getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("library_grouped", grouped).apply()
 
-    private fun filterChip(label: String, onClick: () -> Unit) = TextView(this).apply {
+    private fun filterChip(label: String, onClick: () -> Unit) = IconText(this).apply {
         text = label
         setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
         setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
@@ -227,7 +227,7 @@ class LibraryActivity : Activity() {
 
     private fun styleChip(c: TextView, active: Boolean) {
         c.setTextColor(if (active) TEXT_COLOR else SUB_COLOR)
-        c.background = if (active) roundRect(RED_DARK, RED, 16, 1) else roundRect(0xFF1E1E1E.toInt(), 0xFF3A3A3A.toInt(), 16, 1)
+        c.background = chipBackground(active)
     }
 
     /** Choix des tags à afficher (plusieurs possibles), + « Sans tag ». */
@@ -283,8 +283,8 @@ class LibraryActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(s.title)
             .setItems(
-                if (s.isPdf) arrayOf("👁  Aperçu", "🏷  Tags…", "✎  Modifier le PDF (pages)", "Renommer", "Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "📺  Paroles pour la télé…", "💡  Lumières (ambiances DMX)…")
-                else arrayOf("👁  Aperçu", "🏷  Tags…", "Renommer", "Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "📺  Paroles pour la télé…", "💡  Lumières (ambiances DMX)…")
+                if (s.isPdf) arrayOf("👁  Aperçu", "🏷  Tags…", "✎  Modifier le PDF (pages)", "✎  Renommer", "🗑  Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "📺  Paroles pour la télé…", "💡  Lumières (ambiances DMX)…")
+                else arrayOf("👁  Aperçu", "🏷  Tags…", "✎  Renommer", "🗑  Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "📺  Paroles pour la télé…", "💡  Lumières (ambiances DMX)…")
             ) { _, w ->
                 val which = if (s.isPdf || w <= 1) w else w + 1
                 when (which) {
@@ -312,7 +312,7 @@ class LibraryActivity : Activity() {
         var r = if (songs.size == 1) songs[0].rating else 0
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setGravity(android.view.Gravity.CENTER); setPadding(0, dp(16), 0, dp(8)) }
         fun draw() { for (i in 0 until 5) (row.getChildAt(i) as TextView).apply { text = if (i < r) "★" else "☆"; setTextColor(if (i < r) 0xFFFFC107.toInt() else 0xFF888888.toInt()) } }
-        for (i in 1..5) row.addView(TextView(this).apply {
+        for (i in 1..5) row.addView(IconText(this).apply {
             textSize = 40f; setPadding(dp(6), 0, dp(6), 0)
             setOnClickListener { r = if (r == i) 0 else i; draw() }
         })
@@ -356,10 +356,10 @@ class LibraryActivity : Activity() {
         list.setMultiChoiceModeListener(object : AbsListView.MultiChoiceModeListener {
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                 actionMode = mode
-                menu.add(0, 1, 0, "Tout").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
-                menu.add(0, 2, 0, "Renommer").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
-                menu.add(0, 4, 0, "🏷 Tags").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
-                menu.add(0, 3, 0, "🗑 Supprimer").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
+                menu.add(0, 1, 0, "Tout sélectionner").setIcon(icon(R.drawable.ic_select_all)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                menu.add(0, 2, 0, "Renommer").setIcon(icon(R.drawable.ic_pencil)).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                menu.add(0, 4, 0, "Tags").setIcon(icon(R.drawable.ic_tag)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                menu.add(0, 3, 0, "Supprimer").setIcon(icon(R.drawable.ic_trash)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                 return true
             }
 

@@ -69,7 +69,7 @@ class PageDesignerActivity : Activity() {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 minLines = 2
-                background = roundRect(0xFF1E1E1E.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+                background = fieldBackground()
                 setPadding(dp(14), dp(10), dp(14), dp(10))
                 addTextChangedListener(object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -93,6 +93,7 @@ class PageDesignerActivity : Activity() {
 
             addView(buttonRow(actionButton("📄 Créer le PDF", primary = true) { create() }).apply { setPadding(dp(10), dp(20), dp(10), dp(4)) })
         }
+        intoPanels(content)
         setContentView(ScrollView(this).apply { addView(content) })
         applyBackground(R.drawable.logo_poultries_rooster)
         refreshBgRow()
@@ -100,7 +101,7 @@ class PageDesignerActivity : Activity() {
 
     override fun onNavigateUp(): Boolean { finish(); return true }
 
-    private fun section(t: String) = titleText(18f).apply { text = t; setTextColor(RED); setPadding(dp(16), dp(16), dp(16), dp(2)) }
+    private fun section(t: String) = sectionTitle(t)
     private fun label(t: String) = subText().apply { text = t; setPadding(dp(16), dp(8), dp(16), 0) }
 
     private fun slider(min: Int, max: Int, value: Int, onChange: (Int) -> Unit) = SeekBar(this).apply {

@@ -52,13 +52,14 @@ class DesignTest {
     }
 
     private fun home(name: String) {
+        seed() // un concert à venir : le bouton « lire » du haut doit aussi tenir
         val a = Robolectric.buildActivity(HomeActivity::class.java).setup().get(); shot(a, name)
         val scroll = (a.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup)
         assertTrue("l'accueil tient sur un écran : ${scroll.getChildAt(0).height} > ${scroll.height}", scroll.getChildAt(0).height <= scroll.height)
         a.tap("Éclairage")
         assertEquals(LightsActivity::class.java.name, Shadows.shadowOf(a).nextStartedActivity.component!!.className)
     }
-    @Test fun homeBigText() { RuntimeEnvironment.setFontScale(1.3f); shot(Robolectric.buildActivity(HomeActivity::class.java).setup().get(), "accueil-gros-texte")
+    @Test fun homeBigText() { seed(); RuntimeEnvironment.setFontScale(1.3f); shot(Robolectric.buildActivity(HomeActivity::class.java).setup().get(), "accueil-gros-texte")
         shot(Robolectric.buildActivity(LightsActivity::class.java).setup().get().apply { tap("Atelier"); tap("Effets") }, "atelier-gros-texte") }
     @Test fun homePhone() = home("accueil-tel")
     @Test @Config(qualifiers = "w360dp-h640dp-port-xhdpi") fun homeSmallPhone() = home("accueil-petit-tel")
@@ -77,10 +78,66 @@ class DesignTest {
     @Test @Config(qualifiers = "w740dp-h360dp-land-xhdpi") fun lightsPhoneLand() = lights("tel-couche")
     @Test @Config(qualifiers = "w800dp-h1280dp-port-mdpi") fun lightsTablet() = lights("tablette")
 
-    @Test fun otherScreens() {
-        for ((n, k) in listOf("setlists" to MainActivity::class.java, "concerts" to AgendaActivity::class.java, "contacts" to ContactsActivity::class.java,
-            "groupes" to BandsActivity::class.java, "stats" to StatsActivity::class.java, "bibliotheque" to LibraryActivity::class.java, "appareils" to RigEditorActivity::class.java))
-            shot(Robolectric.buildActivity(k).setup().get(), n)
+    /** Un répertoire plausible, pour voir les écrans remplis. */
+    private fun seed(): Setlist {
+        Store.init(app); listOf(Store.setlists.map { it.id }, emptyList()).flatten().forEach { Store.deleteSetlist(it) }
+        Store.songs.map { it.id }.forEach { Store.deleteSong(it) }; Store.contactEvents.map { it.id }.forEach { Store.deleteEvent(it) }
+        Store.contacts.map { it.id }.forEach { Store.deleteContact(it) }; Store.bands.map { it.id }.forEach { Store.deleteBand(it) }; Store.tags.map { it.id }.forEach { Store.deleteTag(it) }
+        val rock = Tag("t1", "🎸", "Rock"); Store.saveTag(rock); Store.saveTag(Tag("t2", "", "Slow"))
+        val songs = listOf("Johnny B. Goode", "Jolene", "Folsom Prison Blues", "Un titre très long pour voir où il se coupe sur un téléphone", "Hey Joe").mapIndexed { i, t ->
+            Song("s$i", t, if (i == 1) "jpg" else "pdf").apply { rating = i; Store.file(this).writeBytes(ByteArray(90_000)); Store.saveSong(this) } }
+        Store.setTags("s0", listOf("t1")); Store.setTags("s2", listOf("t1", "t2"))
+        val sl = Store.createSetlist("Fête de la musique", songs.map { it.id }); Store.createSetlist("Bar de la Marine", listOf("s0", "s1"))
+        Store.saveBand(Band("b1", "Les Exemples", rating = 4, members = mutableListOf(BandMember("Alex", "Guitare", "0600000000")), rates = mutableListOf(BandRate("Set 1 h", 200.0))))
+        Store.saveContact(Contact("c1", "Camille Exemple", "Café du Port", "0600000001", "a@example.com", "Brest", 4, "Bon accueil", chance = "sure", usualFee = "250 €"))
+        Store.saveContact(Contact("c2", "Dominique", "Salle des fêtes de la commune voisine", inactive = true, inactiveReason = "Fermé"))
+        Store.saveEvent(ContactEvent("e1", "c1", "2099-06-21", "Café du Port", "", "21:00", 250.0, "GUSO", sl.id, mutableListOf("b1")))
+        Store.saveEvent(ContactEvent("e2", "c1", "2020-02-14", "Café du Port", "", "20:30", 200.0, "Espèces", sl.id, mutableListOf("b1")))
+        return sl
+    }
+
+    private fun screens(prefix: String) {
+        val sl = seed()
+        fun go(n: String, k: Class<out Activity>, extra: Pair<String, String>? = null) {
+            val i = android.content.Intent(app, k).apply { extra?.let { putExtra(it.first, it.second) } }
+            val a = Robolectric.buildActivity(k, i).setup().get(); shot(a, "$prefix-$n")
+            // suite de la page, si elle est plus haute que l'écran
+            a.views().filterIsInstance<android.widget.ScrollView>().firstOrNull()?.let { s ->
+                val more = s.getChildAt(0).height - s.height
+                if (more > 0) { s.scrollTo(0, minOf(more, s.height)); shot(a, "$prefix-$n-2"); s.scrollTo(0, more); shot(a, "$prefix-$n-3") }
+            }
+        }
+        go("setlists", MainActivity::class.java); go("setlist", SetlistActivity::class.java, SetlistActivity.EXTRA_ID to sl.id)
+        go("bibliotheque", LibraryActivity::class.java); go("concerts", AgendaActivity::class.java)
+        go("contacts", ContactsActivity::class.java); go("contact", ContactEditActivity::class.java, ContactEditActivity.EXTRA_ID to "c1")
+        go("groupes", BandsActivity::class.java); go("groupe", BandEditActivity::class.java, BandEditActivity.EXTRA_ID to "b1")
+        go("stats", StatsActivity::class.java); go("tele", TvActivity::class.java); go("reglages", SettingsActivity::class.java)
+        go("appareils", RigEditorActivity::class.java); go("lumieres-titre", LightsEditorActivity::class.java, LightsEditorActivity.EXTRA_ID to "s0")
+        go("paroles-titre", ProjectionEditorActivity::class.java, ProjectionEditorActivity.EXTRA_ID to "s0"); go("page", PageDesignerActivity::class.java)
+    }
+    @Test fun screensPhone() = screens("tel")
+    @Test @Config(qualifiers = "w800dp-h1280dp-port-mdpi") fun screensTablet() = screens("tab")
+
+    @Test fun dialogsPhone() {
+        seed()
+        fun dlg(n: String) { settle(); val d = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.decorView
+            Bitmap.createBitmap(d.width, d.height, Bitmap.Config.ARGB_8888).also { b -> d.draw(Canvas(b)); File("build/captures/design-$n.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } } }
+        val a = Robolectric.buildActivity(AgendaActivity::class.java).setup().get(); File("build/captures").mkdirs()
+        Concerts.edit(a, Store.contactEvents.first(), null) {}; dlg("fen-concert")
+        val l = Robolectric.buildActivity(LibraryActivity::class.java).setup().get()
+        val list = l.views().filterIsInstance<android.widget.ListView>().first { it.isShown }
+        all(list.getChildAt(0)).filterIsInstance<android.widget.TextView>().first { it.text.toString() == "⋮" }.performClick(); dlg("fen-titre")
+        l.showHelp("Bibliothèque", listOf("⋮ sur une ligne : tags, 🗑 supprimer.")); dlg("fen-aide")
+    }
+
+    /** Les symboles deviennent des icônes sans changer le texte ; ceux choisis par l'utilisateur restent les siens. */
+    @Test fun symbolsAreDrawnAsIcons() {
+        fun spans(t: CharSequence?) = (t as? android.text.Spanned)?.getSpans(0, t.length, android.text.style.ReplacementSpan::class.java)?.size ?: 0
+        val b = app.actionButton("🗑 Supprimer") {}
+        assertEquals("🗑 Supprimer", b.text.toString()); assertEquals(1, spans(b.text))
+        assertEquals(0, spans(Glyphs.of(app, "Été à 21:00")))
+        assertEquals(0, spans(Glyphs.of(app, Tags.text(app, Tag("x", "🎸", "Rock")))))
+        assertEquals(1, spans(Glyphs.of(app, Glyphs.of(app, "⚠\uFE0F Attention"))))
     }
 
     @Test fun bottomBarReplacesTheModuleAndGoesHome() {

@@ -31,35 +31,24 @@ class SettingsActivity : Activity() {
             setPadding(0, dp(8), 0, dp(40))
         }
         // ---------- Scène : tout ce qui sert en concert ----------
-        content.addView(section("🎤 Scène (lecture en concert)"))
-        fun check(label: String, on: Boolean, onChange: (Boolean) -> Unit) = content.addView(android.widget.CheckBox(this).apply {
-            text = label
-            setTextColor(TEXT_COLOR)
-            isChecked = on
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            setOnCheckedChangeListener { _, c -> onChange(c) }
-        })
+        content.addView(section("Scène (lecture en concert)"))
+        fun check(label: String, on: Boolean, onChange: (Boolean) -> Unit) = content.addView(switchRow(label, on) { _, c -> onChange(c) })
         check("PDF en mode sombre par défaut : fond noir, texte blanc (couleurs inversées)", readerDark(this)) { setReaderDark(this, it) }
         check("Rogner les marges blanches (paroles plus grosses)", Stage.crop(this)) { Stage.setCrop(this, it) }
         check("En paysage : 2 pages côte à côte", Stage.twoPages(this)) { Stage.setTwoPages(this, it) }
         check("Annoncer le titre suivant sur la dernière page d'un morceau", Stage.showNext(this)) { Stage.setShowNext(this, it) }
         check("Mode concert : luminosité au maximum pendant la lecture", Stage.maxBrightness(this)) { Stage.setMaxBrightness(this, it) }
-        if (Stage.dndSupported()) content.addView(android.widget.CheckBox(this).apply {
-            text = "Mode concert : « Ne pas déranger » pendant la lecture (rétabli en sortant)"
-            setTextColor(TEXT_COLOR)
-            isChecked = Stage.dnd(context) && Stage.dndAllowed(context)
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            setOnCheckedChangeListener { b, c ->
-                Stage.setDnd(context, c)
-                if (c && !Stage.dndAllowed(context)) {
+        if (Stage.dndSupported()) content.addView(switchRow("Mode concert : « Ne pas déranger » pendant la lecture (rétabli en sortant)",
+            Stage.dnd(this) && Stage.dndAllowed(this)) { b, c ->
+                Stage.setDnd(this, c)
+                if (c && !Stage.dndAllowed(this)) {
                     AlertDialog.Builder(this@SettingsActivity).setTitle("« Ne pas déranger »")
                         .setMessage("Android doit autoriser MusicManu à activer « Ne pas déranger ». Dans l'écran qui s'ouvre, choisissez MusicManu et autorisez, puis revenez ici.")
                         .setPositiveButton("Ouvrir") { _, _ -> Stage.askDndAccess(this@SettingsActivity) }
                         .setNegativeButton("Annuler") { _, _ -> b.isChecked = false }
                         .setCancelable(false).show()
                 }
-            }
-        })
+            })
         content.addView(smallHint("Pendant la lecture, appui long sur la page : titres, verrou du tactile, marges, 2 pages, mode clair / sombre, télé, lumières et répétition à blanc.").apply { gravity = android.view.Gravity.START })
         content.addView(buttonRow(actionButton("💡 Lumières : boîtier et ambiances…") { startActivity(Intent(this, LightsActivity::class.java)) }))
         content.addView(smallHint("Ambiances des projecteurs LED (couleur, clignotement…) par titre ou à partir d'une page, envoyées en Wi-Fi à un boîtier Art-Net vers DMX. Le projecteur (2e écran) se règle depuis le lecteur.").apply { gravity = android.view.Gravity.START })
@@ -122,13 +111,7 @@ class SettingsActivity : Activity() {
         content.addView(buttonRow(relBtn))
         content.addView(section("Compression des documents"))
         content.addView(smallHint("Réduit la taille des PDF (images réduites à 150 ppp, le texte reste net et cherchable) et des grosses images. L'original est gardé s'il n'y a rien à gagner."))
-        content.addView(android.widget.CheckBox(this).apply {
-            text = "Compresser automatiquement à l'import"
-            setTextColor(TEXT_COLOR)
-            isChecked = Compressor.importEnabled(context)
-            setPadding(dp(8), dp(4), dp(8), dp(4))
-            setOnCheckedChangeListener { _, c -> Compressor.setImportEnabled(context, c) }
-        })
+        content.addView(switchRow("Compresser automatiquement à l'import", Compressor.importEnabled(this)) { _, c -> Compressor.setImportEnabled(this, c) })
         content.addView(buttonRow(actionButton("🗜 Tout compresser") {
             confirm("Compresser les ${Store.songs.size} document(s) (bibliothèque et versions de setlist) ? Cela peut prendre quelques minutes.", "Compresser") {
                 compressSongs(Store.songs.toList())
@@ -138,11 +121,12 @@ class SettingsActivity : Activity() {
         content.addView(smallHint("MusicManu — version ${appVersion()}\nApplication 100 % hors ligne (les lumières passent seulement par le Wi-Fi local). Lecture du texte des PDF : PdfBox-Android (licence Apache 2.0).\nMises à jour : github.com/Kringer/MusicManuApk (Releases), à suivre avec Obtainium.").apply {
             textSize = 14f; setTextColor(TEXT_COLOR)
         })
+        intoPanels(content)
         val scroll = ScrollView(this).apply { addView(content) }
-        setContentView(scroll)
+        setContentView(BottomNav.under(this, scroll, BottomNav.MORE))
         if (intent.getBooleanExtra(EXTRA_BACKUP, false)) {
             title = "Sauvegarde"
-            scroll.post { scroll.scrollTo(0, backupSection.top) }
+            scroll.post { scroll.scrollTo(0, (backupSection.parent as View).top) }
         }
         refreshTags()
         refreshChoices()
@@ -154,11 +138,7 @@ class SettingsActivity : Activity() {
     /** Aperçu en direct : le fond de cet écran suit les réglages. */
     private fun preview() = applyBackground(R.drawable.logo_poultries_hand)
 
-    private fun section(t: String) = titleText(18f).apply {
-        text = t
-        setTextColor(RED)
-        setPadding(dp(16), dp(18), dp(16), dp(4))
-    }
+    private fun section(t: String) = sectionTitle(t)
 
     private lateinit var tagList: LinearLayout
 
@@ -173,7 +153,7 @@ class SettingsActivity : Activity() {
                 setPadding(dp(16), dp(10), dp(6), dp(10))
                 addView(titleText(18f).apply { text = Tags.text(context, t, 18f) }, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(subText().apply { text = if (count == 1) "1 document" else "$count documents"; setPadding(0, 0, dp(10), 0) })
-                addView(TextView(context).apply {
+                addView(IconText(context).apply {
                     text = "✕"; textSize = 20f; setTextColor(0xFFBDBDBD.toInt())
                     gravity = Gravity.CENTER
                     setOnClickListener {
@@ -203,7 +183,7 @@ class SettingsActivity : Activity() {
                     if (thumb != null) setImageBitmap(thumb)
                 }, LinearLayout.LayoutParams(dp(64), dp(64)).apply { rightMargin = dp(14) })
                 addView(titleText(16f).apply { text = label }, LinearLayout.LayoutParams(0, -2, 1f))
-                addView(TextView(context).apply {
+                addView(IconText(context).apply {
                     text = if (key == current) "✓" else ""
                     textSize = 22f; setTextColor(RED)
                 })

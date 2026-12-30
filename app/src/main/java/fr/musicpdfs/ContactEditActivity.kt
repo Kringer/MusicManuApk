@@ -48,7 +48,7 @@ class ContactEditActivity : Activity() {
         isClickable = true
         val size = if (isPhone) 96 else 120
         addView(FrameLayout(context).apply {
-            addView(TextView(context).apply {
+            addView(IconText(context).apply {
                 text = icon; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 40f)
                 background = roundRect(0xFF2A2A2A.toInt(), 0xFF3A3A3A.toInt(), 12, 1)
             }, FrameLayout.LayoutParams(-1, -1))
@@ -126,7 +126,7 @@ class ContactEditActivity : Activity() {
         address.setSingleLine(false)
 
         starRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), 0, dp(12), 0) }
-        for (i in 1..5) starRow.addView(TextView(this).apply {
+        for (i in 1..5) starRow.addView(IconText(this).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 34f)
             setPadding(dp(4), 0, dp(4), 0)
             setOnClickListener { rating = if (rating == i) 0 else i; drawStars(); save() }
@@ -138,7 +138,7 @@ class ContactEditActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(4), 0, dp(40))
-            statusBanner = TextView(context).apply {
+            statusBanner = IconText(context).apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f); setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
                 setTextColor(0xFFFFFFFF.toInt()); gravity = Gravity.CENTER
                 setPadding(dp(14), dp(12), dp(14), dp(12))
@@ -197,6 +197,7 @@ class ContactEditActivity : Activity() {
             addView(eventsBox)
             addView(buttonRow(actionButton("＋ Ajouter un concert", primary = true) { if (ensureNamed()) editEvent(null) }))
         }
+        intoPanels(content)
         setContentView(ScrollView(this).apply { addView(content) })
         refreshEvents()
         refreshImages()
@@ -263,7 +264,7 @@ class ContactEditActivity : Activity() {
 
     private fun lp() = LinearLayout.LayoutParams(-1, -2).apply { leftMargin = dp(12); rightMargin = dp(12); topMargin = dp(6) }
 
-    private fun section(t: String) = titleText(18f).apply { text = t; setTextColor(RED); setPadding(dp(16), dp(18), dp(16), dp(4)) }
+    private fun section(t: String) = sectionTitle(t)
 
     private fun field(hintText: String, value: String, type: Int) = EditText(this).apply {
         hint = hintText
@@ -272,7 +273,7 @@ class ContactEditActivity : Activity() {
         setTextColor(TEXT_COLOR)
         setHintTextColor(0xFF8A8A8A.toInt())
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
-        background = roundRect(0xFF1E1E1E.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+        background = fieldBackground()
         setPadding(dp(14), dp(12), dp(14), dp(12))
     }
 
@@ -318,7 +319,7 @@ class ContactEditActivity : Activity() {
         val ev = Store.eventsOf(contact.id)
         Store.averageFee(contact.id)?.let { (avg, n) ->
             val total = ev.mapNotNull { it.fee }.sum()
-            eventsBox.addView(titleText(16f).apply {
+            eventsBox.addView(iconTitle(16f, "").apply {
                 text = "💶 Cachet moyen : ${Concerts.money(avg)}   (sur $n concert${if (n > 1) "s" else ""}, total ${Concerts.money(total)})"
                 setTextColor(0xFFFFC107.toInt()); setPadding(dp(16), dp(2), dp(16), dp(6))
             })
@@ -329,7 +330,7 @@ class ContactEditActivity : Activity() {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(14), dp(10), dp(14), dp(10))
-                addView(titleText(16f).apply {
+                addView(iconTitle(16f, "").apply {
                     text = (if (e.date > Concerts.today()) "📅 " else "🎤 ") + ContactsActivity.displayDate(e.date) +
                         (if (e.time.isNotBlank()) " à ${e.time}" else "") + if (e.place.isNotBlank()) " — ${e.place}" else ""
                 })
@@ -385,8 +386,8 @@ class ContactEditActivity : Activity() {
     // ---------- Menu ----------
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menu.add(0, 2, 0, "Partager").setIcon(ShareIconDrawable(this)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        menu.add(0, 1, 0, "🗑").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add(0, 2, 0, "Partager").setIcon(icon(R.drawable.ic_share)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add(0, 1, 0, "Supprimer").setIcon(icon(R.drawable.ic_trash)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         return true
     }
 

@@ -84,16 +84,16 @@ class MainActivity : Activity() {
                 setGravity(Gravity.CENTER_VERTICAL)
                 setPadding(dp(14), dp(14), dp(10), dp(14))
                 val bs = if (isPhone) 46 else 54
-                addView(TextView(context).apply {                  // 0 : ▶ lire directement
+                addView(IconText(context).apply {                  // 0 : ▶ lire directement
                     text = "▶"; gravity = Gravity.CENTER; setTextColor(0xFFFFFFFF.toInt())
                     setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (isPhone) 20f else 24f)
-                    background = roundRect(0xFFD32F2F.toInt(), RED_DARK, bs / 2, 1)
+                    background = roundRect(0xFFE03A34.toInt(), 0xFFFF6B60.toInt(), bs / 2, 1, 0xFF8A0C0C.toInt())
                     isFocusable = false
                     helpTip("Lire la setlist")
                 }, LinearLayout.LayoutParams(dp(bs), dp(bs)).apply { rightMargin = dp(14) })
                 addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(thumbStrip()) // début du premier titre / fin du dernier
-                addView(TextView(context).apply {
+                addView(IconText(context).apply {
                     text = "›"; textSize = 30f; setTextColor(0xFFD0D0D0.toInt()); setPadding(dp(8), 0, dp(6), dp(4))
                 })
             }
@@ -109,7 +109,7 @@ class MainActivity : Activity() {
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        addNewAndHelpMenu(menu, if (isPhone) "＋ Nouvelle" else "＋ Nouvelle setlist")
+        addNewAndHelpMenu(menu, if (isPhone) "Nouvelle" else "Nouvelle setlist")
         addSettingsMenu(menu)
         return true
     }
@@ -150,11 +150,11 @@ class MainActivity : Activity() {
         list.setMultiChoiceModeListener(object : AbsListView.MultiChoiceModeListener {
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                 actionMode = mode
-                menu.add(0, 1, 0, "Tout").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
-                menu.add(0, 2, 0, "Renommer").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
-                menu.add(0, 3, 0, "Dupliquer").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
-                menu.add(0, 5, 0, "Partager").setIcon(ShareIconDrawable(this@MainActivity)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-                menu.add(0, 4, 0, "🗑 Supprimer").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS or MenuItem.SHOW_AS_ACTION_WITH_TEXT)
+                menu.add(0, 1, 0, "Tout sélectionner").setIcon(icon(R.drawable.ic_select_all)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                menu.add(0, 2, 0, "Renommer").setIcon(icon(R.drawable.ic_pencil)).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                menu.add(0, 3, 0, "Dupliquer").setIcon(icon(R.drawable.ic_copy)).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                menu.add(0, 5, 0, "Partager").setIcon(icon(R.drawable.ic_share)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                menu.add(0, 4, 0, "Supprimer").setIcon(icon(R.drawable.ic_trash)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                 return true
             }
 

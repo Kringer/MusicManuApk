@@ -1208,7 +1208,7 @@ class LightsActivity : Activity() {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(8), dp(6), dp(4), dp(6))
-                    background = roundRect(0xFF1E1E1E.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+                    background = fieldBackground()
                     addView(top); addView(bottom)
                 }
                 steps.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(4) })

@@ -94,7 +94,7 @@ class SetlistActivity : Activity() {
             addView(buttonRow(
                 actionButton("＋ Ajouter") { addSongs() },
                 actionButton("▶ Lire") { play(0) },
-                actionButton("📄 Exporter PDF", primary = true) { pickExport() }
+                actionButton(if (isPhone) "📄 Export PDF" else "📄 Exporter PDF", primary = true) { pickExport() }
             ))
             hintText = smallHint("⇅  Glissez ≡ pour changer l'ordre  •  appui : lire à partir de ce titre  •  appui long : aperçu / modifier le PDF")
             addView(hintText)
@@ -103,7 +103,7 @@ class SetlistActivity : Activity() {
             addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(lines, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        setContentView(root)
+        setContentView(BottomNav.under(this, root, BottomNav.SETLISTS))
         list.setOnItemClickListener { _, _, pos, _ -> play(pos) }
         list.setOnItemLongClickListener { _, _, pos, _ -> rowMenu(pos); true }
         refreshTitle()
@@ -148,7 +148,7 @@ class SetlistActivity : Activity() {
             background = cardBackground()
             setPadding(dp(8), 0, 0, 0)
             layoutParams = android.widget.AbsListView.LayoutParams(-1, dp(42))
-            addView(TextView(context).apply {                  // 0 : numéro
+            addView(IconText(context).apply {                  // 0 : numéro
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f); setTypeface(Typeface.DEFAULT_BOLD); setTextColor(RED)
             }, LinearLayout.LayoutParams(dp(38), -2))
             addView(ImageView(context), LinearLayout.LayoutParams(dp(12), dp(16)).apply { rightMargin = dp(8) }) // 1 : type
@@ -156,10 +156,10 @@ class SetlistActivity : Activity() {
                 setTextColor(TEXT_COLOR); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(TextView(context).apply {                  // 3 : retirer
+            addView(IconText(context).apply {                  // 3 : retirer
                 text = "✕"; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setTextColor(0xFFBDBDBD.toInt())
             }, LinearLayout.LayoutParams(dp(40), -1))
-            addView(TextView(context).apply {                  // 4 : poignée
+            addView(IconText(context).apply {                  // 4 : poignée
                 text = "≡"; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f); setTextColor(0xFFD0D0D0.toInt())
             }, LinearLayout.LayoutParams(dp(48), -1))
         }
@@ -187,7 +187,7 @@ class SetlistActivity : Activity() {
             addView(LinearLayout(context).apply {               // 0 : numéro + type
                 orientation = LinearLayout.HORIZONTAL
                 setGravity(Gravity.CENTER_VERTICAL)
-                addView(TextView(context).apply {
+                addView(IconText(context).apply {
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setTypeface(Typeface.DEFAULT_BOLD); setTextColor(RED)
                 }, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(ImageView(context), LinearLayout.LayoutParams(dp(14), dp(18)).apply { rightMargin = dp(4) })
@@ -200,11 +200,11 @@ class SetlistActivity : Activity() {
             addView(LinearLayout(context).apply {               // 2 : ≡ et ✕
                 orientation = LinearLayout.HORIZONTAL
                 setGravity(Gravity.CENTER_VERTICAL)
-                addView(TextView(context).apply {
+                addView(IconText(context).apply {
                     text = "≡"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f); setTextColor(0xFFD0D0D0.toInt())
                     gravity = Gravity.CENTER; setPadding(dp(4), 0, dp(4), dp(2))
                 }, LinearLayout.LayoutParams(0, dp(36), 1f))
-                addView(TextView(context).apply {
+                addView(IconText(context).apply {
                     text = "✕"; setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f); setTextColor(0xFFBDBDBD.toInt())
                     gravity = Gravity.CENTER
                 }, LinearLayout.LayoutParams(dp(36), dp(36)))
@@ -245,7 +245,7 @@ class SetlistActivity : Activity() {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setGravity(Gravity.CENTER_VERTICAL)
-                addView(TextView(context).apply {             // 0 : numéro, bloc rouge à gauche
+                addView(IconText(context).apply {             // 0 : numéro, bloc rouge à gauche
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
                     setTypeface(Typeface.DEFAULT_BOLD)
                     setTextColor(TEXT_COLOR)
@@ -255,20 +255,20 @@ class SetlistActivity : Activity() {
                         val r = dpf(12f)
                         setCornerRadii(floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r))
                     }
-                }, LinearLayout.LayoutParams(dp(46), -1).apply { rightMargin = dp(12) })
+                }, LinearLayout.LayoutParams(dp(if (isPhone) 36 else 46), -1).apply { rightMargin = dp(if (isPhone) 9 else 12) })
                 addView(ImageView(context), LinearLayout.LayoutParams(dp(22), dp(28)).apply { rightMargin = dp(12) }) // 1 : type
                 addView(titleText(17f).apply { setPadding(0, dp(16), 0, dp(16)) }, LinearLayout.LayoutParams(0, -2, 1f)) // 2 : titre
                 addView(thumbStrip())                         // 3 : miniatures
-                addView(TextView(context).apply {             // 4 : retirer
+                addView(IconText(context).apply {             // 4 : retirer
                     text = "✕"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
-                    setPadding(dp(12), dp(12), dp(12), dp(12))
+                    setPadding(dp(if (isPhone) 9 else 12), dp(12), dp(if (isPhone) 9 else 12), dp(12))
                     setTextColor(0xFFBDBDBD.toInt())
                 })
-                addView(TextView(context).apply {             // 5 : poignée
+                addView(IconText(context).apply {             // 5 : poignée
                     text = "≡"
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
-                    setPadding(dp(14), dp(2), dp(16), dp(4))
+                    setPadding(dp(if (isPhone) 5 else 14), dp(2), dp(if (isPhone) 8 else 16), dp(4))
                     setTextColor(0xFFD0D0D0.toInt())
                 })
             }
@@ -472,9 +472,9 @@ class SetlistActivity : Activity() {
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menu.add(0, 2, 0, "Partager").setIcon(ShareIconDrawable(this)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        menu.add(0, 3, 0, "▦").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        menu.add(0, 1, 0, "✎ Renommer").setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
+        menu.add(0, 2, 0, "Partager").setIcon(icon(R.drawable.ic_share)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add(0, 3, 0, "Affichage").setIcon(icon(R.drawable.ic_grid)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+        menu.add(0, 1, 0, "Renommer").setIcon(icon(R.drawable.ic_pencil)).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
         return true
     }
 

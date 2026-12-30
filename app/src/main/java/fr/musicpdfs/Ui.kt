@@ -78,7 +78,7 @@ fun Context.cardBackground(): StateListDrawable = StateListDrawable().apply {
 
 /** Bouton arrondi façon maquette : gris (secondaire) ou rouge (principal). */
 fun Context.actionButton(label: String, primary: Boolean = false, onClick: () -> Unit): Button =
-    Button(this).apply {
+    IconTextButton(this, primary).apply {
         text = label
         setAllCaps(false)
         setTextColor(TEXT_COLOR)
@@ -105,7 +105,7 @@ fun Context.buttonRow(vararg buttons: View): LinearLayout =
     }
 
 fun Context.hint(text: String): TextView =
-    TextView(this).apply {
+    IconText(this).apply {
         this.text = text
         gravity = Gravity.CENTER
         setPadding(dp(24), dp(48), dp(24), dp(24))
@@ -122,13 +122,13 @@ fun Context.smallHint(text: String): TextView =
 
 fun Context.searchBox(hintText: String, onChange: (String) -> Unit): EditText =
     EditText(this).apply {
-        hint = "🔍  $hintText"
+        hint = Glyphs.of(context, "🔍  $hintText")
         setHintTextColor(0xFF8A8A8A.toInt())
         setTextColor(TEXT_COLOR)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         setSingleLine()
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        background = roundRect(0xFF1E1E1E.toInt(), 0xFF3A3A3A.toInt(), 22, 1)
+        background = fieldBackground(22)
         setPadding(dp(16), dp(10), dp(16), dp(10))
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -150,6 +150,68 @@ enum class KindFilter(val label: String, val help: String) {
     fun accepts(s: Song) = when (this) { ALL -> true; PDF -> s.isPdf; IMAGE -> !s.isPdf }
 }
 
+/** Fond d'une puce : ardoise, ou rouge quand elle est choisie. */
+fun Context.chipBackground(on: Boolean): StateListDrawable {
+    val top = if (on) 0xFFD5342E.toInt() else 0xFF282D36.toInt(); val bottom = if (on) 0xFF7E0C0C.toInt() else 0xFF171A20.toInt()
+    return StateListDrawable().apply {
+        addState(intArrayOf(android.R.attr.state_pressed), roundRect(bottom, 0xFFFF6B60.toInt(), 17, 2, top))
+        addState(intArrayOf(android.R.attr.state_focused), roundRect(top, 0xFFFFFFFF.toInt(), 17, 2, bottom))
+        addState(intArrayOf(), roundRect(top, if (on) 0xFFFF6B60.toInt() else PANEL_LINE, 17, 1, bottom))
+    }
+}
+
+/** Champ de saisie : creux sombre, bord rouge quand on écrit dedans. */
+fun Context.fieldBackground(radiusDp: Int = 12): StateListDrawable = StateListDrawable().apply {
+    addState(intArrayOf(android.R.attr.state_focused), roundRect(0xFF12141A.toInt(), RED, radiusDp, 2))
+    addState(intArrayOf(), roundRect(0xFF12141A.toInt(), PANEL_LINE, radiusDp, 1))
+}
+
+/** Pastille rouge sombre : initiales, date d'un concert. */
+fun Context.badgeBackground(radiusDp: Int) = roundRect(0xFF8A1515.toInt(), 0xFFFF6B60.toInt(), radiusDp, 1, 0xFF3A0808.toInt())
+
+// ---------------------------------------------------------------------------
+// Pages de réglages et fiches
+// ---------------------------------------------------------------------------
+
+private const val SECTION = "section"
+
+/** Titre d'une partie de page, à ranger avec [intoPanels]. */
+fun Context.sectionTitle(t: String): TextView = IconText(this).apply {
+    tag = SECTION; text = t
+    setTextColor(TEXT_COLOR); setTypeface(Typeface.DEFAULT_BOLD); setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 16f else 18f)
+    setPadding(dp(12), dp(6), dp(12), dp(4)); compoundDrawablePadding = dp(9)
+    // trait rouge devant le titre
+    setCompoundDrawables(roundRect(0xFFFF5A50.toInt(), 0, 2, 0, 0xFFB71C1C.toInt()).apply { setBounds(0, 0, dp(4), dp(17)) }, null, null, null)
+}
+
+/** Range chaque [sectionTitle] de [col] et ce qui le suit dans un cadre. Ce qui précède le premier titre ne bouge pas. */
+fun Context.intoPanels(col: LinearLayout) {
+    val views = (0 until col.childCount).map { col.getChildAt(it) to col.getChildAt(it).layoutParams }
+    col.removeAllViews()
+    var panel: LinearLayout? = null
+    for ((v, lp) in views) {
+        if (v.tag == SECTION) panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = panel()
+            setPadding(0, dp(8), 0, dp(12))
+            col.addView(this, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), dp(6), dp(10), dp(6)) })
+        }
+        // les explications se lisent à gauche, alignées sur le reste du cadre
+        if (panel != null && v is TextView && v !is Button && v !is EditText && v.tag != SECTION) {
+            v.gravity = Gravity.START or Gravity.CENTER_VERTICAL; v.setPadding(dp(16), v.paddingTop, dp(16), v.paddingBottom)
+        }
+        (panel ?: col).addView(v, lp)
+    }
+}
+
+/** Réglage oui / non : le texte à gauche, l'interrupteur à droite. */
+fun Context.switchRow(label: String, on: Boolean, onChange: (android.widget.CompoundButton, Boolean) -> Unit): android.widget.Switch =
+    android.widget.Switch(this).apply {
+        text = label; setTextColor(TEXT_COLOR); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        isChecked = on; minHeight = dp(46); switchPadding = dp(10)
+        setPadding(dp(16), dp(4), dp(14), dp(4))
+        setOnCheckedChangeListener { b, c -> onChange(b, c) }
+    }
+
 /** Rangée de « puces », une seule active à la fois. */
 fun Context.chips(labels: List<String>, selected: Int = 0, helps: List<String>? = null, onChange: (Int) -> Unit): LinearLayout {
     val row = LinearLayout(this).apply {
@@ -157,7 +219,8 @@ fun Context.chips(labels: List<String>, selected: Int = 0, helps: List<String>? 
         setPadding(dp(10), dp(4), dp(10), dp(4))
     }
     val chips = labels.map { l ->
-        TextView(this).apply {
+        IconText(this).apply {
+            isFocusable = true
             text = l
             val iconOnly = l.length <= 2
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (iconOnly) 16f else 14f)
@@ -169,7 +232,7 @@ fun Context.chips(labels: List<String>, selected: Int = 0, helps: List<String>? 
     helps?.forEachIndexed { i, h -> chips[i].helpTip(h) }
     fun select(sel: Int) = chips.forEachIndexed { i, c ->
         c.setTextColor(if (i == sel) TEXT_COLOR else SUB_COLOR)
-        c.background = if (i == sel) roundRect(RED_DARK, RED, 16, 1) else roundRect(0xFF1E1E1E.toInt(), 0xFF3A3A3A.toInt(), 16, 1)
+        c.background = chipBackground(i == sel); c.isSelected = i == sel
     }
     chips.forEachIndexed { i, c ->
         c.setOnClickListener { select(i); onChange(i) }
@@ -294,9 +357,14 @@ fun Context.titleText(sizeSp: Float = 18f): TextView = TextView(this).apply {
     setTextColor(TEXT_COLOR)
 }
 
-fun Context.subText(): TextView = TextView(this).apply {
+fun Context.subText(): TextView = IconText(this).apply {
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
     setTextColor(SUB_COLOR)
+}
+
+/** Titre qui commence par une icône. */
+fun Context.iconTitle(sizeSp: Float, t: String): TextView = IconText(this).apply {
+    setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp); setTypeface(Typeface.DEFAULT_BOLD); setTextColor(TEXT_COLOR); text = t
 }
 
 /**
@@ -316,14 +384,14 @@ fun Context.docRow(convert: View?, song: Song, onMenu: ((Song) -> Unit)?, thumbs
                 addView(tagLine())
             }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(thumbStrip()) // miniatures (cachées si non demandées)
-            addView(TextView(context).apply {
+            addView(IconText(context).apply {
                 text = "⋮"
                 setTextColor(0xFFD0D0D0.toInt())
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
                 setTypeface(Typeface.DEFAULT_BOLD)
                 gravity = Gravity.CENTER
-                background = roundRect(0xFF262626.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
-            }, LinearLayout.LayoutParams(dp(52), dp(52)).apply { leftMargin = dp(8); rightMargin = dp(6) })
+                background = buttonBackground(false)
+            }, LinearLayout.LayoutParams(dp(if (isPhone) 46 else 52), dp(if (isPhone) 46 else 52)).apply { leftMargin = dp(8); rightMargin = dp(6) })
         }
         cardShell(card, 3)
     }
@@ -499,9 +567,10 @@ fun Activity.applyBackground(defaultLogoRes: Int) {
 
 /** Barre de titre avec le petit logo de l'application. */
 fun Activity.setupActionBar(up: Boolean) {
+    Glyphs.install(this)
     val bar = actionBar ?: return
     bar.setDisplayHomeAsUpEnabled(up)
-    bar.setDisplayShowHomeEnabled(true)
+    bar.setDisplayShowHomeEnabled(!isPhone) // téléphone : la place est pour le titre
     bar.setDisplayUseLogoEnabled(true)
     bar.setLogo(R.drawable.app_logo_small)
 }
@@ -566,8 +635,8 @@ fun titleWithSize(title: CharSequence, s: Song): CharSequence = android.text.Spa
 
 /** En-tête : une seule icône ⚙ (Réglages et sauvegarde), le titre à gauche reste lisible. */
 fun Activity.addSettingsMenu(menu: android.view.Menu) {
-    menu.add(0, 901, 0, "⚙").apply {
-        setTitleCondensed("⚙"); setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+    menu.add(0, 901, 2, "Réglages").setIcon(icon(R.drawable.ic_cog)).apply {
+        setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
     }
 }
 
@@ -643,14 +712,15 @@ const val MENU_NEW = 9001
 const val MENU_HELP = 9002
 
 fun android.app.Activity.addNewAndHelpMenu(menu: android.view.Menu, newLabel: String?) {
-    if (newLabel != null) menu.add(0, MENU_NEW, 0, newLabel)
-        .setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS or android.view.MenuItem.SHOW_AS_ACTION_WITH_TEXT)
-    menu.add(0, MENU_HELP, 0, "?").setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+    // au téléphone, seule l'icône : le titre de l'écran garde sa place
+    if (newLabel != null) menu.add(0, MENU_NEW, 0, newLabel).setIcon(icon(R.drawable.ic_plus))
+        .setShowAsAction(if (isPhone) android.view.MenuItem.SHOW_AS_ACTION_ALWAYS else android.view.MenuItem.SHOW_AS_ACTION_ALWAYS or android.view.MenuItem.SHOW_AS_ACTION_WITH_TEXT)
+    menu.add(0, MENU_HELP, 1, "Aide").setIcon(icon(R.drawable.ic_help)).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
 }
 
 /** Fenêtre d'aide : une ligne par conseil. */
 fun android.app.Activity.showHelp(title: String, lines: List<String>) {
-    android.app.AlertDialog.Builder(this).setTitle("❓ $title")
+    android.app.AlertDialog.Builder(this).setTitle(title)
         .setMessage(lines.joinToString("\n\n") { "• $it" })
         .setPositiveButton("OK", null).show()
 }

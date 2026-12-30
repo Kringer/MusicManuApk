@@ -132,14 +132,14 @@ class PageEditorActivity : Activity() {
                     scaleType = ImageView.ScaleType.FIT_CENTER
                     setBackgroundColor(0xFF262626.toInt())
                 }, LinearLayout.LayoutParams(-1, thumbH))
-                addView(TextView(context).apply {
+                addView(IconText(context).apply {
                     setTextColor(TEXT_COLOR); setTypeface(Typeface.DEFAULT_BOLD)
                     setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
                     gravity = Gravity.CENTER
                     setPadding(0, dp(4), 0, 0)
                 })
             }
-            val close = TextView(this).apply {
+            val close = IconText(this).apply {
                 text = "✕"
                 setTextColor(Color.WHITE)
                 setTypeface(Typeface.DEFAULT_BOLD)
