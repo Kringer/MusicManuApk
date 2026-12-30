@@ -664,6 +664,33 @@ object Lights {
         } catch (e: Exception) { defaultScenes().toMutableList() }
     }
 
+    /**
+     * Ambiances rangées pour l'écran : couleurs fixes, puis plusieurs couleurs (LED par LED), puis avec effets.
+     * Dans chaque groupe : les blancs, puis l'arc-en-ciel du rouge au rose, du plus clair au plus sombre. L'ordre enregistré ne change pas.
+     */
+    fun byColor(list: List<Scene>): List<Pair<String, List<Scene>>> {
+        fun moving(s: Scene) = s.effect != FX_FIXED || s.auto || s.ledFx.values.any { it != FX_FIXED }
+        fun rank(s: Scene): Int {
+            if (s.effect == FX_RAINBOW) return 1_000_000 // toutes les couleurs : à la fin
+            val lit = s.pattern.filter { it and 0xFFFFFF != 0 }
+            // couleur dominante : celle de la plupart des LED allumées
+            val c = if (lit.isEmpty()) (s.r shl 16) or (s.g shl 8) or s.b else lit.groupingBy { it }.eachCount().maxByOrNull { it.value }!!.key
+            val white = if (lit.isEmpty()) s.w else 0
+            val hsv = FloatArray(3)
+            android.graphics.Color.RGBToHSV(minOf(255, (c shr 16 and 255) + white), minOf(255, (c shr 8 and 255) + white), minOf(255, (c and 255) + white), hsv)
+            val dark = ((1 - hsv[2]) * 99).toInt()
+            return when {
+                hsv[2] < 0.02f -> 900_000 // éteinte
+                hsv[1] < 0.2f -> dark
+                else -> 1000 * (1 + (((hsv[0] + 15) % 360) / 15).toInt()) + dark // teintes voisines ensemble, le rouge d'un seul tenant
+            }
+        }
+        val (fx, still) = list.partition { moving(it) }
+        val (multi, plain) = still.partition { s -> s.pattern.filter { it and 0xFFFFFF != 0 }.distinct().size > 1 }
+        return listOf("Couleurs fixes" to plain, "Plusieurs couleurs" to multi, "Avec effets" to fx)
+            .filter { it.second.isNotEmpty() }.map { (t, l) -> t to l.sortedWith(compareBy({ rank(it) }, { it.name.lowercase() })) }
+    }
+
     fun saveScenes(ctx: Context, list: List<Scene>) {
         prefs(ctx).edit().putString("dmx_scenes", JSONArray().apply { list.forEach { put(it.toJson()) } }.toString()).apply()
         Output.reconfigure(ctx)

@@ -388,28 +388,90 @@ object FixtureArt {
     }
 }
 
-/** Onglets sans icône, réunis dans un même cadre (listes d'un écran). */
-class TextTabs(ctx: Context, labels: List<String>, private val onSelect: (Int) -> Unit) : LinearLayout(ctx) {
-    private val cells: List<TextView> = labels.mapIndexed { i, l ->
-        TextView(ctx).apply {
-            text = l; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (ctx.isPhone) 13.5f else 16f)
-            isClickable = true; isFocusable = true; setPadding(ctx.dp(4), 0, ctx.dp(4), 0)
-            setOnClickListener { mark(i); onSelect(i) }
+/** Onglets de classeur : celui qui est ouvert touche le cadre rouge ([frame]) où se trouve tout ce qui lui appartient. */
+class FolderTabs(ctx: Context, private val items: List<TabItem>, pages: List<View>) : LinearLayout(ctx) {
+    private val cells = ArrayList<TextView>()
+    private val pagesShown = pages
+    val frame = LinearLayout(ctx)
+
+    init {
+        orientation = VERTICAL
+        val row = LinearLayout(ctx).apply { orientation = HORIZONTAL }
+        items.forEachIndexed { i, t ->
+            val c = TextView(ctx).apply {
+                text = t.label; contentDescription = t.label; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (ctx.isPhone) 13f else 16f)
+                isClickable = true; isFocusable = true; setPadding(ctx.dp(3), ctx.dp(7), ctx.dp(3), ctx.dp(5)); compoundDrawablePadding = ctx.dp(2)
+                setOnClickListener { select(i) }
+            }
+            cells.add(c)
+            row.addView(c, LayoutParams(0, ctx.dp(if (ctx.isPhone) 54 else 62), 5f + t.label.length).apply { if (i > 0) leftMargin = ctx.dp(5) })
+        }
+        addView(row, LayoutParams(-1, -2))
+        frame.apply {
+            orientation = VERTICAL; setPadding(ctx.dp(7), ctx.dp(8), ctx.dp(7), ctx.dp(9))
+            background = shape(PANEL_TOP, PANEL_BOTTOM, LINE, 0f, 14f)
+            pages.forEach { addView(it, LayoutParams(-1, -2)) }
+        }
+        addView(frame, LayoutParams(-1, -2))
+        select(0)
+    }
+
+    private fun shape(top: Int, bottom: Int, line: Int, up: Float, down: Float) = android.graphics.drawable.GradientDrawable(
+        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(top, bottom)).apply {
+        val u = context.dpf(up); val d = context.dpf(down)
+        cornerRadii = floatArrayOf(u, u, u, u, d, d, d, d)
+        setStroke(context.dp(if (line == LINE || line == -1) 2 else 1), line)
+    }
+
+    fun select(i: Int) {
+        pagesShown.forEachIndexed { k, v -> v.visibility = if (k == i) VISIBLE else GONE }
+        cells.forEachIndexed { k, c ->
+            val on = k == i
+            c.isSelected = on
+            c.setTextColor(if (on) TEXT_COLOR else 0xFFC9CED6.toInt())
+            val s = context.dp(if (context.isPhone) 21 else 24)
+            c.setCompoundDrawables(null, context.icon(items[k].icon, if (on) TEXT_COLOR else items[k].tint).apply { setBounds(0, 0, s, s) }, null, null)
+            val top = if (on) 0xFFD5342E.toInt() else 0xFF262B34.toInt(); val bottom = if (on) 0xFF9A1512.toInt() else 0xFF15181D.toInt()
+            c.background = StateListDrawable().apply {
+                addState(intArrayOf(android.R.attr.state_pressed), shape(bottom, top, LINE, 12f, 0f))
+                addState(intArrayOf(android.R.attr.state_focused), shape(top, bottom, -1, 12f, 0f))
+                addState(intArrayOf(), shape(top, bottom, if (on) LINE else PANEL_LINE, 12f, 0f))
+            }
         }
     }
-    init {
-        orientation = HORIZONTAL; background = ctx.panel(12); setPadding(ctx.dp(3), ctx.dp(3), ctx.dp(3), ctx.dp(3))
-        cells.forEachIndexed { i, c -> addView(c, LayoutParams(0, ctx.dp(if (ctx.isPhone) 40 else 48), 4f + labels[i].length)) }
-        mark(0)
-    }
-    private fun mark(i: Int) = cells.forEachIndexed { k, c ->
-        c.isSelected = k == i
-        c.setTextColor(if (k == i) TEXT_COLOR else 0xFFC9CED6.toInt())
-        c.background = if (k == i) context.buttonBackground(true) else StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), context.roundRect(0x55E53935, 0, 10))
-            addState(intArrayOf(android.R.attr.state_focused), context.roundRect(0, 0xFFFFFFFF.toInt(), 10, 2))
-            addState(intArrayOf(), context.roundRect(0, 0, 10))
+    private companion object { const val LINE = 0xFFE5483F.toInt() }
+}
+
+/** Icône et couleur d'un module : les mêmes sur sa brique d'accueil et dans sa barre de titre. */
+enum class Module(val icon: Int, val accent: Int, val light: Int) {
+    SETLISTS(R.drawable.ic_music, 0xFFA94DFF.toInt(), 0xFFE0B3FF.toInt()),
+    CONTACTS(R.drawable.ic_people, 0xFF4A90FF.toInt(), 0xFFB5DAFF.toInt()),
+    CONCERTS(R.drawable.ic_calendar, RED, 0xFFFFA99F.toInt()),
+    BANDS(R.drawable.ic_guitar, 0xFF4A90FF.toInt(), 0xFFB5DAFF.toInt()),
+    LIGHTS(R.drawable.ic_bulb, 0xFFFFB300.toInt(), 0xFFFFF0A8.toInt()),
+    TV(R.drawable.ic_tv, 0xFF1FD1B2.toInt(), 0xFFA8FFF0.toInt()),
+    STATS(R.drawable.ic_chart, 0xFF5FB83A.toInt(), 0xFFFFD54F.toInt()),
+    SETTINGS(R.drawable.ic_cog, 0xFF9AA1AD.toInt(), 0xFFF2F2F2.toInt());
+
+    companion object {
+        /** Module d'un écran, et s'il en est la première page (sinon c'est une fiche ou un éditeur). */
+        fun of(a: android.app.Activity): Pair<Module, Boolean>? = when (a) {
+            is MainActivity -> SETLISTS to true
+            is LibraryActivity -> SETLISTS to true
+            is SetlistActivity, is PageEditorActivity, is PageDesignerActivity -> SETLISTS to false
+            is ContactsActivity -> CONTACTS to true
+            is ContactEditActivity -> CONTACTS to false
+            is AgendaActivity -> CONCERTS to true
+            is BandsActivity -> BANDS to true
+            is BandEditActivity -> BANDS to false
+            is LightsActivity -> LIGHTS to true
+            is RigEditorActivity, is LightsEditorActivity -> LIGHTS to false
+            is TvActivity -> TV to true
+            is ProjectionEditorActivity -> TV to false
+            is StatsActivity -> STATS to true
+            is SettingsActivity -> SETTINGS to true
+            else -> null
         }
     }
 }

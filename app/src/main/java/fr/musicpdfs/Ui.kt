@@ -565,14 +565,17 @@ fun Activity.applyBackground(defaultLogoRes: Int) {
     root.background = Backgrounds.drawable(this, defaultLogoRes)
 }
 
-/** Barre de titre avec le petit logo de l'application. */
+/** Barre de titre avec l'icône du module, dans sa couleur. */
 fun Activity.setupActionBar(up: Boolean) {
     Glyphs.install(this)
     val bar = actionBar ?: return
     bar.setDisplayHomeAsUpEnabled(up)
-    bar.setDisplayShowHomeEnabled(!isPhone) // téléphone : la place est pour le titre
+    val module = Module.of(this)
+    // téléphone : dans une fiche, la place est pour son nom
+    bar.setDisplayShowHomeEnabled(!isPhone || module?.second == true)
     bar.setDisplayUseLogoEnabled(true)
-    bar.setLogo(R.drawable.app_logo_small)
+    if (module != null) bar.setLogo(module.first.let { glowIcon(it.icon, it.light, it.accent, if (isPhone) 24 else 30) })
+    else bar.setLogo(R.drawable.app_logo_small)
 }
 
 /** Ouvre l'éditeur de pages d'un PDF. */

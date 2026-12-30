@@ -286,6 +286,9 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
 - (v8.8) **Fondu entre ambiances** (`dmx_fade_ms`, réglage dans DMX ; boutons d'effet et Noir instantanés),
   **vitesse par LED** (`ledSpeed`, « ⏩ Vitesse » sur la sélection) et **📋 Modèles** de l'atelier (`WorkshopTemplates`,
   38 modèles : ballades, rock, solos, musique, finals, ambiances), dessinés sur tout le montage.
+- (v10.0) Ambiances en grille (2 par ligne au téléphone, 3 ou plus sur tablette), rangées par couleur proche (`Lights.byColor`) :
+  couleurs fixes, plusieurs couleurs, puis avec effets. Toucher la couleur essaie l'ambiance, toucher le nom l'ouvre.
+  Les trois listes sont dans un cadre relié à leur onglet (`FolderTabs`).
 - (v9.8) Éclairage : carte « Envoi activé », Ambiances / Scénarios / Enchaînements en onglets, menu ⋮ par ligne, aide « ? » en haut à
   droite. Atelier : onglets Couleurs / Effets / Réglages, appareils dessinés avec leur nombre de LED (`FixtureArt`), rangés en lignes
   si leurs places se chevauchent ; le dessin en cours est gardé en changeant d'écran.
@@ -344,6 +347,8 @@ image importée depuis la tablette. Taille (petit en bas, grand au centre, plein
 
 ## Apparence
 
+- (v10.0) L'accueil se resserre tout seul pour tenir en hauteur sur l'écran (`HomeActivity.fits`). Chaque module reprend en haut
+  l'icône et la couleur de sa brique (`Module`).
 - (v9.9) **Même design partout** : setlists, bibliothèque, contacts, concerts, groupes, statistiques, télé, réglages, éditeurs et
   fenêtres. Fiches et réglages rangés en cadres (`sectionTitle` + `intoPanels`), interrupteurs (`switchRow`), actions en icônes dans
   la barre de titre. Les symboles écrits dans les textes (📚, 🗑, ▶…) sont dessinés avec les icônes de l'application (`Glyphs`) ;
