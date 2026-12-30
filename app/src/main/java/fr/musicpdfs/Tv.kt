@@ -11,11 +11,13 @@ import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
+import java.net.InetSocketAddress
+import java.net.Socket
 
 /** L'écran du public (un autre appareil, MusicManu en mode télé) : réglages, images envoyées, fenêtre de réglage. Désactivé par défaut : l'app n'envoie alors rien. */
 object Tv {
@@ -28,17 +30,33 @@ object Tv {
     private var client: TvClient? = null
 
     @Synchronized fun client(ctx: Context): TvClient = client ?: ctx.applicationContext.let { app ->
-        TvClient({ open(app, it) }, { Lights.openSocket(app) }, { host(app) }, { setHost(app, it) }).also { client = it }
+        TvClient({ h, p, t -> open(app, h, p, t) }, { Lights.openSocket(app) }, { host(app) }, { setHost(app, it) }).also { client = it }
     }
 
     /** Par le Wi-Fi s'il est là : sans Internet, Android enverrait sinon la demande en 4G. */
     @Suppress("DEPRECATION")
-    private fun open(ctx: Context, url: URL): HttpURLConnection {
+    private fun open(ctx: Context, host: String, port: Int, timeout: Int): Socket {
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val wifi = try {
             cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
         } catch (e: Exception) { null }
-        return (wifi?.openConnection(url) ?: url.openConnection()) as HttpURLConnection
+        val s = wifi?.socketFactory?.createSocket() ?: Socket()
+        try { s.connect(InetSocketAddress(host, port), timeout) } catch (e: Exception) { try { s.close() } catch (x: Exception) {}; throw e }
+        return s
+    }
+
+    private var awake: WifiManager.WifiLock? = null
+
+    /** Pendant la lecture : le Wi-Fi de la tablette ne s'endort pas entre deux pages (en veille, il rate ou retarde des réponses). */
+    @Suppress("DEPRECATION")
+    fun keepWifiAwake(ctx: Context, on: Boolean) {
+        try {
+            if (!on) { awake?.release(); awake = null } else if (awake == null) {
+                val mode = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                awake = (ctx.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+                    .createWifiLock(mode, "musicmanu-envoi").apply { setReferenceCounted(false); acquire() }
+            }
+        } catch (e: Exception) {}
     }
 
     // ---------- Images ----------

@@ -33,7 +33,7 @@ data class Show(
  * Reçoit les paroles de la tablette (MusicManu en mode normal) sur le réseau local, en HTTP sur le port [port] :
  *  - POST /show {key, text, secs, elapsed, bg, page, paper, next} → {missing: [images à envoyer]}
  *    (compressé en gzip ou non) ;
- *  - PUT /img/<id> : une image (gardée en mémoire) ; POST /clear : lecture terminée ;
+ *  - PUT /img/<id> : une image (gardée en mémoire), ou PUT /part/<id>/<début>/<total> → {have} : par morceaux ; POST /clear : lecture terminée ;
  *  - GET /beat/<key> → {same} : cette page est-elle toujours celle en cours ;
  *  - POST /screen {on} : démarrer l'affichage, ou écran noir ; POST /turn → {turn} : sens suivant ; GET /ping → {app, name, state}.
  * Évolution : champ inconnu ignoré, champ absent = valeur par défaut, commande inconnue = 404 ; on ajoute des champs sans
@@ -58,7 +58,7 @@ class TvServer(
     private var udp: DatagramSocket? = null
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "tv-net").apply { isDaemon = true } }
     private val slots = Semaphore(8)
-    private val clients = HashSet<Socket>()
+    private val clients = LinkedHashSet<Socket>()
 
     private val lock = Any()
     private var show: Show? = null
@@ -78,7 +78,11 @@ class TvServer(
         pool.execute {
             while (!s.isClosed) try {
                 val c = s.accept()
-                if (!slots.tryAcquire()) { c.close(); continue }
+                if (!slots.tryAcquire()) {
+                    // trop de connexions : la plus ancienne est sans doute morte (coupée côté tablette sans que ça se sache ici)
+                    synchronized(clients) { clients.firstOrNull() }?.let { try { it.close() } catch (e: IOException) {} }
+                    if (!slots.tryAcquire(300, java.util.concurrent.TimeUnit.MILLISECONDS)) { c.close(); continue }
+                }
                 synchronized(clients) { clients.add(c) }
                 try {
                     pool.execute { try { serve(c) } finally { release(c) } }
@@ -204,6 +208,12 @@ class TvServer(
             JSONObject().put("missing", JSONArray(missing)).toString()
         }
         method == "PUT" && path.startsWith("/img/") && ID.matches(path.drop(5)) -> { addImage(path.drop(5), body); "{}" }
+        method == "PUT" && path.startsWith("/part/") -> {
+            val p = path.split('/')
+            val at = p.getOrNull(3)?.toIntOrNull() ?: -1; val total = p.getOrNull(4)?.toIntOrNull() ?: -1
+            if (p.size != 5 || !ID.matches(p[2]) || at < 0 || total !in 1..MAX_IMAGE.toInt()) throw Bad(400)
+            JSONObject().put("have", addPart(p[2], at, total, body)).toString()
+        }
         else -> throw Bad(404)
     }
 
@@ -219,6 +229,21 @@ class TvServer(
     }
 
     private fun notifyShow(s: Show) = onShow(s, (System.nanoTime() - start) / 1_000_000)
+
+    /** Images en cours d'arrivée : les morceaux reçus d'affilée. */
+    private val parts = object : LinkedHashMap<String, java.io.ByteArrayOutputStream>(8, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, java.io.ByteArrayOutputStream>) = size > 6
+    }
+
+    /** Ajoute un morceau s'il fait suite aux précédents (un morceau déjà reçu est ignoré). Renvoie le nombre d'octets reçus d'affilée. */
+    private fun addPart(id: String, at: Int, total: Int, data: ByteArray): Int = synchronized(lock) {
+        if (images[id] != null) return@synchronized total
+        val b = parts.getOrPut(id) { java.io.ByteArrayOutputStream() }
+        if (at <= b.size() && at + data.size > b.size() && at + data.size <= total) b.write(data, b.size() - at, at + data.size - b.size())
+        if (b.size() < total) return@synchronized b.size()
+        parts.remove(id); addImage(id, b.toByteArray())
+        total
+    }
 
     private fun addImage(id: String, data: ByteArray) = synchronized(lock) {
         images[id] = data
