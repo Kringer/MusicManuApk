@@ -45,7 +45,7 @@ class AgendaActivity : Activity() {
         val empty = hint("Aucun concert.\n\n« ＋ Nouveau » en haut pour en ajouter un : date, heure, lieu, contact, setlist, cachet…")
         list.emptyView = empty
         summary = smallHint("").apply { setTextColor(0xFFFFC107.toInt()) }
-        setContentView(LinearLayout(this).apply {
+        setContentView(BottomNav.under(this, LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(padded(searchBox("Rechercher (lieu, contact, groupe, setlist, paiement, remarques, date…)") { q -> query = q; refresh() }))
             periodBox = LinearLayout(context)
@@ -58,7 +58,7 @@ class AgendaActivity : Activity() {
             addView(summary)
             addView(empty, LinearLayout.LayoutParams(-1, -2))
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
-        })
+        }, BottomNav.CONCERTS))
     }
 
     override fun onResume() {

@@ -68,7 +68,8 @@ fun Context.roundRect(fill: Int, stroke: Int = 0, radiusDp: Int = 10, strokeDp: 
 fun Context.cardBackground(): StateListDrawable = StateListDrawable().apply {
     addState(intArrayOf(android.R.attr.state_activated), roundRect(RED_TINT, RED, 12, 2))
     addState(intArrayOf(android.R.attr.state_pressed), roundRect(CARD_PRESSED, RED, 12, 2))
-    addState(intArrayOf(), roundRect(CARD, BORDER, 12, 1))
+    addState(intArrayOf(android.R.attr.state_focused), roundRect(CARD_PRESSED, RED, 12, 2))
+    addState(intArrayOf(), roundRect(PANEL_TOP, PANEL_LINE, 12, 1, PANEL_BOTTOM))
 }
 
 // ---------------------------------------------------------------------------
@@ -87,13 +88,7 @@ fun Context.actionButton(label: String, primary: Boolean = false, onClick: () ->
         if (isPhone) { setMaxLines(1); ellipsize = android.text.TextUtils.TruncateAt.END }
         setPadding(dp(if (isPhone) 4 else 8), dp(6), dp(if (isPhone) 4 else 8), dp(6))
         stateListAnimator = null
-        val top = if (primary) 0xFFD32F2F.toInt() else 0xFF303030.toInt()
-        val bottom = if (primary) RED_DARK else 0xFF1C1C1C.toInt()
-        val border = if (primary) 0xFFFF5252.toInt() else 0xFF4A4A4A.toInt()
-        background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_pressed), roundRect(bottom, RED, 10, 2, top))
-            addState(intArrayOf(), roundRect(top, border, 10, 1, bottom))
-        }
+        background = buttonBackground(primary)
         setOnClickListener { onClick() }
     }
 

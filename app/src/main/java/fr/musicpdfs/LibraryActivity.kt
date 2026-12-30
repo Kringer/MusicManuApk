@@ -90,7 +90,7 @@ class LibraryActivity : Activity() {
             addView(empty, LinearLayout.LayoutParams(-1, -2))
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        setContentView(root)
+        setContentView(BottomNav.under(this, root, BottomNav.SETLISTS))
         applyBackground(R.drawable.logo_poultries_rooster)
         refresh()
     }

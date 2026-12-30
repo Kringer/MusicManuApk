@@ -40,13 +40,13 @@ class BandsActivity : Activity() {
         val empty = hint("Aucun groupe.\n\nAppuyez sur « ＋ Nouveau » en haut pour ajouter un groupe dans lequel vous jouez : nom, photo, logo, membres…")
         list.emptyView = empty
 
-        setContentView(LinearLayout(this).apply {
+        setContentView(BottomNav.under(this, LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(padded(searchBox("Rechercher (nom, membre, instrument…)") { q -> query = q; actionMode?.finish(); refresh() }))
             addView(chips(listOf("Tous", "✅ Actifs", "⛔ Inactifs"), filter) { filter = it; refresh() })
             addView(empty, LinearLayout.LayoutParams(-1, -2))
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
-        })
+        }, BottomNav.MORE))
     }
 
     override fun onResume() {

@@ -52,7 +52,7 @@ class ContactsActivity : Activity() {
             addView(smallHint("Trier :").apply { setPadding(dp(2), 0, dp(6), 0) })
             addView(chips(listOf("Nom", "★ Note", "Dernier concert", "🔔 À relancer"), sort) { sort = it; saveSort(); refresh() }.apply { setPadding(0, dp(4), 0, dp(4)) })
         }
-        setContentView(LinearLayout(this).apply {
+        setContentView(BottomNav.under(this, LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(padded(searchBox("Rechercher (nom, organisation, ville, remarques…)") { q -> query = q; actionMode?.finish(); refresh() }))
             addView(android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(sortBar) })
@@ -68,7 +68,7 @@ class ContactsActivity : Activity() {
             addView(android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(filterBar) })
             addView(empty, LinearLayout.LayoutParams(-1, -2))
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
-        })
+        }, BottomNav.MORE))
     }
 
     override fun onResume() {

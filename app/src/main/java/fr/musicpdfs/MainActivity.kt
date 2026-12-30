@@ -54,7 +54,7 @@ class MainActivity : Activity() {
             addView(empty, LinearLayout.LayoutParams(-1, -2))
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         }
-        setContentView(root)
+        setContentView(BottomNav.under(this, root, BottomNav.SETLISTS))
     }
 
     override fun onResume() {

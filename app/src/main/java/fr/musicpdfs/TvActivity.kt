@@ -89,7 +89,7 @@ class TvActivity : Activity() {
         report = subText().apply { setPadding(dp(8), dp(8), dp(8), dp(8)); setTextColor(TEXT_COLOR) }
         col.addView(report)
         hint("Les paroles de chaque titre se préparent dans la bibliothèque : ⋮ › « 📺 Paroles pour la télé ».")
-        setContentView(ScrollView(this).apply { addView(col) })
+        setContentView(BottomNav.under(this, ScrollView(this).apply { addView(col) }, BottomNav.MORE))
         applyBackground(R.drawable.logo_poultries_hand)
     }
 
