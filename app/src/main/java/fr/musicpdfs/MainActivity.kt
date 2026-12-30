@@ -32,8 +32,8 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         Store.init(this)
         TextIndex.indexMissing(this) // PDF importés avant la recherche dans le texte
-        title = "Mes setlists"
-        actionBar?.subtitle = "MusicManu v" + appVersion().substringBefore(" ")
+        title = if (isPhone) "Setlists" else "Mes setlists"
+        if (!isPhone) actionBar?.subtitle = "MusicManu v" + appVersion().substringBefore(" ")
         setupActionBar(true)
 
         libraryButton = actionButton("📚 Bibliothèque") { startActivity(Intent(this, LibraryActivity::class.java)) }

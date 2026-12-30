@@ -42,22 +42,41 @@ class HomeActivity : Activity() {
         TextIndex.indexMissing(this)
         title = "MusicManu"
         actionBar?.hide() // le titre est dessiné dans la page
-        val gap = dp(if (isPhone) 8 else 14)
+        build()
+        // l'écran est un peu trop bas pour tout montrer : on resserre avant d'afficher, plutôt que de faire défiler
+        window.decorView.viewTreeObserver.addOnPreDrawListener { fits() }
+    }
+
+    /** Taille des éléments : 1, ou un peu moins pour que tout tienne en hauteur. */
+    private var k = 1f
+    private lateinit var scroll: ScrollView
+    private fun d(v: Int) = Math.round(dpf(v * k))
+    private fun fits(): Boolean {
+        val need = scroll.getChildAt(0).height; val room = scroll.height
+        val min = if (isPhone) 0.82f else 0.68f
+        if (room <= 0 || need <= room || k <= min) return true
+        k = maxOf(min, k * minOf(0.98f, room.toFloat() / need))
+        build(); fill()
+        return false
+    }
+
+    private fun build() {
+        val gap = d(if (isPhone) 8 else 14)
         shortcuts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        setlistsInfo = pill(PURPLE); contactsInfo = pill(SKY); agendaInfo = pill(RED); bandsInfo = pill(SKY)
-        lightsInfo = pill(AMBER); tvInfo = pill(TEAL); statsInfo = pill(GREEN)
+        setlistsInfo = pill(Module.SETLISTS.accent); contactsInfo = pill(Module.CONTACTS.accent); agendaInfo = pill(RED); bandsInfo = pill(Module.CONTACTS.accent)
+        lightsInfo = pill(Module.LIGHTS.accent); tvInfo = pill(Module.TV.accent); statsInfo = pill(Module.STATS.accent)
         val bricks = listOf(
-            brick("Setlists", "PDF, images, setlists\net lecture sur scène", R.drawable.ic_music, PURPLE, 0xFFE0B3FF.toInt(), setlistsInfo, MainActivity::class.java),
-            brick("Contacts", "Organisateurs, salles,\ntechniciens…", R.drawable.ic_people, SKY, 0xFFB5DAFF.toInt(), contactsInfo, ContactsActivity::class.java),
-            brick("Concerts", "Agenda, filtres et\ngestion des concerts", R.drawable.ic_calendar, RED, 0xFFFFA99F.toInt(), agendaInfo, AgendaActivity::class.java),
-            brick("Groupes", "Mes groupes, membres,\nlogos, concerts joués", R.drawable.ic_guitar, SKY, 0xFFB5DAFF.toInt(), bandsInfo, BandsActivity::class.java),
-            brick("Éclairage", "DMX / Art-Net : appareils,\nambiances, scénarios", R.drawable.ic_bulb, AMBER, 0xFFFFF0A8.toInt(), lightsInfo, LightsActivity::class.java),
-            brick("Télé", "Paroles pour le public :\nsecond écran ou mode télé", R.drawable.ic_tv, TEAL, 0xFFA8FFF0.toInt(), tvInfo, TvActivity::class.java))
+            brick("Setlists", "PDF, images, setlists\net lecture sur scène", Module.SETLISTS, setlistsInfo, MainActivity::class.java),
+            brick("Contacts", "Organisateurs, salles,\ntechniciens…", Module.CONTACTS, contactsInfo, ContactsActivity::class.java),
+            brick("Concerts", "Agenda, filtres et\ngestion des concerts", Module.CONCERTS, agendaInfo, AgendaActivity::class.java),
+            brick("Groupes", "Mes groupes, membres,\nlogos, concerts joués", Module.BANDS, bandsInfo, BandsActivity::class.java),
+            brick("Éclairage", "DMX / Art-Net : appareils,\nambiances, scénarios", Module.LIGHTS, lightsInfo, LightsActivity::class.java),
+            brick("Télé", "Paroles pour le public :\nsecond écran ou mode télé", Module.TV, tvInfo, TvActivity::class.java))
         // en largeur (tablette couchée, télé) : trois briques par ligne
         val perRow = if (resources.configuration.screenWidthDp >= 600 && resources.configuration.screenWidthDp > resources.configuration.screenHeightDp) 3 else 2
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(if (isPhone) 10 else 18), dp(4), dp(if (isPhone) 10 else 18), dp(if (isPhone) 10 else 18))
+            setPadding(d(if (isPhone) 10 else 18), d(4), d(if (isPhone) 10 else 18), d(if (isPhone) 10 else 18))
             addView(header())
             addView(shortcuts)
             // les rangées se partagent la hauteur de l'écran ; elles ne descendent jamais sous la taille de leur contenu
@@ -67,11 +86,17 @@ class HomeActivity : Activity() {
             }, LinearLayout.LayoutParams(-1, -2, 1f).apply { bottomMargin = gap })
             addView(statsBrick())
         }
-        setContentView(ScrollView(this).apply { isFillViewport = true; addView(content) })
+        scroll = ScrollView(this).apply { isFillViewport = true; addView(content) }
+        setContentView(scroll)
     }
 
     override fun onResume() {
         super.onResume()
+        if (k < 1f) { k = 1f; build() } // le contenu a pu changer (raccourcis)
+        fill()
+    }
+
+    private fun fill() {
         applyBackground(R.drawable.logo_poultries_hand)
         setlistsInfo.text = count(Store.setlists.size, "setlist") + " • " + count(Store.librarySongs().size, "document")
         val due = Concerts.dueCount(this)
@@ -110,11 +135,11 @@ class HomeActivity : Activity() {
             val sl = Store.setlist(next.setlistId)!!
             val whenLabel = if (next.date == t) "Ce soir" else ContactsActivity.displayDate(next.date)
             shortcuts.addView(actionButton("▶  $whenLabel : ${sl.name}", primary = true) { Stage.play(this, sl) }.apply {
-                minimumHeight = 0; minHeight = dp(if (compact) 40 else if (isPhone) 44 else 50); setPadding(dp(8), dp(4), dp(8), dp(4))
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 17f else 20f)
+                minimumHeight = 0; minHeight = d(if (compact) 40 else if (isPhone) 44 else 50); setPadding(d(8), d(4), d(8), d(4))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, k * (if (isPhone) 17f else 20f))
                 maxLines = 2
                 helpTip("Lire la setlist du concert : " + Concerts.title(next))
-            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(if (isPhone) 8 else 14) })
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = d(if (isPhone) 8 else 14) })
         }
         // 💾 Rappel de sauvegarde (plus de 30 jours)
         val days = Stage.backupReminderDays(this)
@@ -124,10 +149,10 @@ class HomeActivity : Activity() {
             shortcuts.addView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 background = cardBackground()
-                setPadding(dp(14), dp(10), dp(14), dp(10))
+                setPadding(d(14), d(10), d(14), d(10))
                 addView(TextView(context).apply {
                     text = "$msg Pensez à « Exporter tout » pour ne rien perdre (partitions, setlists, contacts…)."
-                    setTextColor(TEXT_COLOR); setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    setTextColor(TEXT_COLOR); setTextSize(TypedValue.COMPLEX_UNIT_SP, k * (14f))
                 })
                 addView(buttonRow(
                     actionButton("💾 Sauvegarder", primary = true) {
@@ -135,7 +160,7 @@ class HomeActivity : Activity() {
                     },
                     actionButton("Plus tard (7 jours)") { Stage.snoozeBackup(this@HomeActivity); refreshShortcuts() }
                 ))
-            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(if (isPhone) 8 else 14) })
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = d(if (isPhone) 8 else 14) })
         }
     }
 
@@ -151,35 +176,35 @@ class HomeActivity : Activity() {
         val big = !isPhone
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-            val logo = dp(if (big) 92 else if (compact) 50 else 66)
+            val logo = d(if (big) 92 else if (compact) 50 else 66)
             addView(ImageView(context).apply { setImageResource(R.drawable.logo_app); contentDescription = null }, LinearLayout.LayoutParams(logo, logo))
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
                 addView(TextView(context).apply {
                     text = SpannableStringBuilder("MusicManu").apply { setSpan(ForegroundColorSpan(0xFFFF453A.toInt()), 5, 9, 0) }
                     setTextColor(TEXT_COLOR); typeface = Typeface.create("sans-serif-black", Typeface.ITALIC); maxLines = 1
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (big) 42f else 29f)
-                    setShadowLayer(dpf(6f), 0f, dpf(2f), 0xCC000000.toInt()); setPadding(dp(4), 0, dp(8), 0) // l'italique dépasse à droite
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, k * (if (big) 42f else 29f))
+                    setShadowLayer(dpf(6f), 0f, dpf(2f), 0xCC000000.toInt()); setPadding(d(4), 0, d(8), 0) // l'italique dépasse à droite
                 }, LinearLayout.LayoutParams(-2, -2))
                 addView(TextView(context).apply {
                     text = "v" + appVersion().substringBefore(" "); setTextColor(0xFFD5D9E0.toInt())
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (big) 15f else 12f)
-                    background = roundRect(0xCC20242C.toInt(), 0xFF4A515E.toInt(), 14); setPadding(dp(12), dp(2), dp(12), dp(3))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, k * (if (big) 15f else 12f))
+                    background = roundRect(0xCC20242C.toInt(), 0xFF4A515E.toInt(), 14); setPadding(d(12), d(2), d(12), d(3))
                 }, LinearLayout.LayoutParams(-2, -2))
-            }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
-        }, FrameLayout.LayoutParams(-1, -2).apply { topMargin = dp(if (low) 8 else if (big) 18 else if (compact) 2 else 8); bottomMargin = dp(if (low) 8 else if (big) 18 else if (compact) 5 else 10); leftMargin = dp(if (big) 48 else 8); rightMargin = dp(if (big) 48 else 40) })
+            }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = d(8) })
+        }, FrameLayout.LayoutParams(-1, -2).apply { topMargin = d(if (low) 8 else if (big) 18 else if (compact) 2 else 8); bottomMargin = d(if (low) 8 else if (big) 18 else if (compact) 5 else 10); leftMargin = d(if (big) 48 else 8); rightMargin = d(if (big) 48 else 40) })
         addView(iconOnly(R.drawable.ic_cog, "Réglages et sauvegarde") { startActivity(Intent(this@HomeActivity, SettingsActivity::class.java)) },
-            FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END))
+            FrameLayout.LayoutParams(d(44), d(44), Gravity.TOP or Gravity.END))
     }
 
     /** Étiquette arrondie en bas d'une brique : les chiffres du module, sur une seule ligne. */
     private fun pill(accent: Int): TextView = TextView(this).apply {
         gravity = Gravity.CENTER; setTextColor(TEXT_COLOR); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
         val size = if (isPhone) 11.5f else 15f
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
-        if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(8, size.toInt(), 1, TypedValue.COMPLEX_UNIT_SP)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, k * (size))
+        if (Build.VERSION.SDK_INT >= 26) setAutoSizeTextTypeUniformWithConfiguration(7, (size * k).toInt(), 1, TypedValue.COMPLEX_UNIT_SP)
         background = roundRect(withAlpha(accent, 46), withAlpha(accent, 130), 14)
-        setPadding(dp(7), dp(3), dp(7), dp(3))
+        setPadding(d(7), d(3), d(7), d(3))
     }
 
     private fun frame(v: LinearLayout, name: String, accent: Int, target: Class<out Activity>) = v.apply {
@@ -191,38 +216,34 @@ class HomeActivity : Activity() {
     }
 
     private fun desc(t: String) = TextView(this).apply {
-        text = t; setTextColor(0xFFC3C8D0.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, if (isPhone) 12f else 16f)
+        text = t; setTextColor(0xFFC3C8D0.toInt()); setTextSize(TypedValue.COMPLEX_UNIT_SP, k * (if (isPhone) 12f else 16f))
         maxLines = 2; ellipsize = TextUtils.TruncateAt.END
     }
 
-    private fun brick(name: String, about: String, icon: Int, accent: Int, light: Int, info: TextView, target: Class<out Activity>): LinearLayout =
-        frame(LinearLayout(this), name, accent, target).apply {
+    private fun brick(name: String, about: String, m: Module, info: TextView, target: Class<out Activity>): LinearLayout =
+        frame(LinearLayout(this), name, m.accent, target).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            val p = dp(if (isPhone) 7 else 14); setPadding(p, if (compact) dp(3) else p, p, dp(if (compact) 7 else if (isPhone) 9 else 16))
+            val p = d(if (isPhone) 7 else 14); setPadding(p, if (compact) d(3) else p, p, d(if (compact) 7 else if (isPhone) 9 else 16))
             val s = if (compact) 27 else if (isPhone) 34 else 54
-            addView(ImageView(context).apply { setImageDrawable(glowIcon(icon, light, accent, s)) }, LinearLayout.LayoutParams(dp(s * 7 / 5), dp(s * 7 / 5)))
-            addView(titleText(if (compact) 17f else if (isPhone) 19f else 27f).apply { text = name; maxLines = 1; gravity = Gravity.CENTER })
-            addView(desc(about).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(1) })
-            addView(info, LinearLayout.LayoutParams(-1, dp(if (compact) 24 else if (isPhone) 26 else 36)).apply { topMargin = dp(if (compact) 4 else if (isPhone) 7 else 12); if (!isPhone) { leftMargin = dp(16); rightMargin = dp(16) } })
+            addView(ImageView(context).apply { setImageDrawable(glowIcon(m.icon, m.light, m.accent, Math.round(s * k))) }, LinearLayout.LayoutParams(d(s * 7 / 5), d(s * 7 / 5)))
+            addView(titleText(k * (if (compact) 17f else if (isPhone) 19f else 27f)).apply { text = name; maxLines = 1; gravity = Gravity.CENTER })
+            addView(desc(about).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = d(1) })
+            addView(info, LinearLayout.LayoutParams(-1, d(if (compact) 24 else if (isPhone) 26 else 36)).apply { topMargin = d(if (compact) 4 else if (isPhone) 7 else 12); if (!isPhone) { leftMargin = d(16); rightMargin = d(16) } })
         }
 
     /** Statistiques : une brique sur toute la largeur, en bas. */
-    private fun statsBrick(): LinearLayout = frame(LinearLayout(this), "Statistiques", GREEN, StatsActivity::class.java).apply {
+    private fun statsBrick(): LinearLayout = frame(LinearLayout(this), "Statistiques", Module.STATS.accent, StatsActivity::class.java).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(14), dp(if (compact) 5 else 8), dp(10), dp(if (compact) 5 else 8))
+        setPadding(d(14), d(if (compact) 5 else 8), d(10), d(if (compact) 5 else 8))
         val s = if (isPhone) 38 else 56
-        addView(ImageView(context).apply { setImageDrawable(glowIcon(R.drawable.ic_chart, 0xFFFFD54F.toInt(), GREEN, s)) }, LinearLayout.LayoutParams(dp(s * 7 / 5), dp(s * 7 / 5)))
+        addView(ImageView(context).apply { setImageDrawable(glowIcon(R.drawable.ic_chart, 0xFFFFD54F.toInt(), Module.STATS.accent, Math.round(s * k))) }, LinearLayout.LayoutParams(d(s * 7 / 5), d(s * 7 / 5)))
         addView(LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, dp(6), 0)
-            addView(titleText(if (isPhone) 18f else 25f).apply { text = "Statistiques" })
+            orientation = LinearLayout.VERTICAL; setPadding(d(10), 0, d(6), 0)
+            addView(titleText(k * (if (isPhone) 18f else 25f)).apply { text = "Statistiques" })
             addView(desc("Concerts, cachets, lieux, années, titres les plus joués"))
-            addView(statsInfo, LinearLayout.LayoutParams(-1, dp(if (isPhone) 24 else 34)).apply { topMargin = dp(5) })
+            addView(statsInfo, LinearLayout.LayoutParams(-1, d(if (isPhone) 24 else 34)).apply { topMargin = d(5) })
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        addView(ImageView(context).apply { setImageDrawable(icon(R.drawable.ic_chevron)) }, LinearLayout.LayoutParams(dp(28), dp(28)))
+        addView(ImageView(context).apply { setImageDrawable(icon(R.drawable.ic_chevron)) }, LinearLayout.LayoutParams(d(28), d(28)))
     }
 
-    private companion object {
-        const val PURPLE = 0xFFA94DFF.toInt(); const val SKY = 0xFF4A90FF.toInt(); const val AMBER = 0xFFFFB300.toInt()
-        const val TEAL = 0xFF1FD1B2.toInt(); const val GREEN = 0xFF5FB83A.toInt()
-    }
 }

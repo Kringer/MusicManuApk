@@ -66,19 +66,18 @@ class LightsActivity : Activity() {
         sceneList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scenarioList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         seqList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun page(list: View, label: String, new: () -> Unit) = LinearLayout(this).apply {
+        fun page(list: View, about: String, label: String, new: () -> Unit) = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            addView(subText().apply { text = about; textSize = 13f; setPadding(dp(4), 0, dp(4), 0) })
             addView(list)
             addView(evenRow(listOf(iconButton(label, R.drawable.ic_plus, primary = true) { new() },
                 iconButton("Éteindre (noir)", R.drawable.ic_stop) { tryScene(Lights.OFF) }), 48), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
-        val lists = listOf(page(sceneList, if (isPhone) "Ambiance" else "Nouvelle ambiance") { editScene(null) },
-            page(scenarioList, if (isPhone) "Scénario" else "Nouveau scénario") { RigEditorActivity.openScenario(this, null) },
-            page(seqList, if (isPhone) "Enchaînement" else "Nouvel enchaînement") { editSequence(null) })
-        fun showList(i: Int) = lists.forEachIndexed { k, v -> v.visibility = if (k == i) View.VISIBLE else View.GONE }
-        gap(TextTabs(this, listOf("Ambiances", "Scénarios", "Enchaînements")) { showList(it) }, 14)
-        lists.forEach { gap(it, 5) }
-        showList(0)
+        val lists = listOf(page(sceneList, "Une couleur, une intensité, un effet.", if (isPhone) "Ambiance" else "Nouvelle ambiance") { editScene(null) },
+            page(scenarioList, "Une ambiance différente pour chaque appareil.", if (isPhone) "Scénario" else "Nouveau scénario") { RigEditorActivity.openScenario(this, null) },
+            page(seqList, "Des ambiances l'une après l'autre.", if (isPhone) "Enchaînement" else "Nouvel enchaînement") { editSequence(null) })
+        gap(FolderTabs(this, listOf(TabItem("Ambiances", R.drawable.ic_bulb_line, 0xFFFFC46B.toInt()), TabItem("Scénarios", R.drawable.ic_scenario, 0xFFC084FC.toInt()),
+            TabItem("Enchaînements", R.drawable.ic_sequence, 0xFF2DD4BF.toInt())), lists), 14)
 
         // pendant la lecture d'une setlist
         gap(LinearLayout(this).apply {
@@ -178,7 +177,7 @@ class LightsActivity : Activity() {
         else -> showHelp("Lumières", listOf(
             "La tablette envoie les ambiances en Wi-Fi (protocole Art-Net) à un boîtier « Art-Net vers DMX », relié par câble DMX aux projecteurs LED. La tablette et le boîtier doivent être sur le même Wi-Fi.",
             "Choisissez une ambiance par titre ou « à partir de cette page » : bibliothèque ⋮ › 💡 Lumières, ou appui long dans le lecteur.",
-            "Ambiance : appui pour la modifier, ▶ pour l'envoyer tout de suite aux lumières.",
+            "Ambiance : touchez le nom pour la modifier, la couleur (▶) pour l'envoyer tout de suite aux lumières. Elles sont rangées par couleur proche ; celles avec effets sont à la fin.",
             "Scénario : une ambiance par appareil, par exemple le PAR de gauche en rouge et la barre en bleu qui clignote.",
             "Enchaînement : des ambiances l'une après l'autre, chacune pendant sa durée, avec un fondu ou non, en boucle ou non.",
             "Scénarios et enchaînements se choisissent comme une ambiance.",
@@ -511,8 +510,8 @@ class LightsActivity : Activity() {
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             addView(webInfo, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(actionButton("↻") { loadStatus(true) }.apply { helpTip("Recharger") }, LinearLayout.LayoutParams(dp(56), dp(44)))
-            addView(actionButton("Adresse…") { editIp() }, LinearLayout.LayoutParams(-2, dp(44)).apply { leftMargin = dp(6); rightMargin = dp(10) })
+            addView(iconOnly(R.drawable.ic_refresh, "Recharger la page du boîtier", framed = true) { loadStatus(true) }, LinearLayout.LayoutParams(dp(50), dp(44)))
+            addView(iconButton("Adresse", R.drawable.ic_router, 0xFF4FC3F7.toInt()) { editIp() }.apply { setPadding(dp(12), 0, dp(12), 0) }, LinearLayout.LayoutParams(-2, dp(44)).apply { leftMargin = dp(6); rightMargin = dp(10) })
         })
     }
 
@@ -534,7 +533,7 @@ class LightsActivity : Activity() {
     private fun loadStatus(force: Boolean) {
         val url = boxUrl()
         if (url == null) {
-            webInfo.text = "Saisissez d'abord l'adresse du boîtier (ex. 192.168.4.1) : bouton « Adresse… »."
+            webInfo.text = "Saisissez d'abord l'adresse du boîtier (ex. 192.168.4.1) : bouton « Adresse »."
             web?.visibility = View.GONE
             return
         }
@@ -619,7 +618,7 @@ class LightsActivity : Activity() {
         sendIcon.background = roundRect(withAlpha(c, 38), withAlpha(c, 90), 22)
         sendIcon.setImageDrawable(icon(R.drawable.ic_wifi, c))
         // la ligne de l'ambiance qui joue est encadrée de rouge
-        for (l in listOf(sceneList, scenarioList, seqList)) for (i in 0 until l.childCount) l.getChildAt(i).let { it.isActivated = on && it.tag != null && it.tag == cur }
+        for (l in listOf(sceneList, scenarioList, seqList)) for (it in looksIn(l)) it.run { isActivated = on && it.tag != null && it.tag == cur }
     }
 
     private fun tryScene(id: String) {
@@ -795,17 +794,58 @@ class LightsActivity : Activity() {
 
     private fun refreshLooks() { refreshScenes(); refreshScenarios(); refreshSequences(); refreshDefault() }
 
+    /** Lignes d'une liste ; pour les ambiances, les cases de chaque rangée. */
+    private fun looksIn(l: LinearLayout): List<View> = (0 until l.childCount).map { l.getChildAt(it) }
+        .flatMap { v -> if (v is LinearLayout && v.tag == null) (0 until v.childCount).map { v.getChildAt(it) } else listOf(v) }
+
+    /** Case d'une ambiance : toucher la couleur l'essaie, toucher le nom l'ouvre. */
+    private fun lookTile(id: String, name: String, sub: String, onOpen: () -> Unit, onMenu: (View) -> Unit) = LinearLayout(this).apply {
+        tag = id
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(6), dp(6), dp(2), dp(6)); minimumHeight = dp(56)
+        background = cardBackground()
+        isClickable = true; isFocusable = true
+        setOnClickListener { onOpen() }
+        addView(android.widget.FrameLayout(context).apply {
+            background = Lights.swatch(context, id, 11, 0x99FFFFFF.toInt())
+            isClickable = true; isFocusable = true
+            setOnClickListener { tryScene(id) }; helpTip("Essayer « $name »")
+            addView(ImageView(context).apply { setImageDrawable(icon(R.drawable.ic_play)); background = roundRect(0x80000000.toInt(), 0, 12); setPadding(dp(3), dp(3), dp(3), dp(3)) },
+                android.widget.FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(8), 0, 0, 0)
+            addView(titleText(if (isPhone) 14f else 16f).apply { text = name; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+            addView(subText().apply { text = sub; textSize = if (isPhone) 11.5f else 13f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(iconOnly(R.drawable.ic_kebab, "Plus d'actions") { onMenu(it) }.apply { setPadding(dp(4), dp(8), dp(4), dp(8)) }, LinearLayout.LayoutParams(dp(32), dp(44)))
+    }
+
     private fun refreshScenes() {
         sceneList.removeAllViews()
-        for (s in Lights.scenes(this)) lookRow(sceneList, s.id, s.name,
-            effectLabel(s) + (if (s.pattern.isNotEmpty()) " • LED par LED" else "") + (if (s.dim < 100) " • ${s.dim} %" else ""), s.dot, { editScene(s) }) { v ->
+        val perRow = maxOf(2, resources.configuration.screenWidthDp / 230)
+        val groups = Lights.byColor(Lights.scenes(this))
+        for ((title, scenes) in groups) {
+            if (groups.size > 1) sceneList.addView(subText().apply { text = "$title (${scenes.size})"; setPadding(dp(4), dp(10), 0, 0) })
+            for (line in scenes.chunked(perRow)) sceneList.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                for (i in 0 until perRow) addView(line.getOrNull(i)?.let { sceneTile(it) } ?: View(context),
+                    LinearLayout.LayoutParams(0, -1, 1f).apply { if (i > 0) leftMargin = dp(6) })
+            }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        }
+        if (groups.isEmpty()) empty(sceneList, "Aucune ambiance. Créez-en une : une couleur, une intensité, un effet.")
+        shownState = null
+        showStatus()
+    }
+
+    private fun sceneTile(s: Lights.Scene) = lookTile(s.id, s.name, listOfNotNull(
+            if (s.effect != Lights.FX_FIXED) effectLabel(s) else if (s.ledFx.values.any { it != Lights.FX_FIXED }) "Effet par LED" else null,
+            if (s.pattern.isNotEmpty()) "LED par LED" else null, if (s.dim < 100) "${s.dim} %" else null, if (s.dot) "Pastille" else null
+        ).joinToString(" • ").ifEmpty { "Fixe" }, { editScene(s) }) { v ->
             rowMenu(v, "Modifier" to { editScene(s) }, "Ouvrir dans l'atelier" to { tabs.select(2); workshopLoad(s) },
                 dotLabel(s.dot) to { Lights.saveScenes(this, Lights.scenes(this).onEach { if (it.id == s.id) it.dot = !s.dot }); refreshLooks() },
                 "Supprimer" to { deleteScene(s) })
         }
-        if (sceneList.childCount == 0) empty(sceneList, "Aucune ambiance. Créez-en une : une couleur, une intensité, un effet.")
-        showStatus()
-    }
 
     private fun empty(list: LinearLayout, t: String) = list.addView(subText().apply { text = t; background = panel(12); setPadding(dp(14), dp(12), dp(14), dp(12)) },
         LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })

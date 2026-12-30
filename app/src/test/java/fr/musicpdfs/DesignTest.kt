@@ -66,6 +66,13 @@ class DesignTest {
     @Test @Config(qualifiers = "w800dp-h1280dp-port-mdpi") fun homeTablet() = home("accueil-tablette")
     @Test @Config(qualifiers = "w1280dp-h800dp-land-mdpi") fun homeTabletLand() = home("accueil-tablette-couchee")
 
+    // tablettes courantes, debout et couchées : hauteurs que laissent les barres d'Android
+    @Test @Config(qualifiers = "w800dp-h1200dp-port-mdpi") fun homeTablet8() = home("accueil-t8")
+    @Test @Config(qualifiers = "w600dp-h912dp-port-tvdpi") fun homeTablet7() = home("accueil-t7")
+    @Test @Config(qualifiers = "w1280dp-h728dp-land-mdpi") fun homeTablet10Land() = home("accueil-t10c")
+    @Test @Config(qualifiers = "w960dp-h552dp-land-hdpi") fun homeTablet7Land() = home("accueil-t7c")
+    @Test @Config(qualifiers = "w1100dp-h640dp-land-hdpi") fun homeTablet11Land() = home("accueil-t11c")
+
     private fun lights(name: String) {
         val c = Robolectric.buildActivity(LightsActivity::class.java).setup(); val a = c.get(); shot(a, "$name-dmx")
         a.tap("Atelier")
@@ -190,6 +197,30 @@ class DesignTest {
         assertEquals(listOf("Par 6", "Barre", "Lettre B"), saved.map { it.name }) // l'ordre du câble ne change pas
         assertEquals(1f, saved[1].y, 0.01f); assertEquals(0f, saved[0].y, 0.05f); assertTrue(saved[2].y in 0.2f..0.9f)
         shot(a, "atelier-deplace")
+    }
+    @Test fun statusTabHasItsAddressButton() {
+        val a = Robolectric.buildActivity(LightsActivity::class.java).setup().get()
+        a.tap("Statut"); shot(a, "statut"); a.tap("Recharger la page du boîtier"); a.tap("Adresse")
+        assertTrue(org.robolectric.shadows.ShadowDialog.getLatestDialog().isShowing)
+    }
+
+    @Test fun scenesAreSortedByColor() {
+        fun sc(n: String, c: Int, fx: String = Lights.FX_FIXED, pat: List<Int> = emptyList()) = Lights.Scene("sc_$n", n, c shr 16 and 255, c shr 8 and 255, c and 255, effect = fx, pattern = pat)
+        val all = listOf(sc("Bleu flash", 0x0000FF, Lights.FX_STROBE), sc("Bleu", 0x0000FF), sc("Rouge sombre", 0x800000), sc("Drapeau", 0, pat = listOf(0x0000FF, 0xFFFFFF, 0xFF0000)),
+            sc("Rose rouge", 0xFF0020), sc("Vert", 0x00FF00), sc("Arc", 0, Lights.FX_RAINBOW), sc("Rouge", 0xFF0000), sc("Bleu ciel", 0x0020FF), sc("Blanc", 0xFFFFFF), sc("Rouge clignote", 0xFF0000, Lights.FX_BLINK), sc("Ambre", 0xFF8C00))
+        assertEquals(listOf("Couleurs fixes" to listOf("Blanc", "Rose rouge", "Rouge", "Rouge sombre", "Ambre", "Vert", "Bleu ciel", "Bleu"),
+            "Plusieurs couleurs" to listOf("Drapeau"), "Avec effets" to listOf("Rouge clignote", "Bleu flash", "Arc")), Lights.byColor(all).map { g -> g.first to g.second.map { it.name } })
+        Lights.saveScenes(app, all); Lights.setEnabled(app, true)
+        val a = Robolectric.buildActivity(LightsActivity::class.java).setup().get()
+        a.views().filterIsInstance<android.widget.ScrollView>().first { it.isShown }.let { it.scrollTo(0, 9999) }
+        a.tap("Essayer « Vert »")
+        assertEquals(1, a.views().count { it.tag == "sc_Vert" && it.isActivated }) // la case de l'ambiance qui joue est encadrée
+        shot(a, "ambiances")
+        for ((t, n) in listOf("Scénarios" to "scenarios", "Enchaînements" to "enchainements", "Ambiances" to "ambiances")) {
+            a.tap(t); a.views().filterIsInstance<android.widget.ScrollView>().first { it.isShown }.scrollTo(0, app.dp(410)); shot(a, "onglet-$n") }
+        a.tap("Scénarios")
+        assertFalse(a.views().first { it.tag == "sc_Vert" }.isShown); a.tap("Ambiances"); assertTrue(a.views().first { it.tag == "sc_Vert" }.isShown)
+        Lights.setEnabled(app, false)
     }
     private val seen = HashSet<Int>()
 
