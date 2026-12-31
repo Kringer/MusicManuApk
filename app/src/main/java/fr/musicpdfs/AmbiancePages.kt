@@ -108,7 +108,7 @@ object AmbiancePages {
 
     /**
      * Les pages de [song] viennent d'être réécrites dans [target] (le même, ou sa copie). [pages] : document et rang d'où vient
-     * chaque page (null : hors bibliothèque). Lumières, images et textes suivent leurs pages ; une page d'ambiance ajoutée apporte sa lumière.
+     * chaque page (null : hors bibliothèque). Lumières, images, textes et tempo suivent leurs pages ; une page d'ambiance ajoutée apporte sa lumière.
      */
     fun afterEdit(ctx: Context, song: Song, target: Song, pages: List<Pair<Song?, Int>>) {
         val order = pages.map { (s, p) -> p.takeIf { s?.id == song.id } }
@@ -128,6 +128,7 @@ object AmbiancePages {
         val base = Lights.configFor(ctx, song)
         val lib = lights(base)
         val proj = Projection.configFor(ctx, song)
+        val tempo = remap(PageTempo.of(song), order, false)
         val sets = if (target.id != song.id) emptyList() else Store.setlists.filter { Lights.hasSetlistConfig(ctx, it.id, song.id) }
             .map { it.id to lights(Lights.configFor(ctx, song, it.id)) }
         if (lib.isEmpty() && !base.isEmpty() && target.origin != null) lib.song = Lights.defaultScene(ctx)
@@ -136,6 +137,7 @@ object AmbiancePages {
         Projection.save(ctx, target.id, Projection.Config(proj.bg).apply {
             pageBg.putAll(remap(proj.pageBg, order, true, mine)); pageText.putAll(remap(proj.pageText, order, false)); pageSecs.putAll(remap(proj.pageSecs, order, false))
         })
+        PageTempo.save(target, tempo)
         mark(target, marks)
     }
 

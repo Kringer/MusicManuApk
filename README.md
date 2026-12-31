@@ -61,8 +61,12 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
 - **Rogner les marges** : les marges blanches des pages sont coupées, le texte est plus gros (zone utile détectée
   sur une petite image d'essai de chaque page).
 - **2 pages côte à côte** en paysage (doubles pages à partir du début de chaque titre ; la pédale avance de 2 pages).
-- **⏯ Répétition à blanc** : les pages défilent seules (3 à 30 s par page) pour vérifier lumières et projecteur ;
+- **⏯ Répétition** (à blanc) : les pages défilent seules (3 à 30 s par page) pour vérifier lumières et projecteur ;
   un appui ou la pédale arrête.
+- **🥁 Tempo sur une page** (v10.6, `PageTempo.kt`) : appui long › « 🥁 Tempo (page)… ». Une pastille clignote en bas de la page sur
+  chaque temps, pendant 10, 20 ou 30 s, ou toujours. BPM saisi ou tapé du doigt ; par défaut celui du titre, et il le suit s'il change. Un autre
+  chiffre ne vaut que pour cette page et ne touche pas aux lumières ; au même tempo, elles et la pastille battent ensemble. Le public ne la voit pas.
+  Clé `tempo_pages_<titre>` (sauvegardée ; suit les pages quand on modifie le PDF).
 - **Mode concert** (Réglages › Scène) : luminosité au maximum et/ou « Ne pas déranger » pendant la lecture
   (autorisation Android demandée une fois ; le mode d'avant est rétabli en sortant).
 - **Accueil** : bouton « ▶ Ce soir / date : setlist » qui lance la setlist du prochain concert ; rappel de sauvegarde
