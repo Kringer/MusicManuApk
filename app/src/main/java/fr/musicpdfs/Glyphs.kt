@@ -36,7 +36,7 @@ object Glyphs {
         "▦" to (R.drawable.ic_grid to 0), "☰" to (R.drawable.ic_rows to 0), "▤" to (R.drawable.ic_groups to 0),
         "⊞" to (R.drawable.ic_unfold to 0), "⊟" to (R.drawable.ic_fold to 0), "⇅" to (R.drawable.ic_swap to 0),
         "↕" to (R.drawable.ic_swap to SKY), "⤒" to (R.drawable.ic_top to SKY), "⤓" to (R.drawable.ic_bottom to SKY),
-        "↗" to (R.drawable.ic_open_out to 0), "↩" to (R.drawable.ic_undo to 0), "↺" to (R.drawable.ic_undo to 0),
+        "↗" to (R.drawable.ic_open_out to 0), "↶" to (R.drawable.ic_undo to 0), "↷" to (R.drawable.ic_redo to 0), "↩" to (R.drawable.ic_undo to 0), "↺" to (R.drawable.ic_undo to 0),
         "🔍" to (R.drawable.ic_search to 0), "🔎" to (R.drawable.ic_search to 0), "❓" to (R.drawable.ic_help to 0),
         "✎" to (R.drawable.ic_pencil to AMBER), "✏" to (R.drawable.ic_pencil to AMBER), "📝" to (R.drawable.ic_pencil to AMBER),
         "🗑" to (R.drawable.ic_trash to CORAL), "🔗" to (R.drawable.ic_share to SKY), "👁" to (R.drawable.ic_eye to SKY),

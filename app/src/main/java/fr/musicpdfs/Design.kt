@@ -212,8 +212,10 @@ class TabRow(ctx: Context, items: List<TabItem>, /** Icône au-dessus du nom (qu
 
     init {
         orientation = HORIZONTAL
+        val tight = stacked && items.size > 4 && ctx.isPhone
         // les noms longs prennent un peu plus de place que les courts
-        buttons.forEachIndexed { i, b -> addView(b, LayoutParams(0, ctx.dp(if (stacked) 48 else if (ctx.isPhone) 42 else 50), 6f + items[i].label.length).apply { if (i > 0) leftMargin = ctx.dp(6) }) }
+        buttons.forEachIndexed { i, b -> addView(b, LayoutParams(0, ctx.dp(if (stacked) 48 else if (ctx.isPhone) 42 else 50), 6f + items[i].label.length).apply { if (i > 0) leftMargin = ctx.dp(if (tight) 4 else 6) })
+            if (tight) { b.setPadding(ctx.dp(1), ctx.dp(5), ctx.dp(1), ctx.dp(5)); b.text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f) } }
         mark()
     }
     fun select(i: Int) { selected = i; mark(); onSelect(i) }

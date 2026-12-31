@@ -291,6 +291,9 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   son style (clé `dmx_style_<titre>` : ballade, rock, blues, pop, solo, final ; choix dans `LightsPack.BY_STYLE`), jamais deux fois la même à la
   suite. Rien que pour la setlist ; en sortant, « Appliquer à la bibliothèque » au choix. Atelier › Réglages › « Utiliser sur un titre » : pose la
   création sur un titre (setlist ou bibliothèque) ou à partir d'une page.
+- (v10.4) **Atelier : ↶ ↷ et onglet « Outils »** (`WorkshopTools`) : copier / coller des LED d'un appareil à l'autre, miroir gauche-droite,
+  dégradé entre deux couleurs (LED choisies, sinon tout le montage), variantes (autre couleur, plus doux, plus vif, plus lent, plus rapide) qui
+  font une nouvelle création sans toucher à l'originale. L'historique (60 étapes) est oublié en fermant l'écran.
 - (v10.3) **Lumières enregistrées dans l'atelier** : onglet « Ambiances » de l'atelier, pour qu'un appareil ou quelques LED jouent une
   ambiance, un scénario (le rôle que l'appareil y tient) ou un enchaînement, sans toucher aux autres. Un appui sur le nom d'un appareil
   choisit toutes ses LED. Une création avec de telles LED est un scénario avec un dessin (`Scenario.base`), dont les parties peuvent être
