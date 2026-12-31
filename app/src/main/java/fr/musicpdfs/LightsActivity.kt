@@ -66,16 +66,23 @@ class LightsActivity : Activity() {
         sceneList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scenarioList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         seqList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        fun page(list: View, about: String, label: String, new: () -> Unit) = LinearLayout(this).apply {
+        fun page(list: View, about: String, label: String, new: () -> Unit, models: (() -> Unit)? = null) = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(subText().apply { text = about; textSize = 13f; setPadding(dp(4), 0, dp(4), 0) })
             addView(list)
             addView(evenRow(listOf(iconButton(label, R.drawable.ic_plus, primary = true) { new() },
                 iconButton("Éteindre (noir)", R.drawable.ic_stop) { tryScene(Lights.OFF) }), 48), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            if (models != null) addView(iconButton("Remettre les modèles", R.drawable.ic_sparkle) { models() }, LinearLayout.LayoutParams(-1, dp(48)).apply { topMargin = dp(8) })
         }
-        val lists = listOf(page(sceneList, "Une couleur, une intensité, un effet.", if (isPhone) "Ambiance" else "Nouvelle ambiance") { editScene(null) },
-            page(scenarioList, "Une ambiance différente pour chaque appareil.", if (isPhone) "Scénario" else "Nouveau scénario") { RigEditorActivity.openScenario(this, null) },
-            page(seqList, "Des ambiances l'une après l'autre.", if (isPhone) "Enchaînement" else "Nouvel enchaînement") { editSequence(null) })
+        val lists = listOf(page(sceneList, "Une couleur, une intensité, un effet.", if (isPhone) "Ambiance" else "Nouvelle ambiance", { editScene(null) }),
+            page(scenarioList, "Une ambiance différente pour chaque appareil.", if (isPhone) "Scénario" else "Nouveau scénario", { RigEditorActivity.openScenario(this, null) }) {
+                val n = LightsPack.addScenarios(this); refreshLooks()
+                toast(if (n > 0) "$n scénarios ajoutés ou adaptés à vos appareils." else if (LightsPack.build(Lights.devices(this)).isEmpty()) "Il faut au moins deux lumières pour un scénario." else "Tous les modèles sont déjà là.")
+            },
+            page(seqList, "Des ambiances l'une après l'autre.", if (isPhone) "Enchaînement" else "Nouvel enchaînement", { editSequence(null) }) {
+                val n = LightsPack.addSequences(this); refreshLooks()
+                toast(if (n > 0) "$n enchaînements ajoutés." else "Tous les modèles sont déjà là.")
+            })
         gap(FolderTabs(this, listOf(TabItem("Ambiances", R.drawable.ic_bulb_line, 0xFFFFC46B.toInt()), TabItem("Scénarios", R.drawable.ic_scenario, 0xFFC084FC.toInt()),
             TabItem("Enchaînements", R.drawable.ic_sequence, 0xFF2DD4BF.toInt())), lists), 14)
 
@@ -112,7 +119,8 @@ class LightsActivity : Activity() {
         layoutWorkshop()
         showTab(0)
         applyBackground(R.drawable.logo_poultries_rooster)
-        refreshBox(); refreshScenes(); refreshScenarios(); refreshSequences(); refreshDefault()
+        LightsPack.installOnce(this)
+        refreshBox(); refreshLooks()
     }
 
     /** Grande carte en haut : l'envoi est-il actif, et vers quoi. Un appui l'active ou l'arrête. */
@@ -181,6 +189,7 @@ class LightsActivity : Activity() {
             "Scénario : une ambiance par appareil, par exemple le PAR de gauche en rouge et la barre en bleu qui clignote.",
             "Enchaînement : des ambiances l'une après l'autre, chacune pendant sa durée, avec un fondu ou non, en boucle ou non.",
             "Scénarios et enchaînements se choisissent comme une ambiance.",
+            "« Remettre les modèles » rajoute les scénarios et enchaînements tout prêts que vous avez supprimés, et adapte ces scénarios si vous avez changé d'appareils. Les vôtres ne changent pas.",
             "Fondu : la lumière passe en douceur d'une ambiance à l'autre. Les boutons d'effet et ⬛ Noir restent instantanés.",
             "Pastilles : ronds de couleur dans le lecteur, un appui lance l'ambiance jusqu'à la prochaine page qui en change. Cochez « Pastille dans le lecteur » dans chaque ambiance (ou ⋮).",
             "Ambiance par défaut : « Ne rien changer » garde celle du titre précédent."))
@@ -190,7 +199,7 @@ class LightsActivity : Activity() {
     override fun onResume() {
         super.onResume(); main.post(refreshStatus)
         // retour de l'éditeur visuel : appareils et scénarios ont pu changer
-        if (started) { refreshBox(); refreshScenarios(); refreshSequences(); refreshDefault(); if (tab == 1) bindWifi(); if (tab == 2) workshopReload() }
+        if (started) { LightsPack.installOnce(this); refreshBox(); refreshLooks(); if (tab == 1) bindWifi(); if (tab == 2) workshopReload() }
         started = true
     }
     override fun onPause() { super.onPause(); main.removeCallbacks(refreshStatus); unbindWifi(); keepDraft() }

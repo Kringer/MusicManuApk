@@ -222,6 +222,13 @@ class DesignTest {
         assertFalse(a.views().first { it.tag == "sc_Vert" }.isShown); a.tap("Ambiances"); assertTrue(a.views().first { it.tag == "sc_Vert" }.isShown)
         Lights.setEnabled(app, false)
     }
+    @Test fun readyMadeLooksAreInTheirTabs() {
+        val a = Robolectric.buildActivity(LightsActivity::class.java).setup().get()
+        fun scroll(y: Int) = a.views().filterIsInstance<android.widget.ScrollView>().first { it.isShown }.scrollTo(0, y)
+        for ((t, n, l) in listOf(Triple("Scénarios", "scenarios", "Essayer « Feu de camp »"), Triple("Enchaînements", "enchainements", "Essayer « Aurore boréale »"))) {
+            a.tap(t); a.tap(l); scroll(app.dp(410)); shot(a, "modeles-$n"); scroll(99999); shot(a, "modeles-$n-bas"); a.tap("Remettre les modèles")
+        }
+    }
     private val seen = HashSet<Int>()
 
     @Test fun fixtureShowsAsManyLedsAsTheRealOne() {
