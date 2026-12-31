@@ -205,14 +205,15 @@ fun Context.evenRow(views: List<View>, heightDp: Int, gapDp: Int = 8): LinearLay
 class TabItem(val label: String, val icon: Int, val tint: Int = TEXT_COLOR)
 
 /** Onglets sur toute la largeur ; celui qui est ouvert est rouge. */
-class TabRow(ctx: Context, items: List<TabItem>, private val onSelect: (Int) -> Unit) : LinearLayout(ctx) {
-    private val buttons = items.mapIndexed { i, t -> ctx.iconButton(t.label, t.icon, t.tint) { select(i) } }
+class TabRow(ctx: Context, items: List<TabItem>, /** Icône au-dessus du nom (quatre onglets sur un téléphone). */ stacked: Boolean = false,
+             private val onSelect: (Int) -> Unit) : LinearLayout(ctx) {
+    private val buttons = items.mapIndexed { i, t -> ctx.iconButton(t.label, t.icon, t.tint, vertical = stacked) { select(i) } }
     var selected = 0; private set
 
     init {
         orientation = HORIZONTAL
         // les noms longs prennent un peu plus de place que les courts
-        buttons.forEachIndexed { i, b -> addView(b, LayoutParams(0, ctx.dp(if (ctx.isPhone) 42 else 50), 6f + items[i].label.length).apply { if (i > 0) leftMargin = ctx.dp(6) }) }
+        buttons.forEachIndexed { i, b -> addView(b, LayoutParams(0, ctx.dp(if (stacked) 48 else if (ctx.isPhone) 42 else 50), 6f + items[i].label.length).apply { if (i > 0) leftMargin = ctx.dp(6) }) }
         mark()
     }
     fun select(i: Int) { selected = i; mark(); onSelect(i) }

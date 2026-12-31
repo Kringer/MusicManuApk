@@ -170,10 +170,10 @@ class DesignTest {
         val step = app.dpf(12f); var y = 0f
         while (y < ws.height) { var x = 0f
             while (x < ws.width) {
-                val before = ws.selected.size
+                ws.selected.clear()
                 for (act in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) ws.onTouchEvent(MotionEvent.obtain(0, 0, act, x, y, 0))
-                if (ws.selected.size < before) for (act in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) if (ws.selected.isNotEmpty()) ws.onTouchEvent(MotionEvent.obtain(0, 0, act, x, y, 0))
-                seen.addAll(ws.selected); x += step
+                // un appui sur le nom choisit tout l'appareil : seules les LED touchées une par une comptent
+                ws.selected.singleOrNull()?.let { seen.add(it) }; x += step
             }
             y += step }
         assertEquals((0..7).toSet(), seen)
