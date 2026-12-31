@@ -286,6 +286,9 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
 - (v8.8) **Fondu entre ambiances** (`dmx_fade_ms`, réglage dans DMX ; boutons d'effet et Noir instantanés),
   **vitesse par LED** (`ledSpeed`, « ⏩ Vitesse » sur la sélection) et **📋 Modèles** de l'atelier (`WorkshopTemplates`,
   38 modèles : ballades, rock, solos, musique, finals, ambiances), dessinés sur tout le montage.
+- (v10.2) **Scénarios et enchaînements tout prêts** (`LightsPack`) : 12 scénarios et 13 enchaînements ajoutés une seule fois aux listes
+  (clés `dmx_pack_tabs`, `dmx_pack_seqs`), avec les ambiances qu'ils utilisent, sans pastille. Les scénarios sont composés pour les
+  appareils configurés ; « Remettre les modèles » rajoute ceux supprimés et adapte les scénarios à un nouveau montage.
 - (v10.1) **Barre des lumières du lecteur en onglets**, comme l'écran des lumières : Ambiances (couleurs fixes, plusieurs couleurs,
   avec effets, rangées par couleur proche), Scénarios, Enchaînements (`Lights.dotTabs`, `ViewerActivity.buildDots`). « Programmer »,
   « Effets » et « Éteint » restent visibles au-dessus. L'onglet ouvert est gardé pendant la lecture.
