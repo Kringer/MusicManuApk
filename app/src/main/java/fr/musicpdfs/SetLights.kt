@@ -73,19 +73,10 @@ object SetLights {
         prefs(ctx).edit().apply { for ((k, v) in snap) if (v == null) remove(k) else putString(k, v) }.apply()
 }
 
-/**
- * Tempo du titre : saisir le BPM ou le taper du doigt (4 appuis ou plus). Le dernier appui cale le temps :
- * les clignotements, flashs, respirations et chenillards tombent dessus (sauf durées réglées en ms).
- * [after] : tempo enregistré (0 = sans), ou null si la fenêtre est annulée. Le « tap » s'entend aussitôt sur les lumières : à [after] de remettre le bon.
- */
-fun Activity.askTempo(song: Song, after: (Int?) -> Unit) {
+/** Zone « TAP » : le tempo tapé du doigt s'écrit dans [bpmE]. [onTap] : BPM et instant de l'appui (elapsedRealtime), dès le 2e. */
+fun Activity.tapPad(bpmE: EditText, onTap: (Int, Long) -> Unit): TextView {
     val taps = ArrayList<Long>()
-    val bpmE = EditText(this).apply {
-        inputType = android.text.InputType.TYPE_CLASS_NUMBER; setSingleLine()
-        Lights.bpm(context, song.id).takeIf { it > 0 }?.let { setText(it.toString()) }
-        hint = "BPM (ex. 120)"
-    }
-    val tap = TextView(this).apply {
+    return TextView(this).apply {
         text = "TAP\ntapez le rythme ici"; gravity = Gravity.CENTER; textSize = 22f
         setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.WHITE)
         background = roundRect(0xFF333333.toInt(), 0xFF999999.toInt(), 16, 2)
@@ -96,10 +87,24 @@ fun Activity.askTempo(song: Song, after: (Int?) -> Unit) {
             if (taps.size >= 2) {
                 val bpm = Math.round(60000.0 * (taps.size - 1) / (taps.last() - taps.first())).toInt().coerceIn(30, 300)
                 bpmE.setText(bpm.toString())
-                Lights.Output.setTempo(bpm, now)
+                onTap(bpm, now)
             }
         }
     }
+}
+
+/**
+ * Tempo du titre : saisir le BPM ou le taper du doigt (4 appuis ou plus). Le dernier appui cale le temps :
+ * les clignotements, flashs, respirations et chenillards tombent dessus (sauf durées réglées en ms).
+ * [after] : tempo enregistré (0 = sans), ou null si la fenêtre est annulée. Le « tap » s'entend aussitôt sur les lumières : à [after] de remettre le bon.
+ */
+fun Activity.askTempo(song: Song, after: (Int?) -> Unit) {
+    val bpmE = EditText(this).apply {
+        inputType = android.text.InputType.TYPE_CLASS_NUMBER; setSingleLine()
+        Lights.bpm(context, song.id).takeIf { it > 0 }?.let { setText(it.toString()) }
+        hint = "BPM (ex. 120)"
+    }
+    val tap = tapPad(bpmE) { bpm, now -> Lights.Output.setTempo(bpm, now) }
     val box = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8))
         addView(subText().apply { setTextColor(TEXT_COLOR); text = "Avec un tempo, les clignotements tombent sur chaque temps, le flash en rapide, " +

@@ -91,6 +91,10 @@ class ViewerActivity : Activity() {
     private var setlistId: String? = null
     private val lightChanged = LinkedHashSet<String>()
     private var lightAsked = false
+    /** Tempo de la page (« 🥁 Tempo sur cette page »), et la page pour laquelle il a été ouvert. */
+    private lateinit var tempoBadge: TempoBadge
+    private var tempoPage = -1
+    private val hideTempo = Runnable { tempoBadge.close() }
     private lateinit var info: TextView
     private val hideInfo = Runnable { info.animate().alpha(0f).setDuration(400) }
     /** Bandeau « Suivant : … » sur la dernière page d'un titre. */
@@ -179,6 +183,8 @@ class ViewerActivity : Activity() {
                 topMargin = dp(8); rightMargin = dp(8)
             })
         }
+        tempoBadge = TempoBadge(this)
+        root.addView(tempoBadge, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(12) })
         // Pastilles de couleur des lumières (visibles seulement si les lumières sont activées)
         dotsPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -359,6 +365,7 @@ class ViewerActivity : Activity() {
         refreshProjection()
         refreshLights()
         refreshLightMark()
+        if (current != tempoPage) refreshTempo()
 
         val ref = pages[current]
         val songPages = pages.count { it.song == ref.song }
@@ -617,6 +624,43 @@ class ViewerActivity : Activity() {
         flashInfo(msg)
     }
 
+    // ---------- Tempo de la page ----------
+
+    /** Page affichée qui montre le tempo (deux pages côte à côte : la première des deux qui en a un), sinon celle de gauche. */
+    private fun tempoRef(): PageRef? = pages.getOrNull(current)?.let { left ->
+        (current..spreadEnd(current)).map { pages[it] }.firstOrNull { r -> songsShown.getOrNull(r.song)?.let { r.page in PageTempo.of(it) } == true } ?: left
+    }
+
+    /** Ouvre la pastille du tempo si la page en a une, et relance sa durée. [origin] : instant d'un temps, si on le connaît. */
+    private fun refreshTempo(origin: Long = -1L) {
+        tempoPage = current
+        main.removeCallbacks(hideTempo)
+        val ref = tempoRef()
+        val song = ref?.let { songsShown.getOrNull(it.song) }
+        val mark = song?.let { PageTempo.of(it)[ref.page] }
+        val bpm = if (mark == null) 0 else PageTempo.bpm(this, song, mark)
+        if (mark == null || bpm <= 0) { tempoBadge.close(); return }
+        // au même tempo que les lumières : elles et la pastille tombent ensemble
+        tempoBadge.open(bpm, if (origin >= 0) origin else if (Lights.enabled(this) && Lights.Output.bpm == bpm) Lights.Output.beatOrigin
+            else android.os.SystemClock.elapsedRealtime())
+        if (mark.secs != PageTempo.ALWAYS) main.postDelayed(hideTempo, mark.secs * 1000L)
+    }
+
+    /** Au-dessus du nom du titre, des boutons d'effet et de la poignée des lumières. */
+    private fun placeTempo() {
+        val fx = fxBar.visibility == View.VISIBLE
+        val handle = dotsBox.visibility == View.VISIBLE && Lights.dotsMode(this) == Lights.DOTS_BOTTOM
+        (tempoBadge.layoutParams as FrameLayout.LayoutParams).bottomMargin = dp((if (fx) 66 else 52) + if (handle) 44 else 0)
+        tempoBadge.requestLayout()
+    }
+
+    private fun pageTempoDialog() {
+        val ref = tempoRef() ?: return
+        val song = songsShown.getOrNull(ref.song) ?: return
+        closeNav()
+        PageTempo.edit(this, song, ref.page) { refreshTempo(it) }
+    }
+
     // ---------- Reprise ----------
 
     /** Propose de reprendre là où la lecture s'était arrêtée (moins de 24 h avant). */
@@ -764,9 +808,13 @@ class ViewerActivity : Activity() {
         // Lumières (ambiances DMX / Art-Net)
         panel.addView(actionButton("💡  Lumières (ambiance de cette page)…") { lightsDialog() }.apply { minHeight = dp(44) },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        // Répétition à blanc
-        panel.addView(actionButton("⏯  Répétition à blanc (les pages défilent seules)…") { rehearsalDialog() }.apply { minHeight = dp(44) },
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        // Tempo affiché sur la page / répétition à blanc
+        panel.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(actionButton("🥁 Tempo (page)…") { pageTempoDialog() }.apply { minHeight = dp(44) }, LinearLayout.LayoutParams(0, -1, 1f))
+            addView(actionButton("⏯ Répétition…") { rehearsalDialog() }.apply { minHeight = dp(44) },
+                LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = dp(8) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Ligne 2 : curseur rapide
         navSeekLabel = subText().apply { setPadding(dp(4), dp(8), dp(4), 0); setTextColor(TEXT_COLOR) }
         panel.addView(navSeekLabel)
@@ -1404,7 +1452,9 @@ class ViewerActivity : Activity() {
      * Barre des lumières (en haut ou en bas, selon les réglages), rangée comme l'écran des lumières :
      * « Programmer », « Effets » et « Éteint » toujours visibles, puis un onglet par sorte de lumière.
      */
-    private fun buildDots() {
+    private fun buildDots() { fillDots(); placeTempo() }
+
+    private fun fillDots() {
         dots.clear(); dotsPanel.removeAllViews()
         val mode = Lights.dotsMode(this)
         // en mode programmation, les pastilles s'affichent même si elles sont masquées d'habitude
@@ -1475,6 +1525,7 @@ class ViewerActivity : Activity() {
     private fun tempoDialog(song: Song) = askTempo(song) { saved ->
         val bpm = Lights.bpm(this, song.id)
         if (bpm != Lights.Output.bpm) Lights.Output.setTempo(bpm)
+        if (saved != null) refreshTempo()
         if (saved != null) flashInfo(if (bpm > 0) "🥁 $bpm BPM" else "🥁 Sans tempo")
         immersive()
     }

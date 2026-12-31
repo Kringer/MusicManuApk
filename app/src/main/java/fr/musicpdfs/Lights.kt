@@ -1219,7 +1219,8 @@ object Lights {
         @Volatile private var master = 100
         @Volatile var lastError: String? = null; private set
         @Volatile var bpm = 0; private set
-        @Volatile private var beatOrigin = 0L
+        /** Instant d'un temps (elapsedRealtime). */
+        @Volatile var beatOrigin = 0L; private set
 
         /** Tempo en cours (0 = aucun). [origin] : instant d'un temps (dernier appui du « tap »), sinon maintenant si le tempo change. */
         fun setTempo(value: Int, origin: Long = -1L) {
