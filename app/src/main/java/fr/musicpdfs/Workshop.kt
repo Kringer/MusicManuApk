@@ -417,3 +417,46 @@ object WorkshopTemplates {
         Template("Ambiance", "Pastel (couleurs douces fixes)") { n -> all(n, cycle(n, 0xFF8CB4, 0x8CDCFF, 0xFFE68C, 0xB48CFF, 0x8CFFB4), Lights.FX_FIXED, 5) },
     )
 }
+
+/** Outils de l'atelier qui transforment un dessin : miroir et variantes de couleur ou d'allure. */
+object WorkshopTools {
+    /** Les LED de gauche à droite, une liste par rangée : les appareils posés à peu près à la même hauteur dans le montage. */
+    fun rows(rig: Lights.Rig): List<List<Int>> {
+        val rows = ArrayList<MutableList<Lights.Patch>>()
+        for (p in rig.patches.sortedBy { it.device.y }) {
+            val r = rows.lastOrNull()
+            if (r != null && p.device.y - r[0].device.y <= 0.15f) r.add(p) else rows.add(mutableListOf(p))
+        }
+        return rows.map { r -> r.sortedBy { it.device.x }.flatMap { p -> (0 until p.device.count).map { p.first + it } } }
+    }
+
+    const val LEFT_TO_RIGHT = 0; const val RIGHT_TO_LEFT = 1; const val SWAP = 2
+    /** Pour chaque LED de [row] qui change, celle dont elle prend le dessin. La LED du milieu ne bouge pas. */
+    fun mirror(row: List<Int>, how: Int): Map<Int, Int> = row.indices.filter { i -> val left = i < row.size / 2; val right = i >= (row.size + 1) / 2
+        when (how) { LEFT_TO_RIGHT -> right; RIGHT_TO_LEFT -> left; else -> left || right } }.associate { row[it] to row[row.size - 1 - it] }
+
+    private fun hsv(c: Int) = FloatArray(3).also { Color.colorToHSV(c or 0xFF000000.toInt(), it) }
+    /**
+     * Le même dessin dans une autre couleur : la teinte la plus présente devient celle de [target], les autres tournent d'autant ;
+     * les blancs restent blancs, sauf s'il n'y a qu'eux.
+     */
+    fun recolor(colors: IntArray, target: Int): IntArray {
+        fun tinted(c: Int) = c != 0 && hsv(c)[1] >= 0.2f
+        val main = colors.filter { tinted(it) }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key; val to = hsv(target)
+        return IntArray(colors.size) { i -> val c = colors[i]; val h = hsv(c)
+            when {
+                c == 0 -> 0
+                main == null -> Color.HSVToColor(floatArrayOf(to[0], to[1], h[2])) and 0xFFFFFF
+                !tinted(c) -> c
+                else -> Color.HSVToColor(floatArrayOf((h[0] + to[0] - hsv(main)[0] + 720) % 360, h[1], h[2])) and 0xFFFFFF
+            } }
+    }
+    /** Plus sombre ou plus clair, sans changer de teinte ni éteindre une LED. */
+    fun brighten(c: Int, by: Float): Int {
+        if (c == 0) return 0
+        val top = maxOf(c shr 16 and 255, c shr 8 and 255, c and 255)
+        val f = (top * by).coerceIn(minOf(30, top).toFloat(), 255f) / top
+        fun ch(sh: Int) = Math.round((c shr sh and 255) * f).coerceAtMost(255) shl sh
+        return ch(16) or ch(8) or ch(0)
+    }
+}

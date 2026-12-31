@@ -167,6 +167,10 @@ class LightsActivity : Activity() {
     }
 
     override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
+        if (tab == 2) for ((id, label, res) in listOf(Triple(MENU_UNDO, "Annuler", R.drawable.ic_undo), Triple(MENU_REDO, "Rétablir", R.drawable.ic_redo))) {
+            val can = (if (id == MENU_UNDO) wsUndo else wsRedo).isNotEmpty()
+            menu.add(0, id, 0, label).setIcon(icon(res, if (can) TEXT_COLOR else 0xFF555B66.toInt())).setEnabled(can).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+        }
         if (tab == 2) menu.add(0, MENU_SAVE, 0, "Enregistrer la création").setIcon(icon(R.drawable.ic_save)).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, MENU_HELP, 1, "Aide").setIcon(icon(R.drawable.ic_help)).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
         return true
@@ -180,6 +184,10 @@ class LightsActivity : Activity() {
             "Onglet Ambiances : les LED choisies jouent une ambiance, un scénario ou un enchaînement enregistré, sans toucher aux autres. D'un scénario, chaque appareil prend le rôle qu'il y tient. Une couleur ou « Retirer » les ramène à votre dessin.",
             "Repères : ✦ clignote, ⚡ flash, 〰 respiration, 🌈 arc-en-ciel, ➜ chenillard, 🎵 musique, 🤖 auto.",
             "Onglet Réglages : partir d'un modèle, enregistrer votre création, la rouvrir avec « Ouvrir ». Elle est rangée dans les ambiances (couleurs et effets seuls) ou dans les scénarios (si des LED jouent une lumière enregistrée), et sert ensuite partout : pastilles, pages, setlists, enchaînements.",
+            "« Utiliser sur un titre » (Réglages) : choisissez la setlist, le titre et la page où votre création doit jouer.",
+            "Onglet Outils : « Copier » puis « Coller » d'un appareil à l'autre, « Miroir » gauche-droite, « Dégradé » entre deux couleurs (LED choisies, sinon toutes).",
+            "« Variantes » (Outils) : la même création dans une autre couleur, plus douce ou plus rapide, par exemple pour le refrain. L'originale ne change pas. Avec un tempo de titre, c'est lui qui donne le rythme des clignotements.",
+            "↶ et ↷ en haut : annuler et rétablir.",
             "Le dessin en cours est gardé même si vous fermez l'application.",
             "« Éteindre (noir) » coupe les lumières sans effacer votre dessin."))
         1 -> showHelp("Statut du boîtier", listOf("La page du boîtier lui-même, lue sur son adresse.", "La tablette doit être sur le même Wi-Fi que lui. ↻ recharge la page."))
@@ -219,15 +227,18 @@ class LightsActivity : Activity() {
     /** Ambiance ouverte dans l'atelier (null = nouvelle). */
     private var wsSceneId: String? = null
     private var wsName = ""
+    /** Le dessin tel qu'il a été enregistré ou ouvert : sans changement depuis, inutile de l'enregistrer encore. */
+    private var wsSaved: String? = null
+    private fun wsDoc() = workshopScenario().toJson().toString()
 
-    private companion object { const val MENU_SAVE = 9010 }
+    private companion object { const val MENU_SAVE = 9010; const val MENU_UNDO = 9011; const val MENU_REDO = 9012 }
 
     /** Dessin en cours, gardé en quittant l'écran ou l'application. À part des réglages : il ne va pas dans les sauvegardes. */
     private val draftPrefs get() = getSharedPreferences("atelier", MODE_PRIVATE)
     private var draftRead = false
     private fun keepDraft() {
         if (ws.colors.isEmpty()) return
-        draftPrefs.edit().putString("draft", org.json.JSONObject().put("leds", ws.colors.size).put("id", wsSceneId ?: "").put("name", wsName)
+        draftPrefs.edit().putString("draft", org.json.JSONObject().put("leds", ws.colors.size).put("id", wsSceneId ?: "").put("name", wsName).put("clean", wsSaved == wsDoc())
             .put("doc", workshopScenario().toJson()).toString()).apply()
     }
     private fun readDraft() {
@@ -239,6 +250,7 @@ class LightsActivity : Activity() {
             if (o.optInt("leds") != ws.colors.size) return // le matériel a changé
             drawScenario(Lights.Scenario.from(o.getJSONObject("doc")))
             wsSceneId = o.optString("id").ifEmpty { null }; wsName = o.optString("name")
+            wsSaved = if (o.optBoolean("clean")) wsDoc() else null
         } catch (e: org.json.JSONException) {}
     }
 
@@ -253,8 +265,8 @@ class LightsActivity : Activity() {
             onMoved = { Lights.saveDevices(this@LightsActivity, wsDevices) }
         }
         wsScroll = ScrollView(context).apply { isFillViewport = true; addView(ws) }
-        val pages = listOf(workshopColors(), workshopEffects(), workshopLooks(), workshopSettings())
-        // les trois pages gardent la même hauteur : le dessin au-dessus ne bouge pas en changeant d'onglet
+        val pages = listOf(workshopColors(), workshopEffects(), workshopLooks(), workshopTools(), workshopSettings())
+        // les pages gardent la même hauteur : le dessin au-dessus ne bouge pas en changeant d'onglet
         fun show(i: Int) = pages.forEachIndexed { k, v -> v.visibility = if (k == i) View.VISIBLE else View.INVISIBLE }
         wsInfo = subText().apply { textSize = if (isPhone) 12f else 14f; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; minLines = if (isPhone) 2 else 1 }
         wsPanel = ScrollView(context).apply { addView(LinearLayout(context).apply {
@@ -262,7 +274,7 @@ class LightsActivity : Activity() {
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL; background = panel(16); setPadding(dp(8), dp(8), dp(8), dp(8))
                 addView(TabRow(context, listOf(TabItem("Couleurs", R.drawable.ic_palette), TabItem("Effets", R.drawable.ic_sparkle),
-                    TabItem("Ambiances", R.drawable.ic_bulb_line), TabItem("Réglages", R.drawable.ic_tune)), stacked = isPhone) { show(it) })
+                    TabItem("Ambiances", R.drawable.ic_bulb_line), TabItem("Outils", R.drawable.ic_pencil), TabItem("Réglages", R.drawable.ic_tune)), stacked = isPhone) { show(it) })
                 addView(android.widget.FrameLayout(context).apply { pages.forEach { addView(it, android.widget.FrameLayout.LayoutParams(-1, -2)) } },
                     LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
             })
@@ -293,10 +305,153 @@ class LightsActivity : Activity() {
         views.chunked(perRow).forEachIndexed { i, r -> addView(evenRow(r, heightDp, 6), LinearLayout.LayoutParams(-1, -2).apply { if (i > 0) topMargin = dp(6) }) }
     }
 
+    private val wsPalette = listOf(0xFF0000, 0xFF6E00, 0xFFC800, 0x00FF1E, 0x00DCFF, 0x0028FF, 0x8C00FF, 0xFF1E78, 0xFFFFFF, 0xFFB060, 0)
+    private val wsPaletteNames = listOf("Rouge", "Orange", "Jaune", "Vert", "Cyan", "Bleu", "Violet", "Rose", "Blanc", "Blanc chaud", "LED éteinte")
+
+    // ---------- annuler et rétablir ----------
+
+    /** Un état du dessin ; [saved] : voir [wsSaved]. */
+    private data class WsState(val colors: List<Int>, val fx: List<String>, val speed: List<Int>, val looks: List<String?>, val id: String?, val name: String, val saved: String?) {
+        fun sameDrawing(o: WsState) = colors == o.colors && fx == o.fx && speed == o.speed && looks == o.looks
+    }
+    private val wsUndo = ArrayList<WsState>()
+    private val wsRedo = ArrayList<WsState>()
+    private var wsLast: WsState? = null
+    /** Réglage en cours (curseur, fenêtre de couleur) : tous ses changements ne font qu'une étape. */
+    private var wsMerge: String? = null
+    private fun wsState() = WsState(ws.colors.toList(), ws.fx.toList(), ws.speed.toList(), ws.looks.toList(), wsSceneId, wsName, wsSaved)
+
+    /** Retient l'état d'avant si le dessin a changé. */
+    private fun wsMark(merge: String?) {
+        val now = wsState(); val last = wsLast; wsLast = now
+        if (last == null || last.colors.size != now.colors.size) { wsUndo.clear(); wsRedo.clear() }
+        else if (!last.sameDrawing(now)) {
+            if (merge == null || merge != wsMerge) { wsUndo.add(last); if (wsUndo.size > 60) wsUndo.removeAt(0) }
+            wsMerge = merge; wsRedo.clear()
+        }
+        invalidateOptionsMenu()
+    }
+    private fun wsStep(from: ArrayList<WsState>, to: ArrayList<WsState>) {
+        val s = from.removeLastOrNull() ?: return
+        to.add(wsState())
+        for (g in ws.colors.indices) { ws.colors[g] = s.colors[g]; ws.fx[g] = s.fx[g]; ws.speed[g] = s.speed[g]; ws.looks[g] = s.looks[g] }
+        wsSceneId = s.id; wsName = s.name; wsSaved = s.saved; wsLast = s; wsMerge = null
+        workshopInfo(); workshopLive()
+    }
+    /** La création [oldId] vient d'être enregistrée : revenir en arrière garde son identifiant et son nom. */
+    private fun wsKeepIdentity(oldId: String?, oldName: String) {
+        for (l in listOf(wsUndo, wsRedo)) for (i in l.indices) if (l[i].id == oldId && l[i].name == oldName) l[i] = l[i].copy(id = wsSceneId, name = wsName, saved = wsSaved)
+        wsLast = wsState()
+    }
+
+    // ---------- outils ----------
+
+    private class Led(val color: Int, val fx: String, val speed: Int, val look: String?)
+    private var wsClip = listOf<Led>()
+    private fun led(g: Int) = Led(ws.colors[g], ws.fx[g], ws.speed[g], ws.looks[g])
+    private fun putLed(g: Int, l: Led) { ws.colors[g] = l.color; ws.fx[g] = l.fx; ws.speed[g] = l.speed; ws.looks[g] = l.look?.takeIf { wsCanPlay(it) } }
+    /** Ce qui contient la création ouverte ne peut pas y entrer. */
+    private fun wsCanPlay(id: String) = wsSceneId.let { it == null || !Lights.uses(this, id, it) }
+    /** LED concernées par le miroir et le dégradé, rangée par rangée, de gauche à droite : les LED choisies (au moins deux), sinon toutes. */
+    private fun wsRows() = WorkshopTools.rows(ws.rig).map { r -> if (ws.selected.size > 1) r.filter { it in ws.selected } else r }.filter { it.size > 1 }
+
+    private fun workshopTools(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        val h = if (isPhone) 52 else 64
+        addView(evenRow(listOf(
+            iconButton("Copier", R.drawable.ic_copy, 0xFF4FC3F7.toInt(), vertical = true) { workshopCopy() },
+            iconButton("Coller", R.drawable.ic_clipboard, 0xFF4FC3F7.toInt(), vertical = true) { workshopPaste() },
+            iconButton("Miroir", R.drawable.ic_mirror, 0xFFFFC107.toInt(), vertical = true) { workshopMirror() }), h, 6))
+        addView(evenRow(listOf(
+            iconButton("Dégradé", R.drawable.ic_fade, 0xFFFF80C0.toInt(), vertical = true) { workshopGradient() },
+            iconButton("Variantes", R.drawable.ic_layers, 0xFFC4A7FF.toInt(), vertical = true) { workshopVariants() }), h, 6), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+    }
+
+    private fun workshopCopy() {
+        if (ws.selected.isEmpty()) { toast("Choisissez d'abord les LED à copier, ou touchez le nom d'un appareil."); return }
+        wsClip = ws.selected.sorted().map { led(it) }
+        toast("${wsClip.size} LED copiée" + (if (wsClip.size > 1) "s" else "") + ". Choisissez où, par exemple le nom d'un autre appareil, puis « Coller ».")
+    }
+    /** Dans l'ordre des LED choisies ; s'il y en a plus que de copiées, le motif se répète. */
+    private fun workshopPaste() {
+        if (wsClip.isEmpty()) { toast("Copiez d'abord des LED."); return }
+        if (ws.selected.isEmpty()) { toast("Choisissez d'abord où coller : des LED, ou le nom d'un appareil."); return }
+        ws.selected.sorted().forEachIndexed { i, g -> putLed(g, wsClip[i % wsClip.size]) }
+        workshopInfo(); workshopLive()
+    }
+
+    private fun workshopMirror() {
+        val rows = wsRows()
+        if (rows.isEmpty()) { toast("Il faut au moins deux LED côte à côte."); return }
+        AlertDialog.Builder(this).setTitle("Miroir" + if (ws.selected.size > 1) " (LED choisies)" else "")
+            .setItems(arrayOf("Copier la gauche à droite", "Copier la droite à gauche", "Échanger gauche et droite")) { _, how ->
+                val was = ws.colors.indices.map { led(it) }
+                for (r in rows) for ((to, from) in WorkshopTools.mirror(r, how)) putLed(to, was[from])
+                workshopInfo(); workshopLive()
+            }.setNegativeButton("Annuler", null).show()
+    }
+
+    /** Pastilles de couleur à toucher ; [selected] : celle qui est entourée. */
+    private fun swatches(colors: List<Int>, what: String, selected: () -> Int?, onPick: (Int) -> Unit): View {
+        val cells = colors.map { c -> View(this).apply { isFocusable = true; helpTip(what + wsPaletteNames[wsPalette.indexOf(c)].lowercase()) } }
+        fun paint() = cells.forEachIndexed { i, v -> val on = colors[i] == selected(); v.background = roundRect(colors[i] or 0xFF000000.toInt(), if (on) Color.WHITE else 0x66FFFFFF, 10, if (on) 4 else 1) }
+        cells.forEachIndexed { i, v -> v.setOnClickListener { onPick(colors[i]); paint() } }
+        paint()
+        return grid(cells, 5, 40)
+    }
+
+    private var wsDialogs = 0
+    private fun workshopGradient() {
+        val rows = wsRows()
+        if (rows.isEmpty()) { toast("Il faut au moins deux LED côte à côte."); return }
+        var a = ws.colors[rows[0].first()].takeIf { it != 0 } ?: wsPalette[5]; var b = ws.colors[rows[0].last()].takeIf { it != 0 } ?: wsPalette[7]
+        val key = "grad${wsDialogs++}"; val before = wsState()
+        fun show() {
+            for (r in rows) { val c = WorkshopTemplates.grad(r.size, listOf(a, b)); r.forEachIndexed { i, g -> redraw(g); ws.colors[g] = c[i] } }
+            workshopInfo(); workshopLive(false, key)
+        }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8))
+            addView(subText().apply { text = "À gauche" }); addView(swatches(wsPalette.filter { it != 0 }, "Gauche : ", { a }) { a = it; show() })
+            addView(subText().apply { text = "À droite"; setPadding(0, dp(12), 0, 0) }); addView(swatches(wsPalette.filter { it != 0 }, "Droite : ", { b }) { b = it; show() }) }
+        fun cancel() { if (!wsState().sameDrawing(before)) { wsStep(wsUndo, wsRedo); wsRedo.clear(); invalidateOptionsMenu() } }
+        show()
+        AlertDialog.Builder(this).setTitle("Dégradé" + if (ws.selected.size > 1) " (LED choisies)" else "").setView(box)
+            .setPositiveButton("OK", null).setNegativeButton("Annuler") { _, _ -> cancel() }.setOnCancelListener { cancel() }.show()
+    }
+
+    /** La même création dans une autre couleur, plus douce, plus vive… C'est une nouvelle création : celle d'origine reste telle quelle. */
+    private fun workshopVariants() {
+        if (ws.colors.all { it == 0 } && ws.looks.all { it == null }) { toast("Dessinez d'abord une lumière, ou ouvrez une création."); return }
+        val base = wsName
+        fun vary(suffix: String, how: () -> Unit) {
+            // une ambiance devient un dessin ; un scénario ou un enchaînement ne se retouche pas d'ici
+            for (g in ws.looks.indices) if (Lights.scene(this, ws.looks[g]) != null) redraw(g)
+            how()
+            wsSceneId = null; if (base.isNotBlank()) wsName = "$base ($suffix)"
+            workshopInfo(); workshopLive()
+        }
+        fun speed(by: Int) = ws.speed.indices.forEach { ws.speed[it] = (ws.speed[it] + by).coerceIn(1, 10) }
+        fun light(by: Float) = ws.colors.indices.forEach { ws.colors[it] = WorkshopTools.brighten(ws.colors[it], by) }
+        val stuck = ws.looks.any { it != null && Lights.scene(this, it) == null }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8))
+            addView(subText().apply { text = "Une nouvelle création à enregistrer ; celle d'origine ne change pas. ↶ pour revenir." +
+                if (stuck) "\nLes LED qui jouent un scénario ou un enchaînement restent comme elles sont." else "" })
+            addView(subText().apply { text = "Dans une autre couleur"; setPadding(0, dp(12), 0, 0) })
+            var last: Int? = null
+            addView(swatches(wsPalette.take(8), "En ", { last }) { c -> last = c; vary("en " + wsPaletteNames[wsPalette.indexOf(c)].lowercase()) { WorkshopTools.recolor(ws.colors, c).copyInto(ws.colors) } })
+            addView(evenRow(listOf(
+                iconButton("Plus doux", R.drawable.ic_moon) { vary("doux") { light(0.6f); speed(-2); for (g in ws.fx.indices) if (ws.fx[g] == Lights.FX_STROBE || ws.fx[g] == Lights.FX_BLINK) ws.fx[g] = Lights.FX_PULSE } },
+                iconButton("Plus vif", R.drawable.ic_sun) { vary("vif") { light(1.7f); speed(2) } }), 46), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+            addView(evenRow(listOf(
+                iconButton("Plus lent", R.drawable.ic_timer) { vary("lent") { speed(-2) } },
+                iconButton("Plus rapide", R.drawable.ic_forward) { vary("rapide") { speed(2) } }), 46), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }) }
+        AlertDialog.Builder(this).setTitle("Variantes").setView(ScrollView(this).apply { addView(box) }).setPositiveButton("OK", null)
+            .setNeutralButton("Enregistrer") { _, _ -> workshopSave() }.show()
+    }
+
     /** Une touche = la couleur des LED choisies. */
     private fun workshopColors(): View {
-        val colors = listOf(0xFF0000, 0xFF6E00, 0xFFC800, 0x00FF1E, 0x00DCFF, 0x0028FF, 0x8C00FF, 0xFF1E78, 0xFFFFFF, 0xFFB060, 0)
-        val names = listOf("Rouge", "Orange", "Jaune", "Vert", "Cyan", "Bleu", "Violet", "Rose", "Blanc", "Blanc chaud", "LED éteinte")
+        val colors = wsPalette; val names = wsPaletteNames
         val cells = colors.mapIndexed { i, c ->
             TextView(this).apply {
                 gravity = Gravity.CENTER; text = if (c == 0) "✕" else ""; setTextColor(Color.WHITE); textSize = 16f
@@ -345,7 +500,7 @@ class LightsActivity : Activity() {
             wsSpeedBar = sliderRow(this, R.drawable.ic_forward, "Vitesse", 9, 4, { "${it + 1} / 10" }) { p ->
                 for (g in ws.selected) if (Lights.scene(this@LightsActivity, ws.looks[g]) != null) redraw(g) // une ambiance devient un dessin à retoucher
                 for (g in ws.selected.ifEmpty { ws.speed.indices }) ws.speed[g] = p + 1
-                ws.invalidate(); workshopLive()
+                ws.invalidate(); workshopLive(merge = "speed" + ws.selected)
             }
         }
     }
@@ -383,15 +538,13 @@ class LightsActivity : Activity() {
 
     private fun workshopPick(kind: Int) {
         if (ws.selected.isEmpty()) { toast("Choisissez d'abord des LED, ou touchez le nom d'un appareil."); return }
-        // ce qui contient la création ouverte ne peut pas y entrer
-        fun ok(id: String) = wsSceneId.let { it == null || !Lights.uses(this, id, it) }
         val devs = ws.rig.patches.filter { p -> ws.selected.any { it in p.first until p.first + p.device.count } }.map { it.device }
         val groups: List<Pair<String, List<Triple<String, String, String>>>> = when (kind) {
             0 -> Lights.byColor(Lights.scenes(this)).map { (t, l) -> t to l.map { Triple(it.id, it.name, sceneSub(it)) } }
             1 -> listOf("Chaque appareil prend le rôle qu'il a dans le scénario" to Lights.scenarios(this).map { t ->
                 Triple(t.id, t.name, devs.joinToString(" • ") { d -> "${d.name} : ${roleIn(t, d)}" }) })
             else -> listOf("" to Lights.sequences(this).map { q -> Triple(q.id, q.name, q.steps.joinToString(" › ") { Lights.sceneLabel(this, it.scene) }) })
-        }.map { (t, l) -> t to l.filter { ok(it.first) } }.filter { it.second.isNotEmpty() }
+        }.map { (t, l) -> t to l.filter { wsCanPlay(it.first) } }.filter { it.second.isNotEmpty() }
         if (groups.isEmpty()) { toast(if (kind == 1) "Aucun scénario pour l'instant (onglet DMX)." else "Rien à choisir pour l'instant (onglet DMX)."); return }
         val where = devs.singleOrNull()?.name ?: "${devs.size} appareils"
         lookDialog("${listOf("Ambiance", "Scénario", "Enchaînement")[kind]} : $where", groups, ws.selected.map { ws.looks[it] }.distinct().singleOrNull()) { id ->
@@ -436,7 +589,7 @@ class LightsActivity : Activity() {
             iconButton("Modèles", R.drawable.ic_template, 0xFFC4A7FF.toInt(), vertical = true) { workshopTemplates() },
             iconButton("Ouvrir", R.drawable.ic_open, 0xFFFFC107.toInt(), vertical = true) { workshopOpen() },
             iconButton("Enregistrer", R.drawable.ic_save, 0xFFC4A7FF.toInt(), vertical = true) { workshopSave() }), if (isPhone) 58 else 66, 6))
-        addView(View(context), LinearLayout.LayoutParams(-1, dp(8)))
+        addView(iconButton("Utiliser sur un titre", R.drawable.ic_music, 0xFFE0B3FF.toInt()) { workshopUse() }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6); bottomMargin = dp(6) })
         wsMaster = sliderRow(this, R.drawable.ic_sun, "Intensité générale", 100, Lights.master(context), { "$it %" }) {
             Lights.setMaster(context, it)
             // une création rouverte et retouchée : le réglage ne doit pas remettre la version enregistrée
@@ -455,6 +608,7 @@ class LightsActivity : Activity() {
         ws.setRig(wsDevices, Lights.buildRig(wsDevices, Lights.universe(this)))
         wsLooks.clear(); wsNames.clear()
         readDraft()
+        wsMark(null)
         workshopInfo()
     }
 
@@ -504,7 +658,8 @@ class LightsActivity : Activity() {
     }
 
     /** Essai en direct sur les lumières. */
-    private fun workshopLive(restart: Boolean = true) {
+    private fun workshopLive(restart: Boolean = true, merge: String? = null) {
+        wsMark(merge)
         if (restart) ws.restart()
         if (Lights.enabled(this) && ws.colors.isNotEmpty()) Lights.Output.play(this, workshopLook())
     }
@@ -529,11 +684,12 @@ class LightsActivity : Activity() {
         var r = 255; var g = 255; var b = 255
         ws.colors[ws.selected.first()].takeIf { it != 0 }?.let { r = (it shr 16) and 0xFF; g = (it shr 8) and 0xFF; b = it and 0xFF }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8)) }
+        val key = "color${wsDialogs++}"
         val prev = View(this); box.addView(prev, LinearLayout.LayoutParams(-1, dp(36)))
         fun show() {
             prev.background = roundRect(Color.rgb(r, g, b), 0xFF555555.toInt(), 8, 1)
             for (k in ws.selected) { ws.colors[k] = (r shl 16) or (g shl 8) or b; ws.looks[k] = null }
-            ws.invalidate(); workshopLive()
+            ws.invalidate(); workshopLive(merge = key)
         }
         seek(box, "Rouge", 255, r) { r = it; show() }
         seek(box, "Vert", 255, g) { g = it; show() }
@@ -580,7 +736,7 @@ class LightsActivity : Activity() {
     }
 
     private fun workshopLoad(t: Lights.Scenario) {
-        drawScenario(t); wsSceneId = t.id; wsName = t.name
+        drawScenario(t); wsSceneId = t.id; wsName = t.name; wsSaved = wsDoc()
         workshopInfo(); workshopLive()
     }
 
@@ -602,10 +758,19 @@ class LightsActivity : Activity() {
             if (gi >= ws.colors.size) continue
             drawLed(gi, sc, if (sc.chain) gi else k)
         }
+        wsSaved = wsDoc()
         ws.selected.clear(); workshopInfo(); workshopLive()
     }
 
-    private fun workshopSave() {
+    /** « Utiliser sur un titre » : enregistre d'abord ce qui ne l'est pas, puis demande la setlist, le titre et la page. */
+    private fun workshopUse() {
+        if (ws.colors.isEmpty()) { toast("Ajoutez d'abord votre matériel (onglet DMX)."); return }
+        if (ws.colors.all { it == 0 } && ws.looks.all { it == null }) { toast("Dessinez d'abord une lumière, ou ouvrez une création."); return }
+        val id = wsSceneId
+        if (id != null && wsSaved == wsDoc() && Lights.look(this, id) != null) useLightOnTitle(id) else workshopSave { useLightOnTitle(it) }
+    }
+
+    private fun workshopSave(then: ((String) -> Unit)? = null) {
         if (ws.colors.isEmpty()) { toast("Ajoutez d'abord votre matériel (onglet DMX)."); return }
         // des LED jouent une lumière enregistrée : c'est un scénario ; sinon une ambiance
         val mixed = ws.looks.any { it != null }
@@ -639,10 +804,13 @@ class LightsActivity : Activity() {
                 Lights.saveScenes(this, list)
                 if (j >= 0) { tabs.removeAt(j); Lights.saveScenarios(this, tabs) }
             }
-            wsSceneId = newId; wsName = n
+            val oldId = wsSceneId; val oldName = wsName
+            wsSceneId = newId; wsName = n; wsSaved = wsDoc()
+            wsKeepIdentity(oldId, oldName)
             wsLooks.clear(); wsNames.clear()
             refreshLooks(); keepDraft()
             workshopInfo(); toast("« $n » enregistré dans les " + (if (mixed) "scénarios." else "ambiances."))
+            then?.invoke(newId)
         }
         if (wsSceneId != null) b.setPositiveButton("Remplacer « $wsName »") { _, _ -> save(false) }.setNeutralButton("Nouvelle") { _, _ -> save(true) }
         else b.setPositiveButton("Enregistrer") { _, _ -> save(true) }
@@ -683,6 +851,8 @@ class LightsActivity : Activity() {
         if (i == 1) loadStatus(false) else unbindWifi()
         if (i == 2) { workshopReload(); wsMaster.progress = Lights.master(this) }
         if (i == 0) masterBar.progress = Lights.master(this)
+        // quatre icônes en haut dans l'atelier : sur un téléphone, il reste juste la place d'un nom court
+        if (isPhone) { title = if (i == 2) "Atelier" else "Lumières"; actionBar?.setDisplayShowHomeEnabled(i != 2) }
         invalidateOptionsMenu() // « Enregistrer » n'existe que dans l'atelier
     }
 
@@ -1465,6 +1635,8 @@ class LightsActivity : Activity() {
         when (item.itemId) {
             android.R.id.home -> { finish(); return true }
             MENU_SAVE -> { workshopSave(); return true }
+            MENU_UNDO -> { wsStep(wsUndo, wsRedo); return true }
+            MENU_REDO -> { wsStep(wsRedo, wsUndo); return true }
             MENU_HELP -> { help(); return true }
         }
         return super.onOptionsItemSelected(item)

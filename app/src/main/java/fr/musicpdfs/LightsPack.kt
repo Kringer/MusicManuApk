@@ -106,14 +106,46 @@ object LightsPack {
         val ids = HashMap<String, String>()
         val add = ArrayList<Lights.Scene>()
         for (s in SCENES) if (s.id in used) {
-            val same = have.firstOrNull { it.id == s.id } ?: have.firstOrNull { look(it) == look(s) }
-                ?: have.firstOrNull { it.name.equals(s.name, true) && it.effect == s.effect } // retouchée par l'utilisateur : la sienne
+            val same = existing(have, s)
             ids[s.id] = same?.id ?: s.id
             if (same == null) add.add(s.copy())
         }
         if (add.isNotEmpty()) Lights.saveScenes(ctx, have + add)
         return ids
     }
+
+    /** Préremplissage d'un set : lumières proposées pour chaque style ([SetLights.STYLES]). t : scénario, q : enchaînement, s : ambiance. */
+    private val BY_STYLE = mapOf(
+        "ballad" to "q:ballad t:ocean s:purple_pulse q:aurora t:love s:amber_pulse s:blue_pulse",
+        "rock" to "t:rock q:fire t:punk s:red q:rock t:storm s:chase",
+        "blues" to "t:blues s:amber t:camp s:night t:warm s:ember",
+        "pop" to "q:pop t:disco s:pink s:cyan_blink q:disco s:yellow",
+        "solo" to "t:solo s:white s:warm",
+        "final" to "q:finale t:finale q:build s:rainbow_fast",
+    )
+
+    /** Lumières possibles par style : les scénarios et enchaînements tout prêts encore là et faits pour ces appareils, et les ambiances (à lui si elles existent). */
+    fun choices(ctx: Context): Map<String, List<String>> {
+        installOnce(ctx)
+        val now = Lights.devices(ctx).map { it.id }.toSet()
+        val tabs = Lights.scenarios(ctx).filter { s -> s.parts.keys.map { it.substringBefore('#') }.toSet() == now }
+        val seqs = Lights.sequences(ctx).map { it.id }.toSet(); val have = Lights.scenes(ctx)
+        return BY_STYLE.mapValues { (_, refs) -> refs.split(' ').mapNotNull { ref ->
+            val id = ref.substring(2)
+            when (ref[0]) {
+                't' -> tabs.firstOrNull { it.id.startsWith("$TAB_ID${id}_") }?.id
+                'q' -> "pkq_$id".takeIf { it in seqs }
+                else -> SCENES.first { it.id == "pk_$id" }.let { existing(have, it)?.id ?: it.id }
+            }
+        }.distinct() }
+    }
+
+    /** Ajoute les ambiances citées qui manquent encore. */
+    fun provide(ctx: Context, ids: List<String?>): List<String?> { ensureScenes(ctx, ids.filterNotNull().toSet()); return ids }
+
+    /** La même ambiance chez l'utilisateur : même identifiant, même contenu, ou retouchée par lui (même nom et même effet). */
+    private fun existing(have: List<Lights.Scene>, s: Lights.Scene) = have.firstOrNull { it.id == s.id } ?: have.firstOrNull { look(it) == look(s) }
+        ?: have.firstOrNull { it.name.equals(s.name, true) && it.effect == s.effect }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
