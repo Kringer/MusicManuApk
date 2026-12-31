@@ -167,7 +167,7 @@ class LightsActivity : Activity() {
     }
 
     override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
-        if (tab == 2) menu.add(0, MENU_SAVE, 0, "Enregistrer l'ambiance").setIcon(icon(R.drawable.ic_save)).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+        if (tab == 2) menu.add(0, MENU_SAVE, 0, "Enregistrer la création").setIcon(icon(R.drawable.ic_save)).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
         menu.add(0, MENU_HELP, 1, "Aide").setIcon(icon(R.drawable.ic_help)).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
         return true
     }
@@ -175,10 +175,12 @@ class LightsActivity : Activity() {
     private fun help() = when (tab) {
         2 -> showHelp("Atelier", listOf(
             "Touchez une LED, ou glissez le doigt dessus pour en choisir plusieurs, puis une couleur ou un effet. Les lumières suivent en direct.",
+            "Touchez le nom ⠿ d'un appareil pour choisir toutes ses LED ; glissez-le pour déplacer l'appareil.",
             "Chaque LED peut avoir sa couleur, son effet et sa vitesse. Sans LED choisie, la vitesse s'applique à toutes.",
-            "Glissez le nom ⠿ d'un appareil pour le déplacer.",
+            "Onglet Ambiances : les LED choisies jouent une ambiance, un scénario ou un enchaînement enregistré, sans toucher aux autres. D'un scénario, chaque appareil prend le rôle qu'il y tient. Une couleur ou « Retirer » les ramène à votre dessin.",
             "Repères : ✦ clignote, ⚡ flash, 〰 respiration, 🌈 arc-en-ciel, ➜ chenillard, 🎵 musique, 🤖 auto.",
-            "Onglet Réglages : partir d'un modèle, rouvrir une ambiance, l'enregistrer. Elle sert ensuite partout : pastilles, pages, setlists, enchaînements.",
+            "Onglet Réglages : partir d'un modèle, enregistrer votre création, la rouvrir avec « Ouvrir ». Elle est rangée dans les ambiances (couleurs et effets seuls) ou dans les scénarios (si des LED jouent une lumière enregistrée), et sert ensuite partout : pastilles, pages, setlists, enchaînements.",
+            "Le dessin en cours est gardé même si vous fermez l'application.",
             "« Éteindre (noir) » coupe les lumières sans effacer votre dessin."))
         1 -> showHelp("Statut du boîtier", listOf("La page du boîtier lui-même, lue sur son adresse.", "La tablette doit être sur le même Wi-Fi que lui. ↻ recharge la page."))
         else -> showHelp("Lumières", listOf(
@@ -218,23 +220,40 @@ class LightsActivity : Activity() {
     private var wsSceneId: String? = null
     private var wsName = ""
 
-    private class Draft(val colors: IntArray, val fx: Array<String>, val speed: IntArray, val sceneId: String?, val name: String)
-    private companion object {
-        const val MENU_SAVE = 9010
-        /** Dessin en cours, gardé quand on passe à un autre écran par la barre du bas. */
-        var draft: Draft? = null
+    private companion object { const val MENU_SAVE = 9010 }
+
+    /** Dessin en cours, gardé en quittant l'écran ou l'application. À part des réglages : il ne va pas dans les sauvegardes. */
+    private val draftPrefs get() = getSharedPreferences("atelier", MODE_PRIVATE)
+    private var draftRead = false
+    private fun keepDraft() {
+        if (ws.colors.isEmpty()) return
+        draftPrefs.edit().putString("draft", org.json.JSONObject().put("leds", ws.colors.size).put("id", wsSceneId ?: "").put("name", wsName)
+            .put("doc", workshopScenario().toJson()).toString()).apply()
     }
-    private fun keepDraft() { if (ws.colors.isNotEmpty()) draft = Draft(ws.colors.copyOf(), ws.fx.copyOf(), ws.speed.copyOf(), wsSceneId, wsName) }
+    private fun readDraft() {
+        if (draftRead || ws.colors.isEmpty()) return
+        draftRead = true
+        if (ws.colors.any { it != 0 } || ws.looks.any { it != null }) return
+        try {
+            val o = org.json.JSONObject(draftPrefs.getString("draft", null) ?: return)
+            if (o.optInt("leds") != ws.colors.size) return // le matériel a changé
+            drawScenario(Lights.Scenario.from(o.getJSONObject("doc")))
+            wsSceneId = o.optString("id").ifEmpty { null }; wsName = o.optString("name")
+        } catch (e: org.json.JSONException) {}
+    }
 
     private fun buildWorkshopPage(): LinearLayout = LinearLayout(this).apply {
         visibility = View.GONE
         ws = WorkshopView(context).apply {
             onSelection = { workshopInfo() }
             sceneOf = { workshopScene() }
+            playing = { workshopLook() }
+            lookName = { id -> if (id == Lights.AUTO_ID) "Auto" else wsNames.getOrPut(id) { Lights.sceneLabel(context, id).removePrefix("🎛 ").removePrefix("🔁 ") } }
+            lookTint = { id -> Lights.TABS[lookKind(id)].tint }
             onMoved = { Lights.saveDevices(this@LightsActivity, wsDevices) }
         }
         wsScroll = ScrollView(context).apply { isFillViewport = true; addView(ws) }
-        val pages = listOf(workshopColors(), workshopEffects(), workshopSettings())
+        val pages = listOf(workshopColors(), workshopEffects(), workshopLooks(), workshopSettings())
         // les trois pages gardent la même hauteur : le dessin au-dessus ne bouge pas en changeant d'onglet
         fun show(i: Int) = pages.forEachIndexed { k, v -> v.visibility = if (k == i) View.VISIBLE else View.INVISIBLE }
         wsInfo = subText().apply { textSize = if (isPhone) 12f else 14f; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; minLines = if (isPhone) 2 else 1 }
@@ -242,7 +261,8 @@ class LightsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL; background = panel(16); setPadding(dp(8), dp(8), dp(8), dp(8))
-                addView(TabRow(context, listOf(TabItem("Couleurs", R.drawable.ic_palette), TabItem("Effets", R.drawable.ic_sparkle), TabItem("Réglages", R.drawable.ic_tune))) { show(it) })
+                addView(TabRow(context, listOf(TabItem("Couleurs", R.drawable.ic_palette), TabItem("Effets", R.drawable.ic_sparkle),
+                    TabItem("Ambiances", R.drawable.ic_bulb_line), TabItem("Réglages", R.drawable.ic_tune)), stacked = isPhone) { show(it) })
                 addView(android.widget.FrameLayout(context).apply { pages.forEach { addView(it, android.widget.FrameLayout.LayoutParams(-1, -2)) } },
                     LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
             })
@@ -289,7 +309,7 @@ class LightsActivity : Activity() {
                 isFocusable = true; helpTip(names[i])
                 setOnClickListener {
                     if (ws.selected.isEmpty()) { toast("Choisissez d'abord des LED (appui, ou glissez le doigt dessus)."); return@setOnClickListener }
-                    for (g in ws.selected) ws.colors[g] = c
+                    for (g in ws.selected) { ws.colors[g] = c; ws.looks[g] = null }
                     workshopInfo(); workshopLive()
                 }
             }
@@ -323,10 +343,90 @@ class LightsActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             addView(grid(wsFxTiles, if (isPhone) 4 else 8, if (isPhone) 52 else 64))
             wsSpeedBar = sliderRow(this, R.drawable.ic_forward, "Vitesse", 9, 4, { "${it + 1} / 10" }) { p ->
+                for (g in ws.selected) if (Lights.scene(this@LightsActivity, ws.looks[g]) != null) redraw(g) // une ambiance devient un dessin à retoucher
                 for (g in ws.selected.ifEmpty { ws.speed.indices }) ws.speed[g] = p + 1
                 ws.invalidate(); workshopLive()
             }
         }
+    }
+
+    /** Une lumière enregistrée pour les LED choisies seulement. */
+    private fun workshopLooks(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        val names = listOf("Ambiance", "Scénario", "Enchaînement")
+        addView(evenRow(Lights.TABS.mapIndexed { i, t -> iconButton(names[i], t.icon, t.tint, vertical = true) { workshopPick(i) } }, if (isPhone) 58 else 66, 6))
+        addView(iconButton("Retirer des LED choisies", R.drawable.ic_undo) {
+            if (ws.selected.none { ws.looks[it] != null }) toast("Choisissez d'abord des LED qui jouent une ambiance, un scénario ou un enchaînement.")
+            else { ws.selected.forEach { ws.looks[it] = null }; workshopInfo(); workshopLive() }
+        }, LinearLayout.LayoutParams(-1, dp(if (isPhone) 42 else 50)).apply { topMargin = dp(8) })
+    }
+
+    /** Lumières enregistrées utilisées par le dessin, prêtes à jouer, et leurs noms (relues quand les listes changent). */
+    private val wsLooks = HashMap<String, Lights.Look?>()
+    private val wsNames = HashMap<String, String>()
+    private fun lookOf(id: String): Lights.Look? { if (id !in wsLooks) wsLooks[id] = Lights.look(this, id); return wsLooks[id] }
+    /** Rang dans [Lights.TABS] : ambiance, scénario ou enchaînement. */
+    private fun lookKind(id: String) = when (lookOf(id)) { is Lights.ScenarioLook -> 1; is Lights.SequenceLook -> 2; else -> 0 }
+
+    /** Le dessin de la LED [g] prend la couleur, l'effet et la vitesse de l'ambiance qu'elle joue, pour les retoucher. */
+    private fun redraw(g: Int) {
+        val id = ws.looks[g] ?: return
+        ws.looks[g] = null
+        val p = ws.rig.patches.first { g in it.first until it.first + it.device.count }; val k = g - p.first
+        val s = lookOf(id) as? Lights.Scene
+        if (s != null) drawLed(g, s, k) else if (ws.colors[g] == 0) ws.colors[g] = 0xFFFFFF
+    }
+    private fun drawLed(g: Int, s: Lights.Scene, idx: Int) {
+        ws.colors[g] = if (s.pattern.isNotEmpty()) s.pattern[idx % s.pattern.size] else (s.r shl 16) or (s.g shl 8) or s.b
+        ws.fx[g] = s.effectAt(idx); ws.speed[g] = s.speedAt(idx)
+    }
+
+    private fun workshopPick(kind: Int) {
+        if (ws.selected.isEmpty()) { toast("Choisissez d'abord des LED, ou touchez le nom d'un appareil."); return }
+        // ce qui contient la création ouverte ne peut pas y entrer
+        fun ok(id: String) = wsSceneId.let { it == null || !Lights.uses(this, id, it) }
+        val devs = ws.rig.patches.filter { p -> ws.selected.any { it in p.first until p.first + p.device.count } }.map { it.device }
+        val groups: List<Pair<String, List<Triple<String, String, String>>>> = when (kind) {
+            0 -> Lights.byColor(Lights.scenes(this)).map { (t, l) -> t to l.map { Triple(it.id, it.name, sceneSub(it)) } }
+            1 -> listOf("Chaque appareil prend le rôle qu'il a dans le scénario" to Lights.scenarios(this).map { t ->
+                Triple(t.id, t.name, devs.joinToString(" • ") { d -> "${d.name} : ${roleIn(t, d)}" }) })
+            else -> listOf("" to Lights.sequences(this).map { q -> Triple(q.id, q.name, q.steps.joinToString(" › ") { Lights.sceneLabel(this, it.scene) }) })
+        }.map { (t, l) -> t to l.filter { ok(it.first) } }.filter { it.second.isNotEmpty() }
+        if (groups.isEmpty()) { toast(if (kind == 1) "Aucun scénario pour l'instant (onglet DMX)." else "Rien à choisir pour l'instant (onglet DMX)."); return }
+        val where = devs.singleOrNull()?.name ?: "${devs.size} appareils"
+        lookDialog("${listOf("Ambiance", "Scénario", "Enchaînement")[kind]} : $where", groups, ws.selected.map { ws.looks[it] }.distinct().singleOrNull()) { id ->
+            for (g in ws.selected) ws.looks[g] = id
+            if (lookOf(id)?.listens == true) askMic()
+            workshopInfo(); workshopLive()
+        }
+    }
+
+    /** Ce que joue l'appareil [d] dans le scénario [t]. */
+    private fun roleIn(t: Lights.Scenario, d: Lights.Device): String {
+        val roles = (0 until d.count).map { t.partOf(d, it) }.distinct()
+        return if (roles.size > 1) "LED par LED" else roles.firstOrNull()?.let { Lights.sceneLabel(this, it).substringBefore(" (") } ?: if (t.base != null) "dessin de l'atelier" else "éteint"
+    }
+
+    /** Liste de lumières enregistrées, par groupes, avec leurs couleurs. */
+    private fun lookDialog(title: String, groups: List<Pair<String, List<Triple<String, String, String>>>>, current: String?, onPicked: (String) -> Unit) {
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(8), dp(12), dp(8)) }
+        val dialog = AlertDialog.Builder(this).setTitle(title).setView(ScrollView(this).apply { addView(list) }).setNegativeButton("Annuler", null).create()
+        for ((t, items) in groups) {
+            if (t.isNotEmpty()) list.addView(subText().apply { text = t; setPadding(dp(4), dp(6), dp(4), dp(6)) })
+            for ((id, name, sub) in items) list.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), dp(8), dp(10), dp(8))
+                background = if (id == current) roundRect(RED_TINT, RED, 10, 2) else cardBackground()
+                isClickable = true; isFocusable = true; contentDescription = name
+                addView(swatch(id), LinearLayout.LayoutParams(dp(36), dp(36)))
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
+                    addView(titleText(15f).apply { text = name })
+                    if (sub.isNotEmpty()) addView(subText().apply { text = sub; textSize = 12.5f; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                setOnClickListener { dialog.dismiss(); onPicked(id) }
+            }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(6) })
+        }
+        dialog.show()
     }
 
     private fun workshopSettings(): View = LinearLayout(this).apply {
@@ -337,25 +437,24 @@ class LightsActivity : Activity() {
             iconButton("Ouvrir", R.drawable.ic_open, 0xFFFFC107.toInt(), vertical = true) { workshopOpen() },
             iconButton("Enregistrer", R.drawable.ic_save, 0xFFC4A7FF.toInt(), vertical = true) { workshopSave() }), if (isPhone) 58 else 66, 6))
         addView(View(context), LinearLayout.LayoutParams(-1, dp(8)))
-        wsMaster = sliderRow(this, R.drawable.ic_sun, "Intensité générale", 100, Lights.master(context), { "$it %" }) { Lights.setMaster(context, it) }
+        wsMaster = sliderRow(this, R.drawable.ic_sun, "Intensité générale", 100, Lights.master(context), { "$it %" }) {
+            Lights.setMaster(context, it)
+            // une création rouverte et retouchée : le réglage ne doit pas remettre la version enregistrée
+            if (wsSceneId != null && Lights.Output.currentId == wsSceneId) workshopLive(false)
+        }
     }
 
     private fun workshopClear() {
-        fun clear() { wsSceneId = null; wsName = ""; ws.colors.fill(0); ws.fx.fill(Lights.FX_FIXED); ws.speed.fill(5); ws.selected.clear(); workshopInfo(); workshopLive() }
-        if (ws.colors.any { it != 0 }) confirm("Repartir d'un dessin vide ? Ce qui n'est pas enregistré sera perdu.", "Repartir de zéro") { clear() } else clear()
+        fun clear() { wsSceneId = null; wsName = ""; ws.colors.fill(0); ws.fx.fill(Lights.FX_FIXED); ws.speed.fill(5); ws.looks.fill(null); ws.selected.clear(); workshopInfo(); workshopLive() }
+        if (ws.colors.any { it != 0 } || ws.looks.any { it != null }) confirm("Repartir d'un dessin vide ? Ce qui n'est pas enregistré sera perdu.", "Repartir de zéro") { clear() } else clear()
     }
 
     /** Recharge le matériel (il a pu changer dans l'onglet DMX). */
     private fun workshopReload() {
         wsDevices = Lights.devices(this)
         ws.setRig(wsDevices, Lights.buildRig(wsDevices, Lights.universe(this)))
-        draft?.let { d ->
-            // retour dans l'atelier : le dessin en cours, si le matériel est resté le même
-            if (d.colors.size == ws.colors.size && ws.colors.all { it == 0 }) {
-                d.colors.copyInto(ws.colors); d.fx.copyInto(ws.fx); d.speed.copyInto(ws.speed); wsSceneId = d.sceneId; wsName = d.name
-            }
-            draft = null
-        }
+        wsLooks.clear(); wsNames.clear()
+        readDraft()
         workshopInfo()
     }
 
@@ -365,10 +464,11 @@ class LightsActivity : Activity() {
         wsInfo.text = (if (wsSceneId != null) "« $wsName »  •  " else "") + when {
             ws.colors.isEmpty() -> "Ajoutez votre matériel dans l'onglet DMX › Appareils."
             sel.isEmpty() -> "Touchez une LED, glissez pour en sélectionner plusieurs, puis choisissez une couleur ou un effet."
-            else -> "${sel.size} LED : " + sel.sorted().joinToString(", ") { (it + 1).toString() }
+            else -> "${sel.size} LED : " + sel.sorted().joinToString(", ") { (it + 1).toString() } +
+                (sel.map { ws.looks[it] }.distinct().singleOrNull()?.let { "  •  " + Lights.sceneLabel(this, it) } ?: "")
         }
         // l'onglet Effets montre l'effet et la vitesse des LED choisies
-        val f = sel.map { ws.fx[it] }.distinct().singleOrNull()
+        val f = sel.map { if (ws.looks[it] != null) null else ws.fx[it] }.distinct().singleOrNull()
         wsFxTiles.forEachIndexed { i, b -> b.primary = Lights.EFFECTS[i] == f }
         (sel.firstOrNull() ?: ws.speed.indices.firstOrNull())?.let { wsSpeedBar.progress = ws.speed[it] - 1 }
     }
@@ -386,13 +486,33 @@ class LightsActivity : Activity() {
             ledSpeed = ws.speed.indices.filter { ws.speed[it] != wsSpeed }.associateWith { ws.speed[it] })
     }
 
+    /** La création en cours, dessin et lumières enregistrées ; un appareil dont toutes les LED jouent la même la reçoit en entier. */
+    private fun workshopScenario(): Lights.Scenario {
+        val sc = Lights.Scenario(wsSceneId ?: "workshop", wsName.ifBlank { "Atelier" }, base = workshopScene().apply { id = "drawing"; name = "" })
+        for (p in ws.rig.patches) {
+            val ids = (0 until p.device.count).map { ws.looks[p.first + it] }
+            ids.distinct().singleOrNull()?.let { sc.parts[p.device.id] = it } ?: ids.forEachIndexed { k, id -> if (id != null) sc.parts[Lights.segKey(p.device.id, k)] = id }
+        }
+        return sc
+    }
+    private fun workshopLook(): Lights.Look {
+        if (ws.looks.all { it == null }) return workshopScene()
+        val sc = workshopScenario()
+        val parts = HashMap<String, Lights.Look>()
+        for ((k, id) in sc.parts) lookOf(id)?.let { parts[k] = it }
+        return Lights.ScenarioLook(sc.id, sc.name, parts, sc.base)
+    }
+
     /** Essai en direct sur les lumières. */
-    private fun workshopLive() { if (Lights.enabled(this) && ws.colors.isNotEmpty()) Lights.Output.play(this, workshopScene()) }
+    private fun workshopLive(restart: Boolean = true) {
+        if (restart) ws.restart()
+        if (Lights.enabled(this) && ws.colors.isNotEmpty()) Lights.Output.play(this, workshopLook())
+    }
 
     /** Effet des LED choisies : chacune peut avoir le sien (un PAR qui clignote, un en arc-en-ciel, un fixe…). */
     private fun workshopSetFx(f: String) {
         if (ws.selected.isEmpty()) { toast("Choisissez d'abord des LED."); return }
-        for (g in ws.selected) ws.fx[g] = f
+        for (g in ws.selected) { redraw(g); ws.fx[g] = f }
         if (f == Lights.FX_MUSIC) askMic()
         if (f == Lights.FX_AUTO) {
             val noAuto = ws.selected.filter { g -> ws.rig.patches.none { p -> g in p.first until p.first + p.device.count && p.device.hasAuto } }
@@ -412,7 +532,7 @@ class LightsActivity : Activity() {
         val prev = View(this); box.addView(prev, LinearLayout.LayoutParams(-1, dp(36)))
         fun show() {
             prev.background = roundRect(Color.rgb(r, g, b), 0xFF555555.toInt(), 8, 1)
-            for (k in ws.selected) ws.colors[k] = (r shl 16) or (g shl 8) or b
+            for (k in ws.selected) { ws.colors[k] = (r shl 16) or (g shl 8) or b; ws.looks[k] = null }
             ws.invalidate(); workshopLive()
         }
         seek(box, "Rouge", 255, r) { r = it; show() }
@@ -438,7 +558,7 @@ class LightsActivity : Activity() {
         AlertDialog.Builder(this).setTitle("📋 $group")
             .setItems(list.map { it.name }.toTypedArray()) { _, i ->
                 val t = list[i]; val d = t.build(ws.colors.size)
-                d.colors.copyInto(ws.colors); d.fx.copyInto(ws.fx); d.speed.copyInto(ws.speed)
+                d.colors.copyInto(ws.colors); d.fx.copyInto(ws.fx); d.speed.copyInto(ws.speed); ws.looks.fill(null)
                 // nouvelle ambiance : on ne remplace pas celle qui était ouverte
                 wsSceneId = null; wsName = t.name.substringBefore(" (")
                 ws.selected.clear(); workshopInfo(); workshopLive()
@@ -447,50 +567,82 @@ class LightsActivity : Activity() {
             .setNegativeButton("Retour") { _, _ -> workshopTemplates() }.show()
     }
 
-    /** Rouvrir une ambiance pour la retoucher (ou repartir de zéro). */
+    /** Rouvrir une création de l'atelier (en premier), une ambiance ou un scénario pour les retoucher. */
     private fun workshopOpen() {
-        val list = Lights.scenes(this)
-        val labels = listOf("✨ Nouvelle (tout éteint)") + list.map { (if (it.chain) "🎨 " else "") + it.name }
-        AlertDialog.Builder(this).setTitle("Ouvrir dans l'atelier").setItems(labels.toTypedArray()) { _, i ->
-            if (i == 0) workshopClear() else workshopLoad(list[i - 1])
-        }.setNegativeButton("Annuler", null).show()
+        val (mine, others) = Lights.scenes(this).partition { it.chain }
+        val (myTabs, tabs) = Lights.scenarios(this).partition { it.base != null }
+        fun rows(l: List<Lights.Scene>) = l.map { Triple(it.id, it.name, sceneSub(it)) }
+        fun tabRows(l: List<Lights.Scenario>) = l.map { t -> Triple(t.id, t.name, "Scénario") }
+        lookDialog("Ouvrir dans l'atelier", listOf("Mes créations de l'atelier" to rows(mine) + tabRows(myTabs),
+            "Ambiances" to rows(others), "Scénarios" to tabRows(tabs)).filter { it.second.isNotEmpty() }, wsSceneId) { id ->
+            Lights.scenes(this).firstOrNull { it.id == id }?.let { workshopLoad(it) } ?: Lights.scenarios(this).firstOrNull { it.id == id }?.let { workshopLoad(it) }
+        }
+    }
+
+    private fun workshopLoad(t: Lights.Scenario) {
+        drawScenario(t); wsSceneId = t.id; wsName = t.name
+        workshopInfo(); workshopLive()
+    }
+
+    /** Pose sur les LED le dessin du scénario et ses lumières enregistrées. */
+    private fun drawScenario(t: Lights.Scenario) {
+        ws.selected.clear()
+        for (p in ws.rig.patches) for (k in 0 until p.device.count) {
+            val g = p.first + k
+            t.base?.let { drawLed(g, it, g) } ?: run { ws.colors[g] = 0; ws.fx[g] = Lights.FX_FIXED; ws.speed[g] = 5 }
+            ws.looks[g] = t.partOf(p.device, k)?.takeIf { it != Lights.OFF }
+        }
     }
 
     private fun workshopLoad(sc: Lights.Scene) {
-        wsSceneId = sc.id; wsName = sc.name
+        wsSceneId = sc.id; wsName = sc.name; ws.looks.fill(null)
         // une LED = sa place dans le montage ; une ambiance sans motif = sa couleur partout
         for (p in ws.rig.patches) for (k in 0 until p.device.count) {
             val gi = p.first + k
             if (gi >= ws.colors.size) continue
-            val idx = if (sc.chain) gi else k
-            ws.colors[gi] = if (sc.pattern.isNotEmpty()) sc.pattern[idx % sc.pattern.size] else (sc.r shl 16) or (sc.g shl 8) or sc.b
-            ws.fx[gi] = sc.effectAt(idx)
-            ws.speed[gi] = sc.speedAt(idx)
+            drawLed(gi, sc, if (sc.chain) gi else k)
         }
         ws.selected.clear(); workshopInfo(); workshopLive()
     }
 
     private fun workshopSave() {
         if (ws.colors.isEmpty()) { toast("Ajoutez d'abord votre matériel (onglet DMX)."); return }
+        // des LED jouent une lumière enregistrée : c'est un scénario ; sinon une ambiance
+        val mixed = ws.looks.any { it != null }
         val name = EditText(this).apply { setText(wsName); hint = "Nom (ex. Solo batterie)"; setSingleLine()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8))
-            addView(subText().apply { text = "Enregistrée comme ambiance : elle sert ensuite partout (pastilles, pages, setlists, enchaînements)." })
+            addView(subText().apply { text = "Garde tout ce qui est dessiné : la couleur, l'effet et la vitesse de chaque LED" +
+                (if (mixed) ", et les lumières qu'elles jouent. Rangé dans les scénarios" else ". Rangé dans les ambiances") +
+                " (onglet DMX), à rouvrir ici avec « Ouvrir », et utilisable partout : pastilles, pages, setlists, enchaînements." })
             addView(name, LinearLayout.LayoutParams(-1, -2)) }
-        val b = AlertDialog.Builder(this).setTitle("💾 Enregistrer l'ambiance").setView(box)
+        val b = AlertDialog.Builder(this).setTitle("💾 Enregistrer la création").setView(box)
         fun save(asNew: Boolean) {
             val n = name.text.toString().trim()
             if (n.isEmpty()) { toast("Donnez un nom."); return }
-            val list = Lights.scenes(this)
-            val old = list.firstOrNull { it.id == wsSceneId }
-            val sc = workshopScene().apply { id = if (asNew || wsSceneId == null) Lights.newSceneId() else wsSceneId!!; this.name = n
-                if (old != null && !asNew) { w = old.w; dim = old.dim; dot = old.dot; onMs = old.onMs; offMs = old.offMs; auto = old.auto } }
-            val i = list.indexOfFirst { it.id == sc.id }
-            if (i >= 0) list[i] = sc else list.add(sc)
-            Lights.saveScenes(this, list)
-            wsSceneId = sc.id; wsName = n
-            refreshScenes(); refreshScenarios(); refreshSequences(); refreshDefault()
-            workshopInfo(); toast("Ambiance « $n » enregistrée.")
+            val list = Lights.scenes(this); val tabs = Lights.scenarios(this)
+            val oldTab = tabs.firstOrNull { it.id == wsSceneId }; val old = list.firstOrNull { it.id == wsSceneId } ?: oldTab?.base
+            val newId = wsSceneId.takeIf { !asNew } ?: if (mixed) Lights.newScenarioId() else Lights.newSceneId()
+            val wasDot = oldTab?.dot ?: old?.dot
+            val sc = workshopScene().apply { id = newId; this.name = n
+                if (old != null && !asNew) { w = old.w; dim = old.dim; onMs = old.onMs; offMs = old.offMs; auto = old.auto }
+                if (wasDot != null && !asNew) dot = wasDot }
+            // même identifiant dans une seule liste : les pages qui l'utilisent le gardent, même s'il change de sorte
+            val i = list.indexOfFirst { it.id == newId }; val j = tabs.indexOfFirst { it.id == newId }
+            if (mixed) {
+                val t = workshopScenario().apply { id = newId; this.name = n; dot = sc.dot; base = sc.copy().apply { id = "drawing"; this.name = "" } }
+                if (j >= 0) tabs[j] = t else tabs.add(t)
+                Lights.saveScenarios(this, tabs)
+                if (i >= 0) { list.removeAt(i); Lights.saveScenes(this, list) }
+            } else {
+                if (i >= 0) list[i] = sc else list.add(sc)
+                Lights.saveScenes(this, list)
+                if (j >= 0) { tabs.removeAt(j); Lights.saveScenarios(this, tabs) }
+            }
+            wsSceneId = newId; wsName = n
+            wsLooks.clear(); wsNames.clear()
+            refreshLooks(); keepDraft()
+            workshopInfo(); toast("« $n » enregistré dans les " + (if (mixed) "scénarios." else "ambiances."))
         }
         if (wsSceneId != null) b.setPositiveButton("Remplacer « $wsName »") { _, _ -> save(false) }.setNeutralButton("Nouvelle") { _, _ -> save(true) }
         else b.setPositiveButton("Enregistrer") { _, _ -> save(true) }
@@ -846,10 +998,12 @@ class LightsActivity : Activity() {
         showStatus()
     }
 
-    private fun sceneTile(s: Lights.Scene) = lookTile(s.id, s.name, listOfNotNull(
+    private fun sceneSub(s: Lights.Scene) = listOfNotNull(
             if (s.effect != Lights.FX_FIXED) effectLabel(s) else if (s.ledFx.values.any { it != Lights.FX_FIXED }) "Effet par LED" else null,
             if (s.pattern.isNotEmpty()) "LED par LED" else null, if (s.dim < 100) "${s.dim} %" else null, if (s.dot) "Pastille" else null
-        ).joinToString(" • ").ifEmpty { "Fixe" }, { editScene(s) }) { v ->
+        ).joinToString(" • ").ifEmpty { "Fixe" }
+
+    private fun sceneTile(s: Lights.Scene) = lookTile(s.id, s.name, sceneSub(s), { editScene(s) }) { v ->
             rowMenu(v, "Modifier" to { editScene(s) }, "Ouvrir dans l'atelier" to { tabs.select(2); workshopLoad(s) },
                 dotLabel(s.dot) to { Lights.saveScenes(this, Lights.scenes(this).onEach { if (it.id == s.id) it.dot = !s.dot }); refreshLooks() },
                 "Supprimer" to { deleteScene(s) })
@@ -865,10 +1019,11 @@ class LightsActivity : Activity() {
     private fun refreshScenarios() {
         scenarioList.removeAllViews()
         val devs = Lights.devices(this)
-        for (t in Lights.scenarios(this)) lookRow(scenarioList, t.id, t.name, devs.joinToString(" • ") { d -> d.name + " : " +
-            (if ((0 until d.count).any { t.parts.containsKey(Lights.segKey(d.id, it)) }) "LED par LED"
-            else Lights.sceneLabel(this, t.parts[d.id] ?: Lights.OFF).substringBefore(" (")) }, t.dot, { RigEditorActivity.openScenario(this, t.id) }) { v ->
-            rowMenu(v, "Modifier" to { RigEditorActivity.openScenario(this, t.id) },
+        fun workshop(t: Lights.Scenario) { tabs.select(2); workshopLoad(t) }
+        // un scénario fait dans l'atelier (il a un dessin) s'y rouvre
+        fun edit(t: Lights.Scenario) = if (t.base != null) workshop(t) else RigEditorActivity.openScenario(this, t.id)
+        for (t in Lights.scenarios(this)) lookRow(scenarioList, t.id, t.name, devs.joinToString(" • ") { d -> d.name + " : " + roleIn(t, d) }, t.dot, { edit(t) }) { v ->
+            rowMenu(v, *listOfNotNull<Pair<String, () -> Unit>>("Modifier" to { edit(t) }, if (t.base == null) "Ouvrir dans l'atelier" to { workshop(t) } else null).toTypedArray(),
                 dotLabel(t.dot) to { Lights.saveScenarios(this, Lights.scenarios(this).onEach { if (it.id == t.id) it.dot = !t.dot }); refreshLooks() },
                 "Supprimer" to { confirm("Supprimer le scénario « ${t.name} » ? Les pages qui l'utilisent ne changeront plus les lumières.", "Supprimer") {
                     Lights.saveScenarios(this, Lights.scenarios(this).filter { it.id != t.id }); refreshLooks() } })

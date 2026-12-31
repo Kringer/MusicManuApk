@@ -15,8 +15,10 @@ import android.view.ViewConfiguration
 
 /**
  * Atelier : tout le matériel dessiné LED par LED. On place les appareils en glissant leur nom, on choisit des LED
- * d'un appui ou en glissant le doigt dessus (comme un pinceau), puis une couleur et un effet.
- * Le résultat est une ambiance « à la suite » (motif sur toutes les LED du montage, dans l'ordre du plan).
+ * d'un appui ou en glissant le doigt dessus (comme un pinceau), puis une couleur et un effet, ou une lumière déjà
+ * enregistrée (ambiance, scénario, enchaînement) qui ne joue que sur elles.
+ * Le résultat est une ambiance « à la suite » (motif sur toutes les LED du montage, dans l'ordre du plan), ou un
+ * scénario avec ce dessin quand des LED jouent une lumière enregistrée.
  */
 class WorkshopView(ctx: Context) : View(ctx) {
     var devices: MutableList<Lights.Device> = mutableListOf()
@@ -27,10 +29,22 @@ class WorkshopView(ctx: Context) : View(ctx) {
     var fx = Array(0) { Lights.FX_FIXED }
     /** Vitesse de chaque LED (1 lent … 10 rapide). */
     var speed = IntArray(0)
+    /** Ambiance, scénario ou enchaînement joué par chaque LED à la place de son dessin (id ; null = dessin). */
+    var looks = arrayOfNulls<String>(0)
+    /** Nom et couleur (selon la sorte) d'une lumière enregistrée, et ce qui joue quand il y en a dans le dessin. */
+    var lookName: (String) -> String = { "" }
+    var lookTint: (String) -> Int = { TEXT_COLOR }
+    var playing: () -> Lights.Look? = { null }
+    /** Le montage en couleurs simples (rouge, vert, bleu), un appareil par univers : sert à voir une lumière à l'écran. */
+    private var screen: Lights.Rig = Lights.buildRig(emptyList(), 0)
+    /** Couleur du moment des LED qui jouent une lumière enregistrée. */
+    private var live = IntArray(0)
     val selected = LinkedHashSet<Int>()
     /** Ambiance en cours de dessin : les LED de l'écran s'animent comme les vraies (null = couleurs fixes). */
     var sceneOf: (() -> Lights.Scene)? = null
-    private val t0 = android.os.SystemClock.elapsedRealtime()
+    private var t0 = android.os.SystemClock.elapsedRealtime()
+    /** Repart du début, en même temps que les vraies lumières. */
+    fun restart() { t0 = android.os.SystemClock.elapsedRealtime(); invalidate() }
     var onSelection: () -> Unit = {}
     var onMoved: () -> Unit = {}
 
@@ -60,8 +74,12 @@ class WorkshopView(ctx: Context) : View(ctx) {
             colors = IntArray(r.units) { colors.getOrElse(it) { 0 } }
             fx = Array(r.units) { fx.getOrElse(it) { Lights.FX_FIXED } }
             speed = IntArray(r.units) { speed.getOrElse(it) { 5 } }
+            looks = Array(r.units) { looks.getOrNull(it) }
             selected.retainAll { it < r.units }
         }
+        live = IntArray(r.units)
+        screen = Lights.Rig(r.patches.mapIndexed { i, p -> Lights.Patch(p.device.copy().apply { layout = listOf("r", "g", "b"); head = emptyList(); tail = emptyList() }, i, 1, p.first) },
+            r.units, r.patches.indices.toSet())
         blocks.clear()
         requestLayout(); invalidate()
     }
@@ -143,6 +161,7 @@ class WorkshopView(ctx: Context) : View(ctx) {
 
     /** Couleur vue à cet instant : l'effet de la LED appliqué (clignote, respire, arc-en-ciel…). Noir = éteinte. */
     private fun shown(g: Int, scene: Lights.Scene?, t: Double): Int {
+        if (looks.getOrNull(g) != null) return live[g] or 0xFF000000.toInt()
         val base = colors.getOrElse(g) { 0 }
         if (base == 0) return Color.BLACK
         if (scene == null) return base or 0xFF000000.toInt()
@@ -160,6 +179,13 @@ class WorkshopView(ctx: Context) : View(ctx) {
         val scene = sceneOf?.invoke()
         val t = (android.os.SystemClock.elapsedRealtime() - t0) / 1000.0
         val rad = cell / 2 - u(5f); val round = u(14f)
+        val look = if (looks.any { it != null }) playing() else null
+        live.fill(0)
+        if (look != null) {
+            val f = look.frame(t, screen, 100)
+            screen.patches.forEachIndexed { i, p -> val o = f[i]!!
+                for (k in 0 until p.device.count) if (k * 3 + 2 < o.size) live[p.first + k] = ((o[k * 3].toInt() and 255) shl 16) or ((o[k * 3 + 1].toInt() and 255) shl 8) or (o[k * 3 + 2].toInt() and 255) }
+        }
         for (p in rig.patches) {
             val d = p.device
             val r = blockRect(d)
@@ -187,7 +213,8 @@ class WorkshopView(ctx: Context) : View(ctx) {
                 fill.color = if (lit) seen else 0xFF1A1D23.toInt()
                 c.drawCircle(cx, cy, rad, fill)
                 // liseré de la couleur choisie (visible même quand la LED est éteinte par l'effet)
-                stroke.color = if (base == 0) 0xFF6B7482.toInt() else base or 0xFF000000.toInt()
+                val saved = looks[g]
+                stroke.color = if (saved != null) lookTint(saved) else if (base == 0) 0xFF6B7482.toInt() else base or 0xFF000000.toInt()
                 stroke.strokeWidth = u(2f)
                 c.drawCircle(cx, cy, rad, stroke)
                 if (g in selected) {
@@ -200,6 +227,12 @@ class WorkshopView(ctx: Context) : View(ctx) {
                 val light = Color.red(fill.color) * 0.3 + Color.green(fill.color) * 0.59 + Color.blue(fill.color) * 0.11 > 150
                 num.color = if (light) Color.BLACK else Color.WHITE
                 c.drawText((g + 1).toString(), cx, cy + u(5f), num)
+                if (saved != null) {
+                    // la lumière enregistrée que joue la LED
+                    fxText.color = lookTint(saved)
+                    c.drawText(TextUtils.ellipsize(lookName(saved), android.text.TextPaint(fxText), cell + gap - u(2f), TextUtils.TruncateAt.END).toString(), cx, cy + cell / 2 + u(11f), fxText)
+                    continue
+                }
                 val m = fxMark(fx[g])
                 if (m.isNotEmpty()) c.drawText(m, cx + cell / 2 - u(6f), cy - cell / 2 + u(10f), mark)
                 // nom de l'effet sous la LED
@@ -208,7 +241,7 @@ class WorkshopView(ctx: Context) : View(ctx) {
             }
         }
         // animation tant qu'un effet tourne et que l'atelier est affiché
-        if (scene != null && isShown && fx.any { it != Lights.FX_FIXED }) postInvalidateOnAnimation()
+        if (scene != null && isShown && (look?.animated ?: fx.any { it != Lights.FX_FIXED })) postInvalidateOnAnimation()
     }
 
     // ---------- toucher ----------
@@ -261,6 +294,10 @@ class WorkshopView(ctx: Context) : View(ctx) {
                         // rangés en lignes : les autres gardent la place où on les voyait
                         if (flowed) blocks.keys.toList().forEach { store(it) } else store(dragging!!)
                         blocks.clear(); onMoved()
+                    } else rig.patches.firstOrNull { it.device === dragging }?.let { p ->
+                        // appui sur le nom : tout l'appareil, ou plus rien de lui
+                        val leds = (p.first until p.first + p.device.count).toSet()
+                        if (selected.containsAll(leds)) selected.removeAll(leds) else selected.addAll(leds)
                     }
                     dragging = null; invalidate()
                 }

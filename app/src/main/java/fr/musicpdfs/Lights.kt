@@ -200,8 +200,12 @@ object Lights {
     fun newDeviceId() = "d" + System.currentTimeMillis().toString(36)
 
     /** Un appareil à sa place : univers et adresse DMX calculés, [first] = rang de son premier projecteur dans tout le montage. */
-    class Patch(val device: Device, val universe: Int, val address: Int, val first: Int) {
+    class Patch(val device: Device, val universe: Int, val address: Int, val first: Int,
+                /** Rang dans le montage complet (différent de [first] quand l'appareil est joué seul, voir [alone]). */
+                val at: Int = first) {
         val last get() = address + device.channels - 1
+        /** Cet appareil comme s'il était le seul du montage : un enchaînement ou un scénario ne joue que sur lui. */
+        fun alone() = Rig(listOf(Patch(device, universe, address, 0, at)), device.count, setOf(universe))
     }
 
     /** Le montage complet : appareils placés, nombre total de projecteurs / segments, univers utilisés. */
@@ -399,34 +403,55 @@ object Lights {
     /**
      * Scénario : pour chaque appareil, son ambiance (ex. module 1 rouge, module 2 bleu qui clignote, module 3 éteint).
      * [parts] : id de l'appareil → id de l'ambiance ; un appareil absent reste éteint.
+     * Fait dans l'atelier, il a aussi un dessin LED par LED ([base]) là où rien n'est choisi, et une partie peut être
+     * un autre scénario ou un enchaînement, joué sur cet appareil seulement.
      */
-    class Scenario(var id: String, var name: String, val parts: MutableMap<String, String> = LinkedHashMap(), var dot: Boolean = true) {
+    class Scenario(var id: String, var name: String, val parts: MutableMap<String, String> = LinkedHashMap(), var dot: Boolean = true,
+                   var base: Scene? = null) {
         fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("dot", dot)
             .put("parts", JSONObject().apply { parts.forEach { (k, v) -> put(k, v) } })
-        fun copy() = Scenario(id, name, LinkedHashMap(parts), dot)
+            .apply { base?.let { put("base", it.toJson()) } }
+        fun copy() = Scenario(id, name, LinkedHashMap(parts), dot, base?.copy())
+        /** Ce qui est choisi pour la LED [k] de l'appareil [d] (null : le dessin, ou éteint). */
+        fun partOf(d: Device, k: Int): String? = parts[segKey(d.id, k)] ?: parts[d.id]
         companion object {
             fun from(o: JSONObject): Scenario {
-                val s = Scenario(o.optString("id"), o.optString("name"), dot = o.optBoolean("dot", true))
+                val s = Scenario(o.optString("id"), o.optString("name"), dot = o.optBoolean("dot", true), base = o.optJSONObject("base")?.let { Scene.from(it) })
                 o.optJSONObject("parts")?.let { p -> val k = p.keys(); while (k.hasNext()) { val d = k.next(); s.parts[d] = p.optString(d) } }
                 return s
             }
         }
     }
 
-    /** Un scénario prêt à jouer : chaque appareil reçoit son ambiance (les effets tournent à l'intérieur de l'appareil). */
-    class ScenarioLook(override val id: String, override val name: String, private val parts: Map<String, Scene>) : Look {
-        fun scenes(): Collection<Scene> = parts.values
-        override val animated get() = parts.values.any { it.animated }
-        override val listens get() = parts.values.any { it.listens }
-        override fun signature() = id + name + parts.entries.sortedBy { it.key }.joinToString { it.key + it.value.signature() }
+    /**
+     * Un scénario prêt à jouer : chaque appareil reçoit son ambiance (les effets tournent à l'intérieur de l'appareil),
+     * ou le scénario / l'enchaînement choisi pour lui. [base] : dessin de l'atelier, pour les LED sans choix.
+     */
+    class ScenarioLook(override val id: String, override val name: String, private val parts: Map<String, Look>, private val base: Scene? = null) : Look {
+        fun scenes(): Collection<Scene> = parts.values.filterIsInstance<Scene>() + listOfNotNull(base)
+        override val animated get() = parts.values.any { it.animated } || base?.animated == true
+        override val listens get() = parts.values.any { it.listens } || base?.listens == true
+        override fun signature() = id + name + parts.entries.sortedBy { it.key }.joinToString { it.key + it.value.signature() } + base?.signature().orEmpty()
+        /** Joue [l] sur l'appareil [p] seulement, ou sur sa LED [only]. */
+        private fun put(l: Look, t: Double, p: Patch, out: ByteArray, master: Int, only: Int, done: HashMap<Look, ByteArray>) {
+            if (l is Scene) { render(l, t, p, out, 0, p.device.count, master, only); return }
+            val f = done.getOrPut(l) { l.frame(t, p.alone(), master)[p.universe]!! }
+            val d = p.device; val start = p.address - 1; val segs = start + d.head.size; val n = d.layout.size
+            fun copy(r: IntRange) { for (c in r) if (c in 0..511) out[c] = f[c] }
+            if (only < 0) copy(start until start + d.channels)
+            else { copy(start until segs); copy(segs + only * n until segs + (only + 1) * n); copy(segs + d.count * n until start + d.channels) }
+        }
         override fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray> {
             val out = rig.blank()
             for (p in rig.patches) {
                 val whole = parts[p.device.id]
+                val done = HashMap<Look, ByteArray>()
+                // le dessin d'abord, à la place de l'appareil dans le montage complet ; les choix passent par-dessus
+                if (base != null && whole == null) render(base, t, p, out[p.universe]!!, p.at, maxOf(rig.units, base.pattern.size), master)
                 // LED par LED : un segment réglé à part prend son ambiance, les autres celle de l'appareil
                 val segs = (0 until p.device.count).map { parts[segKey(p.device.id, it)] }
-                if (segs.all { it == null }) { whole?.let { render(it, t, p, out[p.universe]!!, 0, p.device.count, master) }; continue }
-                for (k in segs.indices) (segs[k] ?: whole)?.let { render(it, t, p, out[p.universe]!!, 0, p.device.count, master, only = k) }
+                if (segs.all { it == null }) { whole?.let { put(it, t, p, out[p.universe]!!, master, -1, done) }; continue }
+                for (k in segs.indices) (segs[k] ?: whole)?.let { put(it, t, p, out[p.universe]!!, master, k, done) }
             }
             return out
         }
@@ -444,11 +469,22 @@ object Lights {
 
     fun newScenarioId() = "t" + System.currentTimeMillis().toString(36)
 
-    fun resolve(ctx: Context, sc: Scenario): ScenarioLook {
-        val all = scenes(ctx)
-        val m = HashMap<String, Scene>()
-        for ((d, sid) in sc.parts) (if (sid == OFF) offScene else if (sid == AUTO_ID) autoScene else all.firstOrNull { it.id == sid })?.let { m[d] = it }
-        return ScenarioLook(sc.id, sc.name, m)
+    /** [seen] : ce qu'on est déjà en train d'ouvrir ; un scénario qui se contiendrait lui-même est sauté. */
+    fun resolve(ctx: Context, sc: Scenario, seen: Set<String> = emptySet()): ScenarioLook {
+        val looks = HashMap<String, Look?>()
+        for (sid in sc.parts.values.toSet()) if (sid != sc.id && sid !in seen) looks[sid] = look(ctx, sid, seen + sc.id)
+        val m = HashMap<String, Look>()
+        for ((d, sid) in sc.parts) looks[sid]?.let { m[d] = it }
+        return ScenarioLook(sc.id, sc.name, m, sc.base)
+    }
+
+    /** [id] est-il [target], ou l'utilise-t-il (étape, partie d'un scénario), de proche en proche ? */
+    fun uses(ctx: Context, id: String, target: String): Boolean {
+        val tabs = scenarios(ctx).associateBy { it.id }; val seqs = sequences(ctx).associateBy { it.id }
+        val seen = HashSet<String>()
+        fun go(x: String): Boolean = x == target || (seen.add(x) &&
+            ((tabs[x]?.parts?.values.orEmpty()).any { go(it) } || (seqs[x]?.steps.orEmpty()).any { go(it.scene) }))
+        return go(id)
     }
 
     fun isScenario(ctx: Context, id: String?) = id != null && scenarios(ctx).any { it.id == id }
@@ -518,7 +554,7 @@ object Lights {
 
     fun newSequenceId() = "q" + System.currentTimeMillis().toString(36)
 
-    fun resolve(ctx: Context, q: Sequence): SequenceLook {
+    fun resolve(ctx: Context, q: Sequence, seen: Set<String> = emptySet()): SequenceLook {
         val all = scenes(ctx)
         val tabs = scenarios(ctx)
         val units = rig(ctx).units
@@ -526,7 +562,7 @@ object Lights {
         val fades = ArrayList<Double>()
         var endAt = false
         for (st in q.steps) {
-            val l: Look = (if (st.scene == OFF) offScene else if (st.scene == AUTO_ID) autoScene else all.firstOrNull { it.id == st.scene } ?: tabs.firstOrNull { it.id == st.scene }?.let { resolve(ctx, it) })
+            val l: Look = (if (st.scene == OFF) offScene else if (st.scene == AUTO_ID) autoScene else all.firstOrNull { it.id == st.scene } ?: tabs.firstOrNull { it.id == st.scene && it.id !in seen }?.let { resolve(ctx, it, seen + q.id) })
                 ?: continue
             val dur = stepSeconds(st, l, units)
             ok.add(l to dur)
@@ -568,12 +604,12 @@ object Lights {
     }
 
     /** Ce qui correspond à [id] : ambiance, enchaînement, « Éteint » ; null pour « ne rien changer » ou supprimé. */
-    fun look(ctx: Context, id: String?): Look? = when (id) {
+    fun look(ctx: Context, id: String?, seen: Set<String> = emptySet()): Look? = when (id) {
         null, KEEP -> null
         OFF -> offScene
         AUTO_ID -> autoScene
-        else -> scenes(ctx).firstOrNull { it.id == id } ?: sequences(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it) }
-            ?: scenarios(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it) }
+        else -> scenes(ctx).firstOrNull { it.id == id } ?: sequences(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it, seen) }
+            ?: scenarios(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it, seen) }
     }
 
     /** Les trois sortes de lumières, en onglets : écran des lumières et menu du lecteur. */
@@ -609,12 +645,26 @@ object Lights {
         val tabs = scenarios(ctx)
         fun pair(c: IntArray) = if (c.size >= 2) c else if (c.size == 1) intArrayOf(c[0], c[0]) else null
         /** Couleurs d'un scénario : celles des appareils, dans l'ordre du branchement. */
-        fun colorOfScene(sid: String?) = sid?.let { x -> all.firstOrNull { it.id == x }?.color } ?: android.graphics.Color.BLACK
-        fun tabColors(sc: Scenario): IntArray = devices(ctx).flatMap { d ->
-            val segs = (0 until d.count).mapNotNull { sc.parts[segKey(d.id, it)] }
-            if (segs.isEmpty()) listOf(colorOfScene(sc.parts[d.id]))
-            else (0 until d.count).map { colorOfScene(sc.parts[segKey(d.id, it)] ?: sc.parts[d.id]) }.take(6)
-        }.toIntArray()
+        val black = android.graphics.Color.BLACK
+        val seqs = sequences(ctx)
+        /** Couleur d'une partie : celle de l'ambiance, ou la première d'un enchaînement ou d'un scénario ([depth] : pas de boucle sans fin). */
+        fun colorOfPart(sid: String?, depth: Int = 0): Int {
+            if (sid == null || depth > 4) return black
+            all.firstOrNull { it.id == sid }?.let { return it.color }
+            val inside = seqs.firstOrNull { it.id == sid }?.steps?.map { it.scene } ?: tabs.firstOrNull { it.id == sid }?.parts?.values.orEmpty()
+            return inside.firstNotNullOfOrNull { x -> colorOfPart(x, depth + 1).takeIf { it != black } } ?: black
+        }
+        fun tabColors(sc: Scenario): IntArray {
+            var first = 0
+            return devices(ctx).flatMap { d ->
+                val at = first; first += d.count
+                val pat = sc.base?.pattern.orEmpty()
+                val whole = sc.parts[d.id]
+                if ((0 until d.count).none { sc.parts.containsKey(segKey(d.id, it)) } && (whole != null || pat.isEmpty())) listOf(colorOfPart(whole))
+                else (0 until minOf(d.count, 6)).map { k -> sc.partOf(d, k)?.let { colorOfPart(it) }
+                    ?: if (pat.isEmpty()) black else pat[(at + k) % pat.size] or 0xFF000000.toInt() }
+            }.toIntArray()
+        }
         val colors: IntArray? = when (id) {
             null, KEEP -> null
             OFF -> intArrayOf(android.graphics.Color.BLACK, android.graphics.Color.BLACK)

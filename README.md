@@ -286,6 +286,11 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
 - (v8.8) **Fondu entre ambiances** (`dmx_fade_ms`, réglage dans DMX ; boutons d'effet et Noir instantanés),
   **vitesse par LED** (`ledSpeed`, « ⏩ Vitesse » sur la sélection) et **📋 Modèles** de l'atelier (`WorkshopTemplates`,
   38 modèles : ballades, rock, solos, musique, finals, ambiances), dessinés sur tout le montage.
+- (v10.3) **Lumières enregistrées dans l'atelier** : onglet « Ambiances » de l'atelier, pour qu'un appareil ou quelques LED jouent une
+  ambiance, un scénario (le rôle que l'appareil y tient) ou un enchaînement, sans toucher aux autres. Un appui sur le nom d'un appareil
+  choisit toutes ses LED. Une création avec de telles LED est un scénario avec un dessin (`Scenario.base`), dont les parties peuvent être
+  n'importe quelle lumière ; sinon c'est une ambiance, comme avant. « Ouvrir » montre d'abord les créations de l'atelier. Le dessin en
+  cours survit à la fermeture de l'app (préférences `atelier`, hors sauvegardes).
 - (v10.2) **Scénarios et enchaînements tout prêts** (`LightsPack`) : 12 scénarios et 13 enchaînements ajoutés une seule fois aux listes
   (clés `dmx_pack_tabs`, `dmx_pack_seqs`), avec les ambiances qu'ils utilisent, sans pastille. Les scénarios sont composés pour les
   appareils configurés ; « Remettre les modèles » rajoute ceux supprimés et adapte les scénarios à un nouveau montage.
