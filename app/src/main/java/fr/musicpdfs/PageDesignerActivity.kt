@@ -1,6 +1,7 @@
 package fr.musicpdfs
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -33,10 +34,14 @@ import java.io.FileOutputStream
 /**
  * « Créer une page » : une page PDF avec un fond (couleur + image en transparence)
  * et un gros texte centré. Le PDF est ajouté à la bibliothèque.
+ * Avec [EXTRA_LIGHT] : une page d'ambiance, qui change l'éclairage quand on y arrive ([AmbiancePages]).
  */
 class PageDesignerActivity : Activity() {
     // ---- Réglages de la page ----
-    private var pageDark = false                 // fond noir ou blanc
+    private var pageColor = Color.WHITE
+    /** Page d'ambiance : la lumière choisie (null : pas encore). */
+    private var forLight = false
+    private var light: String? = null
     private var bgKey = "none"                   // "none", "res:<clé>", "file:<nom>"
     private var bgBitmap: Bitmap? = null
     private var bgAlpha = 60                     // 0..255
@@ -48,11 +53,19 @@ class PageDesignerActivity : Activity() {
 
     private lateinit var preview: PagePreview
     private lateinit var bgRow: LinearLayout
+    private lateinit var colorRow: LinearLayout
+    private lateinit var textField: EditText
+    private lateinit var lightLabel: TextView
+    private lateinit var lightSwatch: View
+    /** Texte proposé d'après la lumière : remplacé si on en choisit une autre, jamais si on a écrit le sien. */
+    private var autoText = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Store.init(this)
-        title = "Créer une page"
+        forLight = intent.getBooleanExtra(EXTRA_LIGHT, false)
+        if (forLight) LightsPack.installOnce(this)
+        title = if (forLight) "Page d'ambiance" else "Créer une page"
         setupActionBar(true)
 
         preview = PagePreview()
@@ -61,9 +74,11 @@ class PageDesignerActivity : Activity() {
             setPadding(0, dp(8), 0, dp(40))
             addView(preview, LinearLayout.LayoutParams(-1, (resources.displayMetrics.heightPixels * 0.42f).toInt()))
 
+            if (forLight) addLight(this)
             addView(section("Texte"))
             addView(padded(EditText(context).apply {
-                hint = "Ex : PAUSE, RAPPEL, Accordage en Drop D…"
+                textField = this
+                hint = if (forLight) "Facultatif" else "Ex : PAUSE, RAPPEL, Accordage en Drop D…"
                 setHintTextColor(0xFF8A8A8A.toInt())
                 setTextColor(TEXT_COLOR)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
@@ -83,7 +98,9 @@ class PageDesignerActivity : Activity() {
             addView(chips(listOf("Gras", "Normal"), 0) { bold = it == 0; preview.invalidate() })
 
             addView(section("Fond"))
-            addView(chips(listOf("Page blanche", "Page noire"), 0) { pageDark = it == 1; preview.invalidate() })
+            addView(label("Couleur de la page"))
+            colorRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), dp(6), dp(10), dp(4)) }
+            addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(colorRow) })
             addView(label("Image de fond (touchez pour choisir)"))
             bgRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), dp(4), dp(10), dp(4)) }
             addView(HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(bgRow) })
@@ -91,12 +108,102 @@ class PageDesignerActivity : Activity() {
             addView(slider(5, 255, bgAlpha) { bgAlpha = it })
             addView(chips(listOf("Image ajustée", "Pleine page"), 0) { bgFill = it == 1; preview.invalidate() })
 
-            addView(buttonRow(actionButton("📄 Créer le PDF", primary = true) { create() }).apply { setPadding(dp(10), dp(20), dp(10), dp(4)) })
+            addView(buttonRow(actionButton(if (forLight) "💡 Créer la page d'ambiance" else "📄 Créer le PDF", primary = true) { create() }).apply { setPadding(dp(10), dp(20), dp(10), dp(4)) })
         }
         intoPanels(content)
         setContentView(ScrollView(this).apply { addView(content) })
         applyBackground(R.drawable.logo_poultries_rooster)
         refreshBgRow()
+        refreshColors()
+        if (savedInstanceState != null) restore(savedInstanceState) else if (forLight) chooseLight()
+    }
+
+    // ---------- Lumière (page d'ambiance) ----------
+
+    private fun addLight(box: LinearLayout) {
+        box.addView(section("Lumière"))
+        lightSwatch = View(this)
+        lightLabel = titleText(16f)
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            addView(lightSwatch, LinearLayout.LayoutParams(dp(40), dp(40)))
+            addView(lightLabel, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(12); rightMargin = dp(8) })
+            addView(actionButton("Choisir…") { chooseLight() })
+        }
+        box.addView(padded(row))
+        box.addView(buttonRow(actionButton("▶ Essayer") {
+            val id = light
+            if (id == null) toast("Choisissez d'abord une lumière.")
+            else if (!Lights.enabled(this)) toast("L'envoi aux lumières est désactivé (écran Lumières).")
+            else { tried = true; Lights.play(this, id) }
+        }))
+        box.addView(smallHint("Cette lumière part quand on arrive sur la page, et reste jusqu'à la prochaine page ou au prochain titre qui en change."))
+        showLight()
+    }
+
+    private var tried = false
+
+    override fun onStop() {
+        super.onStop()
+        if (tried) { tried = false; Lights.play(this, Lights.OFF, instant = true) }
+    }
+
+    private fun showLight() {
+        lightSwatch.background = Lights.swatch(this, light)
+        lightLabel.text = light?.let { plain(it) } ?: "Aucune lumière choisie"
+    }
+
+    private fun plain(id: String) = Lights.sceneLabel(this, id).removePrefix("🔁 ").removePrefix("🎛 ").removePrefix("🤖 ")
+
+    private fun chooseLight() = Lights.chooseScene(this, "Lumière de la page", light, null) { id ->
+        if (id == Lights.KEEP) { toast("Une page d'ambiance doit changer la lumière : choisissez-en une."); return@chooseScene }
+        light = id
+        AmbiancePages.colorOf(this, id)?.let { pageColor = it }
+        if (textField.text.toString() == autoText) { autoText = plain(id); textField.setText(autoText) }
+        showLight(); refreshColors(); preview.invalidate()
+    }
+
+    /** Rotation de l'écran : la lumière et la couleur choisies restent (le texte est gardé par Android). */
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("light", light); outState.putInt("color", pageColor); outState.putString("text", text); outState.putString("auto", autoText)
+    }
+
+    private fun restore(b: Bundle) {
+        light = b.getString("light"); pageColor = b.getInt("color", Color.WHITE); autoText = b.getString("auto").orEmpty()
+        textField.setText(b.getString("text"))
+        if (forLight) showLight()
+        refreshColors(); preview.invalidate()
+    }
+
+    // ---------- Couleur de la page ----------
+
+    private fun refreshColors() {
+        colorRow.removeAllViews()
+        fun add(name: String, fill: Int, on: Boolean, plus: Boolean = false, onClick: () -> Unit) = colorRow.addView(TextView(this).apply {
+            background = roundRect(fill, if (on) Color.WHITE else 0xFF666666.toInt(), 22, if (on) 4 else 1)
+            gravity = Gravity.CENTER; textSize = 18f; setTextColor(AmbiancePages.inkOn(fill))
+            text = if (on) "✓" else if (plus) "＋" else ""
+            contentDescription = name; isFocusable = true; isSelected = on
+            setOnClickListener { onClick() }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { rightMargin = dp(8) })
+        for ((name, c) in COLORS) add(name, c, c == pageColor) { pageColor = c; refreshColors(); preview.invalidate() }
+        val custom = COLORS.none { it.second == pageColor }
+        add("Autre couleur", if (custom) pageColor else 0xFF2A2F3A.toInt(), custom, plus = true) { customColor() }
+    }
+
+    private fun customColor() {
+        val rgb = intArrayOf(Color.red(pageColor), Color.green(pageColor), Color.blue(pageColor))
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8)) }
+        val sample = View(this); box.addView(sample, LinearLayout.LayoutParams(-1, dp(44)))
+        fun color() = Color.rgb(rgb[0], rgb[1], rgb[2])
+        fun show() { sample.background = roundRect(color(), 0xFF666666.toInt(), 8, 1) }
+        listOf("Rouge", "Vert", "Bleu").forEachIndexed { i, n -> box.addView(label(n)); box.addView(slider(0, 255, rgb[i]) { rgb[i] = it; show() }) }
+        show()
+        AlertDialog.Builder(this).setTitle("Couleur de la page").setView(ScrollView(this).apply { addView(box) })
+            .setPositiveButton("OK") { _, _ -> pageColor = color(); refreshColors(); preview.invalidate() }
+            .setNegativeButton("Annuler", null).show()
     }
 
     override fun onNavigateUp(): Boolean { finish(); return true }
@@ -168,7 +275,7 @@ class PageDesignerActivity : Activity() {
     // ---------- Dessin (aperçu et PDF utilisent le même code) ----------
 
     private fun drawPage(c: Canvas, w: Float, h: Float) {
-        c.drawColor(if (pageDark) Color.BLACK else Color.WHITE)
+        c.drawColor(pageColor)
         bgBitmap?.let { bmp ->
             val s = if (bgFill) maxOf(w / bmp.width, h / bmp.height) else minOf(w * 0.9f / bmp.width, h * 0.9f / bmp.height)
             val bw = bmp.width * s; val bh = bmp.height * s
@@ -182,7 +289,7 @@ class PageDesignerActivity : Activity() {
         val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = when (textColor) {
                 1 -> Color.BLACK; 2 -> Color.WHITE; 3 -> 0xFFD32F2F.toInt()
-                else -> if (pageDark) Color.WHITE else Color.BLACK
+                else -> AmbiancePages.inkOn(pageColor)
             }
             typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
             textSize = w * textScale / 100f
@@ -214,19 +321,17 @@ class PageDesignerActivity : Activity() {
     // ---------- Création du PDF ----------
 
     private fun create() {
-        if (text.isBlank() && bgBitmap == null) { toast("Ajoutez un texte ou une image de fond."); return }
-        val suggestion = text.trim().lineSequence().firstOrNull()?.take(40)?.ifBlank { null } ?: "Nouvelle page"
+        if (forLight && light == null) { toast("Choisissez d'abord une lumière."); chooseLight(); return }
+        if (!forLight && text.isBlank() && bgBitmap == null) { toast("Ajoutez un texte ou une image de fond."); return }
+        val suggestion = if (forLight) "Ambiance " + plain(light!!).replaceFirstChar { it.lowercase() } else text.trim().lineSequence().firstOrNull()?.take(40)?.ifBlank { null } ?: "Nouvelle page"
         askText("Nom du document", suggestion, "Créer") { name ->
             try {
                 val song = Song(Store.newId(), name, "pdf")
-                val doc = PdfDocument()
-                val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
-                drawPage(page.canvas, 595f, 842f)
-                doc.finishPage(page)
-                FileOutputStream(Store.file(song)).use { doc.writeTo(it) }
-                doc.close()
+                writePdf(Store.file(song)) { drawPage(it, 595f, 842f) }
                 Store.saveSong(song)
+                light?.let { AmbiancePages.mark(song, setOf(0)); Lights.save(this, song.id, Lights.Config(it)) }
                 TextIndex.indexMissing(this)
+                setResult(RESULT_OK, Intent().putExtra(EXTRA_CREATED, song.id))
                 toast("« $name » ajouté à la bibliothèque.")
                 finish()
             } catch (e: Exception) {
@@ -235,5 +340,22 @@ class PageDesignerActivity : Activity() {
         }
     }
 
-    companion object { private const val REQ_IMAGE = 8 }
+    companion object {
+        private const val REQ_IMAGE = 8
+        const val EXTRA_LIGHT = "for_light"
+        /** Écrit une page A4 (remplacé dans les tests : pas de moteur PDF sur l'ordinateur). */
+        internal var writePdf: (File, (Canvas) -> Unit) -> Unit = { f, draw ->
+            val doc = PdfDocument()
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
+            draw(page.canvas)
+            doc.finishPage(page)
+            FileOutputStream(f).use { doc.writeTo(it) }
+            doc.close()
+        }
+        /** Résultat : identifiant du document créé. */
+        const val EXTRA_CREATED = "created_id"
+        private val COLORS = listOf("Blanc" to Color.WHITE, "Noir" to Color.BLACK, "Rouge" to 0xFFD50000.toInt(), "Orange" to 0xFFFF6E00.toInt(),
+            "Jaune" to 0xFFFFD600.toInt(), "Vert" to 0xFF00A329.toInt(), "Turquoise" to 0xFF00B8D4.toInt(), "Bleu" to 0xFF0028FF.toInt(),
+            "Violet" to 0xFF7B1FE0.toInt(), "Rose" to 0xFFFF1E78.toInt())
+    }
 }
