@@ -576,6 +576,10 @@ object Lights {
             ?: scenarios(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it) }
     }
 
+    /** Les trois sortes de lumières, en onglets : écran des lumières et menu du lecteur. */
+    val TABS = listOf(TabItem("Ambiances", R.drawable.ic_bulb_line, 0xFFFFC46B.toInt()), TabItem("Scénarios", R.drawable.ic_scenario, 0xFFC084FC.toInt()),
+        TabItem("Enchaînements", R.drawable.ic_sequence, 0xFF2DD4BF.toInt()))
+
     // ---------- Pastilles dans le lecteur ----------
 
     const val DOTS_TOP = "top"
@@ -586,10 +590,14 @@ object Lights {
     fun dotsMode(ctx: Context): String = prefs(ctx).getString("dmx_dots", DOTS_TOP).takeIf { it in DOTS_MODES } ?: DOTS_TOP
     fun setDotsMode(ctx: Context, m: String) = prefs(ctx).edit().putString("dmx_dots", m).apply()
 
-    /** Les pastilles du lecteur : ambiances et enchaînements cochés, puis « Éteint ». */
-    fun dotIds(ctx: Context): List<String> =
-        scenes(ctx).filter { it.dot }.map { it.id } + scenarios(ctx).filter { it.dot }.map { it.id } +
-            sequences(ctx).filter { it.dot }.map { it.id } + OFF
+    /**
+     * Les pastilles du lecteur (celles qui sont cochées), rangées comme dans l'écran des lumières. Un élément par onglet :
+     * ambiances (par couleur, puis avec effets), scénarios, enchaînements. Dans chaque onglet : titre du groupe (vide s'il n'y en a qu'un) et ses pastilles.
+     */
+    fun dotTabs(ctx: Context): List<List<Pair<String, List<String>>>> = listOf(
+        byColor(scenes(ctx).filter { it.dot }).map { (t, l) -> t to l.map { it.id } },
+        listOf("" to scenarios(ctx).filter { it.dot }.map { it.id }).filter { it.second.isNotEmpty() },
+        listOf("" to sequences(ctx).filter { it.dot }.map { it.id }).filter { it.second.isNotEmpty() })
 
     /** Rond ou carré de couleur qui représente [id] (dégradé des étapes pour un enchaînement). */
     fun swatch(ctx: Context, id: String?, radiusDp: Int = 8, ring: Int = 0xFF777777.toInt(), ringDp: Int = 1): android.graphics.drawable.Drawable {

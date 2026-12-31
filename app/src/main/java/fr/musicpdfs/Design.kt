@@ -389,7 +389,7 @@ object FixtureArt {
 }
 
 /** Onglets de classeur : celui qui est ouvert touche le cadre rouge ([frame]) où se trouve tout ce qui lui appartient. */
-class FolderTabs(ctx: Context, private val items: List<TabItem>, pages: List<View>) : LinearLayout(ctx) {
+class FolderTabs(ctx: Context, private val items: List<TabItem>, pages: List<View>, private val onSelect: (Int) -> Unit = {}) : LinearLayout(ctx) {
     private val cells = ArrayList<TextView>()
     private val pagesShown = pages
     val frame = LinearLayout(ctx)
@@ -402,7 +402,7 @@ class FolderTabs(ctx: Context, private val items: List<TabItem>, pages: List<Vie
                 text = t.label; contentDescription = t.label; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, if (ctx.isPhone) 13f else 16f)
                 isClickable = true; isFocusable = true; setPadding(ctx.dp(3), ctx.dp(7), ctx.dp(3), ctx.dp(5)); compoundDrawablePadding = ctx.dp(2)
-                setOnClickListener { select(i) }
+                setOnClickListener { select(i); onSelect(i) }
             }
             cells.add(c)
             row.addView(c, LayoutParams(0, ctx.dp(if (ctx.isPhone) 54 else 62), 5f + t.label.length).apply { if (i > 0) leftMargin = ctx.dp(5) })

@@ -229,6 +229,34 @@ class DesignTest {
             a.tap(t); a.tap(l); scroll(app.dp(410)); shot(a, "modeles-$n"); scroll(99999); shot(a, "modeles-$n-bas"); a.tap("Remettre les modèles")
         }
     }
+    /** Lecture d'une setlist : la barre des lumières est rangée en onglets, comme l'écran des lumières. */
+    private fun reader(name: String, mode: String = Lights.DOTS_TOP) {
+        Store.init(app); Store.songs.map { it.id }.forEach { Store.deleteSong(it) }
+        val song = Song("img", "Jolene", "png"); val page = Bitmap.createBitmap(600, 850, Bitmap.Config.ARGB_8888).apply { eraseColor(-1) }
+        Store.file(song).outputStream().use { page.compress(Bitmap.CompressFormat.PNG, 100, it) }; Store.saveSong(song)
+        fun sc(n: String, c: Int, fx: String = Lights.FX_FIXED, dot: Boolean = true) = Lights.Scene("sc_$n", n, c shr 16 and 255, c shr 8 and 255, c and 255, effect = fx).also { it.dot = dot }
+        Lights.saveScenes(app, listOf(sc("Bleu flash", 0x0000FF, Lights.FX_STROBE), sc("Bleu", 0x0000FF), sc("Rouge", 0xFF0000), sc("Vert", 0x00FF00), sc("Ambre", 0xFF8C00), sc("Cachée", 0x00FF80, dot = false),
+            sc("Rouge clignote", 0xFF0000, Lights.FX_BLINK), sc("Arc-en-ciel", 0, Lights.FX_RAINBOW), sc("Violet", 0x8C00FF), sc("Cyan", 0x00DCFF), sc("Rose", 0xFF0080), sc("Blanc", 0xFFFFFF)))
+        Lights.saveScenarios(app, listOf(Lights.Scenario("tab_1", "Duo", linkedMapOf("p" to "sc_Rouge", "a" to "sc_Bleu"))))
+        Lights.saveSequences(app, emptyList())
+        Lights.setEnabled(app, true); Lights.setBarOpen(app, true); Lights.setDotsMode(app, mode)
+        val a = Robolectric.buildActivity(ViewerActivity::class.java, android.content.Intent(app, ViewerActivity::class.java)
+            .putStringArrayListExtra(ViewerActivity.EXTRA_IDS, arrayListOf("img"))).setup().get()
+        shot(a, "$name-ambiances")
+        fun seenDots() = a.views().filter { it.isShown }.mapNotNull { it.tag as? String }.filter { it.startsWith("sc_") || it.startsWith("tab_") }
+        assertEquals(listOf("Blanc", "Rouge", "Ambre", "Vert", "Cyan", "Bleu", "Violet", "Rose", "Rouge clignote", "Bleu flash", "Arc-en-ciel").map { "sc_$it" }, seenDots())
+        a.tap("Vert"); assertEquals("sc_Vert", Lights.Output.currentId)
+        a.tap("Scénarios"); shot(a, "$name-scenarios"); assertEquals(listOf("tab_1"), seenDots())
+        a.tap("Programmer") // la barre est reconstruite : l'onglet ouvert reste le même
+        a.tap("Programmer ✓"); assertEquals(listOf("tab_1"), seenDots())
+        a.tap("Enchaînements"); shot(a, "$name-enchainements"); assertTrue(seenDots().isEmpty())
+        a.tap("Éteint"); assertEquals(Lights.OFF, Lights.Output.currentId)
+        Lights.setEnabled(app, false)
+    }
+    @Test fun readerPhone() = reader("lecteur-tel")
+    @Test @Config(qualifiers = "w740dp-h360dp-land-xhdpi") fun readerPhoneLand() = reader("lecteur-tel-couche")
+    @Test @Config(qualifiers = "w800dp-h1280dp-port-mdpi") fun readerTablet() = reader("lecteur-tablette", Lights.DOTS_BOTTOM)
+
     private val seen = HashSet<Int>()
 
     @Test fun fixtureShowsAsManyLedsAsTheRealOne() {

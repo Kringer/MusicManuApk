@@ -83,8 +83,7 @@ class LightsActivity : Activity() {
                 val n = LightsPack.addSequences(this); refreshLooks()
                 toast(if (n > 0) "$n enchaînements ajoutés." else "Tous les modèles sont déjà là.")
             })
-        gap(FolderTabs(this, listOf(TabItem("Ambiances", R.drawable.ic_bulb_line, 0xFFFFC46B.toInt()), TabItem("Scénarios", R.drawable.ic_scenario, 0xFFC084FC.toInt()),
-            TabItem("Enchaînements", R.drawable.ic_sequence, 0xFF2DD4BF.toInt())), lists), 14)
+        gap(FolderTabs(this, Lights.TABS, lists), 14)
 
         // pendant la lecture d'une setlist
         gap(LinearLayout(this).apply {

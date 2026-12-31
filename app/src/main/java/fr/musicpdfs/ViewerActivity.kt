@@ -70,7 +70,10 @@ class ViewerActivity : Activity() {
     /** Ambiance choisie d'un appui sur une pastille : elle reste tant que l'ambiance prévue pour les pages ne change pas. */
     private var lightManual = false
     private var lightAuto: String? = null
-    private lateinit var dotsScroll: android.widget.ScrollView
+    /** Contenu de la barre : Programmer / Effets / Éteint, puis les onglets Ambiances, Scénarios, Enchaînements. */
+    private lateinit var dotsPanel: LinearLayout
+    private var dotsTab = -1                                   // onglet ouvert, gardé pendant la lecture
+    private var dotsOff: IconButton? = null
     /** Barre repliable des pastilles : la rangée + une poignée ≡ (glisser pour la descendre / remonter). */
     private lateinit var dotsBox: LinearLayout
     private lateinit var dotsHandle: TextView
@@ -79,7 +82,7 @@ class ViewerActivity : Activity() {
     private lateinit var fxBar: LinearLayout
     private var fxActive: String? = null
     private var fxBefore: String? = null
-    private lateinit var dots: FlowLayout
+    private val dots = ArrayList<LinearLayout>()               // toutes les pastilles, tous onglets confondus
     /** Repère « 💡 Rouge à partir d'ici » sur les pages qui changent la lumière. */
     private lateinit var lightMark: TextView
     /** Mode « 🎬 Programmer les lumières » (répétition) : un appui sur une pastille s'enregistre sur la page. Jamais gardé d'une lecture à l'autre. */
@@ -177,14 +180,10 @@ class ViewerActivity : Activity() {
             })
         }
         // Pastilles de couleur des lumières (visibles seulement si les lumières sont activées)
-        // toute la largeur de l'écran, les pastilles passent à la ligne (plusieurs rangées si besoin)
-        dots = FlowLayout(this).apply {
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            background = roundRect(0xCC000000.toInt(), 0, 18, 0)
-        }
-        dotsScroll = android.widget.ScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            addView(dots, android.widget.FrameLayout.LayoutParams(-1, -2))
+        dotsPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            isClickable = true // un appui à côté d'une pastille ne tourne pas la page
         }
         dotsOpen = Lights.barOpen(this)
         dotsHandle = TextView(this).apply {
@@ -197,6 +196,8 @@ class ViewerActivity : Activity() {
         dotsBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
             visibility = View.GONE
+            // la pédale (clavier Bluetooth) tourne toujours les pages, elle ne se promène pas dans les boutons
+            descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
         }
         root.addView(dotsBox, FrameLayout.LayoutParams(-1, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         fxBar = LinearLayout(this).apply {
@@ -303,6 +304,7 @@ class ViewerActivity : Activity() {
         super.onConfigurationChanged(newConfig)
         // Rotation : on redessine à la nouvelle taille (et 2 pages côte à côte en paysage)
         redraw()
+        buildDots()
     }
 
     // ---------- Navigation ----------
@@ -1130,7 +1132,7 @@ class ViewerActivity : Activity() {
         if (open == dotsOpen) return
         dotsOpen = open
         Lights.setBarOpen(this, open)
-        dotsScroll.visibility = if (open) View.VISIBLE else View.GONE
+        dotsPanel.visibility = if (open) View.VISIBLE else View.GONE
         dotsHandle.text = if (open) "︿" else "≡"
         if (Lights.dotsMode(this) == Lights.DOTS_BOTTOM) dotsHandle.text = if (open) "﹀" else "≡"
     }
@@ -1319,86 +1321,100 @@ class ViewerActivity : Activity() {
             else "Programmation terminée : les pastilles changent la lumière sans rien enregistrer.")
     }
 
+    /** Lance la lumière [id] d'un appui (en mode programmation : l'enregistre sur la page). */
+    private fun tapLight(id: String) {
+        if (lightProgram) { setPageLight(id); return }
+        if (fxActive != null) { fxActive = null; fxBefore = null; paintFxBar() }
+        lightManual = true
+        // enchaînement déjà en cours : un appui le relance du début (au moment où l'on commence à jouer)
+        if (Lights.Output.currentId == id && Lights.isSequence(this, id)) {
+            Lights.Output.restart(); flashInfo("🔁 " + Lights.sceneLabel(this, id).removePrefix("🔁 ") + " : reprend du début"); return
+        }
+        Lights.play(this, id)
+        highlightDots()
+        flashInfo("💡 " + Lights.sceneLabel(this, id) + "  (appui long : l'enregistrer sur cette page)")
+    }
+
+    /** Une pastille et son nom. Appui : [tapLight] ; appui long : l'enregistrer « à partir de cette page ». */
+    private fun dotItem(id: String): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        tag = id
+        val size = dp(if (isPhone) 40 else 50)
+        addView(TextView(context).apply {
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); textSize = 14f
+            text = if (Lights.isSequence(context, id)) "🔁" else if (Lights.isScenario(context, id)) "🎛" else ""
+        }, LinearLayout.LayoutParams(size, size))
+        addView(TextView(context).apply {
+            text = Lights.sceneLabel(context, id).removePrefix("🔁 ").removePrefix("🎛 ")
+            setTextColor(Color.WHITE); textSize = if (isPhone) 10f else 12f
+            gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(0, dp(2), 0, 0)
+        }, LinearLayout.LayoutParams(dp(if (isPhone) 62 else 76), -2))
+        contentDescription = Lights.sceneLabel(context, id)
+        setOnClickListener { tapLight(id) }
+        setOnLongClickListener { setPageLight(id); true }
+    }
+
+    /** Contenu d'un onglet : ses groupes de pastilles, à faire défiler au-delà de [maxH]. */
+    private fun dotsPage(groups: List<Pair<String, List<String>>>, empty: String, maxH: Int): View {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for ((title, ids) in groups) {
+            if (title.isNotEmpty()) box.addView(subText().apply { text = "$title (${ids.size})"; setPadding(dp(4), dp(2), dp(4), dp(4)) })
+            box.addView(FlowLayout(this).apply {
+                setPadding(0, 0, 0, dp(6))
+                ids.forEach { id -> addView(dotItem(id).also { dots.add(it) }) }
+            }, LinearLayout.LayoutParams(-1, -2))
+        }
+        if (groups.isEmpty()) box.addView(subText().apply { text = empty; setPadding(dp(6), dp(8), dp(6), dp(8)) })
+        return object : android.widget.ScrollView(this) {
+            override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST))
+        }.apply { addView(box, FrameLayout.LayoutParams(-1, -2)) }
+    }
+
     /**
-     * Rangée de pastilles (en haut ou en bas, selon les réglages des lumières), chacune avec son nom.
-     * Appui : changer la lumière maintenant (en mode programmation : l'enregistrer sur la page).
-     * Appui long : l'enregistrer « à partir de cette page ». « 🎬 » au début : mode programmation.
+     * Barre des lumières (en haut ou en bas, selon les réglages), rangée comme l'écran des lumières :
+     * « Programmer », « Effets » et « Éteint » toujours visibles, puis un onglet par sorte de lumière.
      */
     private fun buildDots() {
-        dots.removeAllViews()
+        dots.clear(); dotsPanel.removeAllViews()
         val mode = Lights.dotsMode(this)
         // en mode programmation, les pastilles s'affichent même si elles sont masquées d'habitude
         buildFxBar()
         if (!Lights.enabled(this) || (mode == Lights.DOTS_OFF && !lightProgram)) { dotsBox.visibility = View.GONE; refreshLightMark(); return }
-        val size = dp(if (isPhone) 40 else 50)
-        val itemW = dp(if (isPhone) 62 else 76)
-        fun item(id: String?, circle: View, label: String): LinearLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            tag = id
-            addView(circle, LinearLayout.LayoutParams(size, size))
-            addView(TextView(context).apply {
-                text = label
-                setTextColor(Color.WHITE); textSize = if (isPhone) 10f else 12f
-                gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-                setPadding(0, dp(2), 0, 0)
-            }, LinearLayout.LayoutParams(itemW, -2))
-        }
-        // 🎬 mode programmation
-        val prog = TextView(this).apply {
-            gravity = Gravity.CENTER; textSize = if (isPhone) 18f else 22f; text = "🎬"
-            background = roundRect(if (lightProgram) RED_DARK else 0xFF222222.toInt(), if (lightProgram) RED else 0xFF777777.toInt(), 30, if (lightProgram) 3 else 1)
-        }
-        dots.addView(item(null, prog, if (lightProgram) "Programmer ✓" else "Programmer").apply {
-            setOnClickListener { setLightProgram(!lightProgram) }
-            setOnLongClickListener { flashInfo("🎬 Mode programmation : un appui sur une pastille l'enregistre sur la page affichée."); true }
-        })
-        // ⚡ choisir les boutons d'effet permanents (en bas)
-        val fx = TextView(this).apply {
-            gravity = Gravity.CENTER; textSize = if (isPhone) 18f else 22f; text = "⚡"
-            background = roundRect(0xFF222222.toInt(), 0xFF777777.toInt(), 30, 1)
-        }
-        dots.addView(item(null, fx, "Effets").apply {
-            setOnClickListener { chooseFxButtons() }
-            setOnLongClickListener { flashInfo("⚡ Choisir les boutons d'effet toujours visibles en bas (appui : par-dessus, réappui : retour)."); true }
-        })
-        for (id in Lights.dotIds(this)) {
-            val circle = TextView(this).apply {
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE); textSize = 14f
-                text = if (id == Lights.OFF) "⏹" else if (Lights.isSequence(context, id)) "🔁" else if (Lights.isScenario(context, id)) "🎛" else ""
-            }
-            val name = if (id == Lights.OFF) "Éteint" else Lights.sceneLabel(this, id).removePrefix("🔁 ").removePrefix("🎛 ")
-            dots.addView(item(id, circle, name).apply {
-                contentDescription = Lights.sceneLabel(context, id)
-                setOnClickListener {
-                    if (lightProgram) { setPageLight(id); return@setOnClickListener }
-                    if (fxActive != null) { fxActive = null; fxBefore = null; paintFxBar() }
-                    lightManual = true
-                    // enchaînement déjà en cours : un appui le relance du début (au moment où l'on commence à jouer)
-                    if (Lights.Output.currentId == id && Lights.isSequence(this@ViewerActivity, id)) {
-                        Lights.Output.restart(); flashInfo("🔁 " + Lights.sceneLabel(this@ViewerActivity, id).removePrefix("🔁 ") + " : reprend du début"); return@setOnClickListener
-                    }
-                    Lights.play(this@ViewerActivity, id)
-                    highlightDots()
-                    flashInfo("💡 " + Lights.sceneLabel(this@ViewerActivity, id) + "  (appui long : l'enregistrer sur cette page)")
-                }
-                setOnLongClickListener { setPageLight(id); true }
+        val toolsH = if (isPhone) 40 else 46
+        val off = iconButton("Éteint", R.drawable.ic_power) { tapLight(Lights.OFF) }.apply { setOnLongClickListener { setPageLight(Lights.OFF); true } }
+        dotsOff = off
+        dotsPanel.addView(evenRow(listOf(
+            // 🎬 mode programmation
+            iconButton(if (lightProgram) "Programmer ✓" else "Programmer", R.drawable.ic_movie, primary = lightProgram) { setLightProgram(!lightProgram) }.apply {
+                setOnLongClickListener { flashInfo("🎬 Mode programmation : un appui sur une pastille l'enregistre sur la page affichée."); true } },
+            // ⚡ choisir les boutons d'effet permanents (en bas)
+            iconButton("Effets", R.drawable.ic_flash) { chooseFxButtons() }.apply {
+                setOnLongClickListener { flashInfo("⚡ Choisir les boutons d'effet toujours visibles en bas (appui : par-dessus, réappui : retour)."); true } },
+            off), toolsH).apply {
+                // « Programmer ✓ » est plus long que les deux autres
+                (getChildAt(0).layoutParams as LinearLayout.LayoutParams).weight = 1.5f
             })
-        }
-        dots.background = roundRect(0xCC000000.toInt(), if (lightProgram) RED else 0, 18, if (lightProgram) 2 else 0)
+        // toute la barre tient à peu près dans la moitié de l'écran ; au-delà, les pastilles défilent sous les onglets
+        val maxH = maxOf(dp(84), resources.displayMetrics.heightPixels / 2 - dp(toolsH + (if (isPhone) 54 else 62) + 41))
+        val tabs = Lights.dotTabs(this)
+        val where = "« Mettre en pastille dans le lecteur » (menu ⋮ de l'écran Lumières)."
+        val pages = listOf(dotsPage(tabs[0], "Aucune ambiance ici. Pour en ajouter : $where", maxH),
+            dotsPage(tabs[1], "Aucun scénario ici. Pour en ajouter : $where", maxH),
+            dotsPage(tabs[2], "Aucun enchaînement ici. Pour en ajouter : $where", maxH))
+        // première ouverture : l'onglet de la lumière en cours
+        if (dotsTab < 0) dotsTab = tabs.indexOfFirst { t -> t.any { Lights.Output.currentId in it.second } }.coerceAtLeast(0)
+        dotsPanel.addView(FolderTabs(this, Lights.TABS, pages) { dotsTab = it }.apply { select(dotsTab) },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        dotsPanel.background = roundRect(0xCC000000.toInt(), if (lightProgram) RED else 0, 18, if (lightProgram) 2 else 0)
         val bottom = mode == Lights.DOTS_BOTTOM
         dotsBox.removeAllViews()
         // poignée sous la rangée (en haut) ou au-dessus (en bas) ; un peu loin du bord pour ne pas ouvrir les notifications
         val hp = LinearLayout.LayoutParams(dp(120), dp(32)).apply { if (bottom) bottomMargin = dp(4) else topMargin = dp(4) }
-        // pas plus de la moitié de l'écran en hauteur (au-delà, on fait défiler)
         val sp = LinearLayout.LayoutParams(-1, -2)
-        dotsScroll.layoutParams = sp
-        val maxH = (resources.displayMetrics.heightPixels * 0.5f).toInt()
-        dots.measure(View.MeasureSpec.makeMeasureSpec(resources.displayMetrics.widthPixels - dp(20), View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-        if (dots.measuredHeight > maxH) sp.height = maxH
-        if (bottom) { dotsBox.addView(dotsHandle, hp); dotsBox.addView(dotsScroll, sp) } else { dotsBox.addView(dotsScroll, sp); dotsBox.addView(dotsHandle, hp) }
+        if (bottom) { dotsBox.addView(dotsHandle, hp); dotsBox.addView(dotsPanel, sp) } else { dotsBox.addView(dotsPanel, sp); dotsBox.addView(dotsHandle, hp) }
         (dotsBox.layoutParams as FrameLayout.LayoutParams).apply {
             leftMargin = dp(10); rightMargin = dp(10); width = -1
             gravity = (if (bottom) Gravity.BOTTOM else Gravity.TOP) or Gravity.CENTER_HORIZONTAL
@@ -1407,7 +1423,7 @@ class ViewerActivity : Activity() {
             dotsBox.layoutParams = this
         }
         if (lightProgram) dotsOpen = true
-        dotsScroll.visibility = if (dotsOpen) View.VISIBLE else View.GONE
+        dotsPanel.visibility = if (dotsOpen) View.VISIBLE else View.GONE
         dotsHandle.text = if (!dotsOpen) "≡" else if (bottom) "﹀" else "︿"
         dotsBox.visibility = View.VISIBLE
         highlightDots()
@@ -1416,11 +1432,10 @@ class ViewerActivity : Activity() {
 
     /** Entoure la pastille de l'ambiance en cours et met son nom en évidence. */
     private fun highlightDots() {
-        if (!::dots.isInitialized) return
         val cur = Lights.Output.currentId
-        for (i in 0 until dots.childCount) {
-            val item = dots.getChildAt(i) as? LinearLayout ?: continue
-            val id = item.tag as? String ?: continue
+        dotsOff?.primary = cur == Lights.OFF
+        for (item in dots) {
+            val id = item.tag as String
             val on = id == cur
             item.getChildAt(0).background = Lights.swatch(this, id, 30, if (on) Color.WHITE else 0xFF777777.toInt(), if (on) 4 else 1)
             (item.getChildAt(1) as TextView).apply {
