@@ -180,6 +180,7 @@ class LightsActivity : Activity() {
             "Onglet Ambiances : les LED choisies jouent une ambiance, un scénario ou un enchaînement enregistré, sans toucher aux autres. D'un scénario, chaque appareil prend le rôle qu'il y tient. Une couleur ou « Retirer » les ramène à votre dessin.",
             "Repères : ✦ clignote, ⚡ flash, 〰 respiration, 🌈 arc-en-ciel, ➜ chenillard, 🎵 musique, 🤖 auto.",
             "Onglet Réglages : partir d'un modèle, enregistrer votre création, la rouvrir avec « Ouvrir ». Elle est rangée dans les ambiances (couleurs et effets seuls) ou dans les scénarios (si des LED jouent une lumière enregistrée), et sert ensuite partout : pastilles, pages, setlists, enchaînements.",
+            "« Utiliser sur un titre » (Réglages) : choisissez la setlist, le titre et la page où votre création doit jouer.",
             "Le dessin en cours est gardé même si vous fermez l'application.",
             "« Éteindre (noir) » coupe les lumières sans effacer votre dessin."))
         1 -> showHelp("Statut du boîtier", listOf("La page du boîtier lui-même, lue sur son adresse.", "La tablette doit être sur le même Wi-Fi que lui. ↻ recharge la page."))
@@ -219,6 +220,9 @@ class LightsActivity : Activity() {
     /** Ambiance ouverte dans l'atelier (null = nouvelle). */
     private var wsSceneId: String? = null
     private var wsName = ""
+    /** Le dessin tel qu'il a été enregistré ou ouvert : sans changement depuis, inutile de l'enregistrer encore. */
+    private var wsSaved: String? = null
+    private fun wsDoc() = workshopScenario().toJson().toString()
 
     private companion object { const val MENU_SAVE = 9010 }
 
@@ -227,7 +231,7 @@ class LightsActivity : Activity() {
     private var draftRead = false
     private fun keepDraft() {
         if (ws.colors.isEmpty()) return
-        draftPrefs.edit().putString("draft", org.json.JSONObject().put("leds", ws.colors.size).put("id", wsSceneId ?: "").put("name", wsName)
+        draftPrefs.edit().putString("draft", org.json.JSONObject().put("leds", ws.colors.size).put("id", wsSceneId ?: "").put("name", wsName).put("clean", wsSaved == wsDoc())
             .put("doc", workshopScenario().toJson()).toString()).apply()
     }
     private fun readDraft() {
@@ -239,6 +243,7 @@ class LightsActivity : Activity() {
             if (o.optInt("leds") != ws.colors.size) return // le matériel a changé
             drawScenario(Lights.Scenario.from(o.getJSONObject("doc")))
             wsSceneId = o.optString("id").ifEmpty { null }; wsName = o.optString("name")
+            wsSaved = if (o.optBoolean("clean")) wsDoc() else null
         } catch (e: org.json.JSONException) {}
     }
 
@@ -436,7 +441,7 @@ class LightsActivity : Activity() {
             iconButton("Modèles", R.drawable.ic_template, 0xFFC4A7FF.toInt(), vertical = true) { workshopTemplates() },
             iconButton("Ouvrir", R.drawable.ic_open, 0xFFFFC107.toInt(), vertical = true) { workshopOpen() },
             iconButton("Enregistrer", R.drawable.ic_save, 0xFFC4A7FF.toInt(), vertical = true) { workshopSave() }), if (isPhone) 58 else 66, 6))
-        addView(View(context), LinearLayout.LayoutParams(-1, dp(8)))
+        addView(iconButton("Utiliser sur un titre", R.drawable.ic_music, 0xFFE0B3FF.toInt()) { workshopUse() }, LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(6); bottomMargin = dp(6) })
         wsMaster = sliderRow(this, R.drawable.ic_sun, "Intensité générale", 100, Lights.master(context), { "$it %" }) {
             Lights.setMaster(context, it)
             // une création rouverte et retouchée : le réglage ne doit pas remettre la version enregistrée
@@ -580,7 +585,7 @@ class LightsActivity : Activity() {
     }
 
     private fun workshopLoad(t: Lights.Scenario) {
-        drawScenario(t); wsSceneId = t.id; wsName = t.name
+        drawScenario(t); wsSceneId = t.id; wsName = t.name; wsSaved = wsDoc()
         workshopInfo(); workshopLive()
     }
 
@@ -602,10 +607,19 @@ class LightsActivity : Activity() {
             if (gi >= ws.colors.size) continue
             drawLed(gi, sc, if (sc.chain) gi else k)
         }
+        wsSaved = wsDoc()
         ws.selected.clear(); workshopInfo(); workshopLive()
     }
 
-    private fun workshopSave() {
+    /** « Utiliser sur un titre » : enregistre d'abord ce qui ne l'est pas, puis demande la setlist, le titre et la page. */
+    private fun workshopUse() {
+        if (ws.colors.isEmpty()) { toast("Ajoutez d'abord votre matériel (onglet DMX)."); return }
+        if (ws.colors.all { it == 0 } && ws.looks.all { it == null }) { toast("Dessinez d'abord une lumière, ou ouvrez une création."); return }
+        val id = wsSceneId
+        if (id != null && wsSaved == wsDoc() && Lights.look(this, id) != null) useLightOnTitle(id) else workshopSave { useLightOnTitle(it) }
+    }
+
+    private fun workshopSave(then: ((String) -> Unit)? = null) {
         if (ws.colors.isEmpty()) { toast("Ajoutez d'abord votre matériel (onglet DMX)."); return }
         // des LED jouent une lumière enregistrée : c'est un scénario ; sinon une ambiance
         val mixed = ws.looks.any { it != null }
@@ -639,10 +653,11 @@ class LightsActivity : Activity() {
                 Lights.saveScenes(this, list)
                 if (j >= 0) { tabs.removeAt(j); Lights.saveScenarios(this, tabs) }
             }
-            wsSceneId = newId; wsName = n
+            wsSceneId = newId; wsName = n; wsSaved = wsDoc()
             wsLooks.clear(); wsNames.clear()
             refreshLooks(); keepDraft()
             workshopInfo(); toast("« $n » enregistré dans les " + (if (mixed) "scénarios." else "ambiances."))
+            then?.invoke(newId)
         }
         if (wsSceneId != null) b.setPositiveButton("Remplacer « $wsName »") { _, _ -> save(false) }.setNeutralButton("Nouvelle") { _, _ -> save(true) }
         else b.setPositiveButton("Enregistrer") { _, _ -> save(true) }

@@ -844,7 +844,7 @@ object Lights {
     // Modifiées depuis une setlist, les lumières d'un titre ne valent que pour elle (clé dmx_sl_<setlist>_<titre>),
     // jusqu'à ce qu'on choisisse « Appliquer aussi à la bibliothèque ».
 
-    private fun slKey(setlistId: String, songId: String) = "dmx_sl_${setlistId}_$songId"
+    internal fun slKey(setlistId: String, songId: String) = "dmx_sl_${setlistId}_$songId"
 
     fun hasSetlistConfig(ctx: Context, setlistId: String, songId: String) = prefs(ctx).contains(slKey(setlistId, songId))
 

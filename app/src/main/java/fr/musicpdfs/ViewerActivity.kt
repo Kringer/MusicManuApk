@@ -1445,50 +1445,11 @@ class ViewerActivity : Activity() {
         }
     }
 
-    /**
-     * Tempo du titre : saisir le BPM ou le taper du doigt (4 appuis ou plus). Le dernier appui cale le temps :
-     * les clignotements, flashs, respirations et chenillards tombent dessus (sauf durées réglées en ms).
-     */
-    private fun tempoDialog(song: Song) {
-        val taps = ArrayList<Long>()
-        val bpmE = EditText(this).apply {
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER; setSingleLine()
-            Lights.bpm(this@ViewerActivity, song.id).takeIf { it > 0 }?.let { setText(it.toString()) }
-            hint = "BPM (ex. 120)"
-        }
-        val tap = TextView(this).apply {
-            text = "TAP\ntapez le rythme ici"; gravity = Gravity.CENTER; textSize = 22f
-            setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.WHITE)
-            background = roundRect(0xFF333333.toInt(), 0xFF999999.toInt(), 16, 2)
-            setOnClickListener {
-                val now = android.os.SystemClock.elapsedRealtime()
-                if (taps.isNotEmpty() && now - taps.last() > 2500) taps.clear()  // pause : on recommence
-                taps.add(now); while (taps.size > 8) taps.removeAt(0)
-                if (taps.size >= 2) {
-                    val bpm = Math.round(60000.0 * (taps.size - 1) / (taps.last() - taps.first())).toInt().coerceIn(30, 300)
-                    bpmE.setText(bpm.toString())
-                    Lights.Output.setTempo(bpm, now)
-                }
-            }
-        }
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8))
-            addView(subText().apply { setTextColor(TEXT_COLOR); text = "Avec un tempo, les clignotements tombent sur chaque temps, le flash en rapide, " +
-                "la respiration et le chenillard au temps. Les clignotements réglés en millisecondes gardent leurs durées." })
-            addView(bpmE, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-            addView(tap, LinearLayout.LayoutParams(-1, dp(120)).apply { topMargin = dp(10) })
-        }
-        AlertDialog.Builder(this).setTitle("🥁 Tempo de « ${song.title} »").setView(box)
-            .setPositiveButton("Enregistrer") { _, _ ->
-                val bpm = bpmE.text.toString().toIntOrNull()?.coerceIn(30, 300) ?: 0
-                Lights.setBpm(this, song.id, bpm)
-                if (bpm != Lights.Output.bpm) Lights.Output.setTempo(bpm)
-                flashInfo(if (bpm > 0) "🥁 $bpm BPM" else "🥁 Sans tempo")
-                immersive()
-            }
-            .setNeutralButton("Sans tempo") { _, _ -> Lights.setBpm(this, song.id, 0); Lights.Output.setTempo(0); immersive() }
-            .setNegativeButton("Annuler") { _, _ -> Lights.Output.setTempo(Lights.bpm(this, song.id)); immersive() }
-            .show()
+    private fun tempoDialog(song: Song) = askTempo(song) { saved ->
+        val bpm = Lights.bpm(this, song.id)
+        if (bpm != Lights.Output.bpm) Lights.Output.setTempo(bpm)
+        if (saved != null) flashInfo(if (bpm > 0) "🥁 $bpm BPM" else "🥁 Sans tempo")
+        immersive()
     }
 
     private fun lightsDialog() {

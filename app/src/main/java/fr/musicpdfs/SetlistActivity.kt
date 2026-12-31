@@ -26,6 +26,7 @@ class SetlistActivity : Activity() {
     private lateinit var grid: DragGridView
     private lateinit var gridAdapter: SimpleAdapter<String>
     private lateinit var hintText: TextView
+    private lateinit var emptyHint: View
     private lateinit var lines: DragListView
     private lateinit var linesAdapter: SimpleAdapter<String>
     private var mode = 0   // 0 détaillé, 1 grille compacte, 2 lignes
@@ -96,9 +97,13 @@ class SetlistActivity : Activity() {
                 actionButton("▶ Lire") { play(0) },
                 actionButton(if (isPhone) "📄 Export PDF" else "📄 Exporter PDF", primary = true) { pickExport() }
             ))
+            addView(padded(iconButton("Lumières du set", R.drawable.ic_bulb_line, 0xFFFFC46B.toInt()) {
+                startActivity(Intent(context, SetLightsActivity::class.java).putExtra(SetLightsActivity.EXTRA_ID, setlist.id))
+            }.apply { minimumHeight = dp(44) }, top = 0))
             hintText = smallHint("⇅  Glissez ≡ pour changer l'ordre  •  appui : lire à partir de ce titre  •  appui long : aperçu / modifier le PDF")
             addView(hintText)
             addView(empty, LinearLayout.LayoutParams(-1, -2))
+            emptyHint = empty
             addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(lines, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -112,9 +117,8 @@ class SetlistActivity : Activity() {
 
     private fun applyMode() {
         val views = listOf(list, grid, lines)
-        val empty = (list.parent as LinearLayout).getChildAt(2)
         views.forEachIndexed { i, v -> v.emptyView = null; v.visibility = if (i == mode) View.VISIBLE else View.GONE }
-        views[mode].emptyView = empty
+        views[mode].emptyView = emptyHint
         hintText.text = if (mode == 0) "⇅  Glissez ≡ pour changer l'ordre  •  appui : lire à partir de ce titre  •  appui long : aperçu / modifier / déplacer"
             else "⇅  Glissez ≡ pour changer l'ordre  •  ✕ retirer  •  appui : lire d'ici  •  appui long : déplacer à la position…, aperçu…"
     }
