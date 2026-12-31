@@ -83,7 +83,7 @@ class LibraryActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             addView(buttonRow(
                 actionButton("＋ Importer", primary = true) { pickDocs() },
-                actionButton("✎ Créer une page") { startActivity(Intent(this@LibraryActivity, PageDesignerActivity::class.java)) }
+                actionButton("✎ Créer une page") { createPage() }
             ))
             addView(padded(searchBox("Rechercher un document…") { q -> query = q; refresh() }, top = 2))
             addView(filterBar())
@@ -104,11 +104,11 @@ class LibraryActivity : Activity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item.itemId == MENU_HELP) { showHelp("Bibliothèque", listOf(
-            "« ＋ Importer » : ajouter des PDF ou des images (plusieurs à la fois).  « ✎ Créer une page » : écrire une page (paroles, grille…).",
+            "« ＋ Importer » : ajouter des PDF ou des images (plusieurs à la fois).  « ✎ Créer une page » : une page de texte (fond de couleur, image), ou une page d'ambiance qui change l'éclairage quand on y arrive.",
             "Appui sur un document : aperçu.",
             "⋮ sur une ligne : tags, modifier les pages, compresser, partager, noter, renommer, supprimer.",
             "Appui long : sélection multiple (tags, renommer, supprimer…).",
-            "Filtres sous la recherche : type (PDF / images), tags, regroupement et affichage.")); return true }
+            "Filtres sous la recherche : type (PDF / images / pages d'ambiance), tags, regroupement et affichage.")); return true }
         return super.onOptionsItemSelected(item)
     }
 
@@ -249,6 +249,13 @@ class LibraryActivity : Activity() {
             .setNeutralButton("Tous") { _, _ -> tagFilter = emptySet(); refresh() }
             .setNegativeButton("Annuler", null)
             .show()
+    }
+
+    private fun createPage() {
+        AlertDialog.Builder(this).setTitle("Créer une page")
+            .setItems(arrayOf("💡  Page d'ambiance : change l'éclairage quand on y arrive", "📝  Page de texte, avec un fond de couleur au choix")) { _, w ->
+                startActivity(Intent(this, PageDesignerActivity::class.java).putExtra(PageDesignerActivity.EXTRA_LIGHT, w == 0))
+            }.show()
     }
 
     private fun preview(s: Song) {

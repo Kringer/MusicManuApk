@@ -170,7 +170,7 @@ class StatsActivity : Activity() {
 
         // ---- Titres les plus joués ----
         val played = HashMap<String, Int>()
-        for (e in ev) Store.setlist(e.setlistId)?.songIds?.mapNotNull { Store.song(it)?.title }?.distinct()?.forEach { played[it] = (played[it] ?: 0) + 1 }
+        for (e in ev) Store.setlist(e.setlistId)?.songIds?.mapNotNull { Store.song(it) }?.filter { !AmbiancePages.isAmbiance(it) }?.map { it.title }?.distinct()?.forEach { played[it] = (played[it] ?: 0) + 1 }
         section("Titres les plus joués")
         if (played.isEmpty()) line("Choisissez la setlist jouée dans chaque concert pour voir ici les titres les plus joués.")
         else {

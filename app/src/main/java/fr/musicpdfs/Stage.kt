@@ -78,22 +78,22 @@ object Stage {
 
     // ---------- Reprise de la lecture ----------
 
-    class Resume(val songId: String, val page: Int, val time: Long)
+    class Resume(val songId: String, val page: Int, val time: Long, /** Rang dans la lecture : une page d'ambiance peut revenir plusieurs fois. */ val index: Int = -1)
 
     /** Position enregistrée pour une lecture (clé : setlist ou liste de titres). */
     fun resume(ctx: Context, key: String): Resume? {
         val p = local(ctx)
         val song = p.getString("resume_song_$key", null) ?: return null
-        return Resume(song, p.getInt("resume_page_$key", 0), p.getLong("resume_time_$key", 0))
+        return Resume(song, p.getInt("resume_page_$key", 0), p.getLong("resume_time_$key", 0), p.getInt("resume_index_$key", -1))
     }
 
-    fun saveResume(ctx: Context, key: String, songId: String, page: Int) {
-        local(ctx).edit().putString("resume_song_$key", songId).putInt("resume_page_$key", page)
+    fun saveResume(ctx: Context, key: String, songId: String, page: Int, index: Int = -1) {
+        local(ctx).edit().putString("resume_song_$key", songId).putInt("resume_page_$key", page).putInt("resume_index_$key", index)
             .putLong("resume_time_$key", System.currentTimeMillis()).apply()
     }
 
     fun clearResume(ctx: Context, key: String) {
-        local(ctx).edit().remove("resume_song_$key").remove("resume_page_$key").remove("resume_time_$key").apply()
+        local(ctx).edit().remove("resume_song_$key").remove("resume_page_$key").remove("resume_time_$key").remove("resume_index_$key").apply()
     }
 
     // ---------- Rappel de sauvegarde ----------

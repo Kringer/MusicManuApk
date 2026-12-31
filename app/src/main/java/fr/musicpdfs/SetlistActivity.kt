@@ -42,6 +42,7 @@ class SetlistActivity : Activity() {
         super.onCreate(savedInstanceState)
         Store.init(this)
         setlist = Store.setlist(intent.getStringExtra(EXTRA_ID)) ?: run { finish(); return }
+        ambianceAt = savedInstanceState?.getInt("ambiance_at") ?: 0
         setupActionBar(true)
 
         list = DragListView(this).apply { styleList(this) }
@@ -169,7 +170,7 @@ class SetlistActivity : Activity() {
         }
         val song = Store.song(songId)
         (row.getChildAt(0) as TextView).text = "${pos + 1}."
-        (row.getChildAt(1) as ImageView).setImageDrawable(song?.let { DocIconDrawable(this, it.kind) })
+        (row.getChildAt(1) as ImageView).setImageDrawable(song?.let { docIcon(it) })
         (row.getChildAt(2) as TextView).text = (song?.title ?: "(document supprimé)") + if (song?.owner == setlist.id) "  ✎" else ""
         row.getChildAt(3).setOnClickListener {
             if (pos < setlist.songIds.size) { Store.removeFromSetlist(setlist, pos); changed(); refreshTitle() }
@@ -217,7 +218,7 @@ class SetlistActivity : Activity() {
         val song = Store.song(songId)
         val head = shell.getChildAt(0) as LinearLayout
         (head.getChildAt(0) as TextView).text = "${pos + 1}." + if (song?.owner == setlist.id) " ✎" else ""
-        (head.getChildAt(1) as ImageView).setImageDrawable(song?.let { DocIconDrawable(this, it.kind) })
+        (head.getChildAt(1) as ImageView).setImageDrawable(song?.let { docIcon(it) })
         (shell.getChildAt(1) as TextView).text = song?.title ?: "(document supprimé)"
         val tools = shell.getChildAt(2) as LinearLayout
         tools.getChildAt(0).setOnTouchListener { _, ev ->
@@ -241,7 +242,7 @@ class SetlistActivity : Activity() {
 
     private fun refreshTitle() {
         title = setlist.name
-        actionBar?.subtitle = pagesLabel(setlist.songIds.size) + "  •  " + kindsSummary(setlist.songIds) + "  •  " + setlistSize(setlist.songIds)
+        actionBar?.subtitle = titlesLabel(setlist.songIds) + "  •  " + kindsSummary(setlist.songIds) + "  •  " + setlistSize(setlist.songIds)
     }
 
     private fun row(convert: View?, songId: String, pos: Int): View {
@@ -281,7 +282,7 @@ class SetlistActivity : Activity() {
         val card = shell.getChildAt(0) as LinearLayout
         val song = Store.song(songId)
         (card.getChildAt(0) as TextView).text = "${pos + 1}."
-        (card.getChildAt(1) as ImageView).setImageDrawable(song?.let { DocIconDrawable(this, it.kind) })
+        (card.getChildAt(1) as ImageView).setImageDrawable(song?.let { docIcon(it) })
         (card.getChildAt(2) as TextView).text = when {
             song == null -> "(document supprimé)"
             song.owner == setlist.id -> android.text.SpannableStringBuilder(titleWithSize(song.title, song)).apply {
@@ -328,6 +329,9 @@ class SetlistActivity : Activity() {
         labels.add(MOVE)
         if (pos > 0) labels.add(FIRST)
         if (pos < setlist.songIds.size - 1) labels.add(LAST)
+        val AMB_BEFORE = "💡  Page d'ambiance avant ce titre…"
+        val AMB_AFTER = "💡  Page d'ambiance après ce titre…"
+        labels.add(AMB_BEFORE); labels.add(AMB_AFTER)
         val SHARE = "🔗  Partager ce titre"
         labels.add(SHARE)
         val PROJ = "📺  Paroles pour la télé…"
@@ -343,6 +347,8 @@ class SetlistActivity : Activity() {
                         .putExtra(ViewerActivity.EXTRA_IDS, arrayOf(song.id)).putExtra(ViewerActivity.EXTRA_TITLE, song.title)
                         .putExtra(ViewerActivity.EXTRA_SETLIST, setlist.id))
                     labels[1] -> play(pos)
+                    AMB_BEFORE -> addAmbiance(pos)
+                    AMB_AFTER -> addAmbiance(pos + 1)
                     SHARE -> Sharing.shareSongs(this, listOf(song))
                     PROJ -> Projection.openEditor(this, song)
                     LIGHTS -> Lights.openEditor(this, song, setlist.id)
@@ -378,10 +384,27 @@ class SetlistActivity : Activity() {
             .show()
     }
 
+    /** Place où poser la page d'ambiance en cours de création (gardée si l'écran est recréé). */
+    private var ambianceAt = 0
+
+    private fun addAmbiance(at: Int) {
+        ambianceAt = at
+        AmbiancePages.choose(this, { AmbiancePages.newPage(this, REQ_AMBIANCE) }) { insertAmbiance(it) }
+    }
+
+    private fun insertAmbiance(s: Song) {
+        val at = ambianceAt.coerceIn(0, setlist.songIds.size)
+        setlist.songIds.add(at, s.id)
+        Store.saveSetlist(setlist); changed(); refreshTitle()
+        toast("« ${s.title} » ajoutée en position ${at + 1}.")
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); outState.putInt("ambiance_at", ambianceAt) }
+
     /** Fenêtre « Ajouter » : recherche + filtre PDF / images + cases à cocher. */
     private fun addSongs() {
         val usedOrigins = setlist.songIds.mapNotNull { Store.song(it)?.origin }.toSet()
-        val available = Store.sortedSongs().filter { it.id !in setlist.songIds && it.id !in usedOrigins }
+        val available = Store.sortedSongs().filter { (it.id !in setlist.songIds && it.id !in usedOrigins) || AmbiancePages.isAmbiance(it) } // une page d'ambiance peut revenir plusieurs fois
         if (available.isEmpty()) {
             toast(if (Store.songs.isEmpty()) "La bibliothèque est vide : importez d'abord des PDF ou des images." else "Tous les documents sont déjà dans cette setlist.")
             return
@@ -453,6 +476,10 @@ class SetlistActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_AMBIANCE) {
+            if (resultCode == RESULT_OK) Store.song(data?.getStringExtra(PageDesignerActivity.EXTRA_CREATED) ?: "")?.let { insertAmbiance(it) }
+            return
+        }
         val uri = data?.data
         if (requestCode != REQ_EXPORT || resultCode != RESULT_OK || uri == null) return
         val progress = ProgressDialog(this).apply {
@@ -493,6 +520,7 @@ class SetlistActivity : Activity() {
     }
 
     companion object {
+        private const val REQ_AMBIANCE = 21
         const val EXTRA_ID = "setlist_id"
         private const val REQ_EXPORT = 2
     }

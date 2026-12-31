@@ -87,9 +87,21 @@ Toucher la moitié droite / gauche de l'écran fait la même chose.
 
 ## Créer une page
 
-Bibliothèque → « ✎ Créer une page » : page A4 avec fond blanc ou noir, image de fond (logos,
+Bibliothèque → « ✎ Créer une page » : page A4 avec un fond de couleur au choix (10 couleurs ou la sienne), image de fond (logos,
 fonds importés ou nouvelle image) avec transparence et taille, gros texte centré (taille, couleur,
 gras). « Créer le PDF » → nom → le PDF est ajouté à la bibliothèque (`PageDesignerActivity.kt`).
+
+### Pages d'ambiance lumière (v10.5, `AmbiancePages.kt`)
+
+« ✎ Créer une page » › « 💡 Page d'ambiance » : on choisit une lumière (ambiance, scénario ou enchaînement), la page prend sa couleur et son nom.
+Quand on y arrive en lecture, l'éclairage change et reste jusqu'à la page ou au titre qui en choisit un autre.
+- Autour d'un morceau : appui long sur un titre de la setlist › « 💡 Page d'ambiance avant / après ce titre… » (ou « ＋ Ajouter »). La même page peut
+  revenir plusieurs fois dans une setlist. Elle ne compte pas comme un titre (nombre de titres, statistiques).
+- Au milieu des paroles : « Modifier le PDF » › « ＋ Ajouter des pages » › « 💡 Une page d'ambiance lumière », puis la place voulue.
+- Modifier un PDF déplace maintenant ses réglages avec ses pages (lumières, y compris propres à une setlist, image et texte pour le public).
+- C'est un PDF d'une page ; clé `dmx_amb_<titre>` (rangs des pages d'ambiance), lumière dans `dmx_song_<titre>`. Filtre 💡 dans la bibliothèque.
+- Lecteur : toujours seule à l'écran (même avec 2 pages côte à côte), jamais rognée ; son texte n'est pas envoyé au public en mode Paroles.
+- Les pages PDF à fond de couleur vive ou sombre gardent leurs couleurs en mode sombre (`ownPaper`).
 
 ## Tags
 

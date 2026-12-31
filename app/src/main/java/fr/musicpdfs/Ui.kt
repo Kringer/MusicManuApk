@@ -145,9 +145,10 @@ fun Context.padded(v: View, h: Int = 10, top: Int = 6, bottom: Int = 4): FrameLa
 
 /** Filtre par type de document. */
 enum class KindFilter(val label: String, val help: String) {
-    ALL("Tous", "Tous les documents"), PDF("📄", "PDF seulement"), IMAGE("📷", "Images seulement");
+    ALL("Tous", "Tous les documents"), PDF("📄", "PDF seulement"), IMAGE("📷", "Images seulement"),
+    LIGHT("💡", "Pages d'ambiance lumière seulement");
 
-    fun accepts(s: Song) = when (this) { ALL -> true; PDF -> s.isPdf; IMAGE -> !s.isPdf }
+    fun accepts(s: Song) = when (this) { ALL -> true; PDF -> s.isPdf && !AmbiancePages.isAmbiance(s); IMAGE -> !s.isPdf; LIGHT -> AmbiancePages.isAmbiance(s) }
 }
 
 /** Fond d'une puce : ardoise, ou rouge quand elle est choisie. */
@@ -396,7 +397,7 @@ fun Context.docRow(convert: View?, song: Song, onMenu: ((Song) -> Unit)?, thumbs
         cardShell(card, 3)
     }
     val card = shell.getChildAt(0) as LinearLayout
-    (card.getChildAt(0) as ImageView).setImageDrawable(DocIconDrawable(this, song.kind))
+    (card.getChildAt(0) as ImageView).setImageDrawable(docIcon(song))
     val texts = card.getChildAt(1) as LinearLayout
     (texts.getChildAt(0) as TextView).text = titleWithSize(song.title, song).let { t ->
         if (song.rating <= 0) t else android.text.SpannableStringBuilder(t).apply {
@@ -508,10 +509,11 @@ fun pagesLabel(n: Int) = if (n <= 1) "$n titre" else "$n titres"
 /** Résumé « 8 PDF, 2 images ». */
 fun kindsSummary(ids: List<String>): String {
     val songs = ids.mapNotNull { Store.song(it) }
-    val pdf = songs.count { it.isPdf }; val img = songs.size - pdf
+    val amb = songs.count { AmbiancePages.isAmbiance(it) }; val pdf = songs.count { it.isPdf } - amb; val img = songs.size - pdf - amb
     val parts = mutableListOf<String>()
     if (pdf > 0) parts.add("$pdf PDF")
     if (img > 0) parts.add(if (img == 1) "1 image" else "$img images")
+    if (amb > 0) parts.add(if (amb == 1) "1 ambiance" else "$amb ambiances")
     return if (parts.isEmpty()) "vide" else parts.joinToString(", ")
 }
 

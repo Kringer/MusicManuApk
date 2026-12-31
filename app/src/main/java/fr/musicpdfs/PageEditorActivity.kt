@@ -40,8 +40,8 @@ import java.util.concurrent.Executors
  * Rien n'est modifié tant qu'on n'a pas appuyé sur « Enregistrer ».
  */
 class PageEditorActivity : Activity() {
-    /** Une page : page [page] du PDF [file], ou une image entière si [isImage]. */
-    private class PageItem(val file: File, val page: Int, val isImage: Boolean) {
+    /** Une page : page [page] du PDF [file], ou une image entière si [isImage]. [from] : son document dans la bibliothèque. */
+    private class PageItem(val file: File, val page: Int, val isImage: Boolean, val from: Song? = null) {
         val key = "${file.path}#$page"
     }
 
@@ -106,7 +106,7 @@ class PageEditorActivity : Activity() {
         worker.execute {
             val n = renderer(Store.file(song))?.pageCount ?: 0
             main.post {
-                for (i in 0 until n) items.add(PageItem(Store.file(song), i, false))
+                for (i in 0 until n) items.add(PageItem(Store.file(song), i, false, song))
                 adapter.notifyDataSetChanged()
                 refreshTitle()
                 if (n == 0) toast("Impossible de lire ce PDF.")
@@ -159,7 +159,7 @@ class PageEditorActivity : Activity() {
         }
         val col = shell.getChildAt(0) as LinearLayout
         val img = col.getChildAt(0) as ImageView
-        (col.getChildAt(1) as TextView).text = "Page ${pos + 1}" + if (item.file != Store.file(song)) "  ＋" else ""
+        (col.getChildAt(1) as TextView).text = "Page ${pos + 1}" + (if (item.from?.let { item.page in AmbiancePages.of(it) } == true) "  💡" else "") + if (item.file != Store.file(song)) "  ＋" else ""
         shell.getChildAt(1).setOnClickListener { deletePage(pos) }
         shell.isActivated = pos == grid.dragPosition
         img.tag = item.key
@@ -220,8 +220,8 @@ class PageEditorActivity : Activity() {
     private fun addPages() {
         AlertDialog.Builder(this)
             .setTitle("Ajouter des pages")
-            .setItems(arrayOf("📚  Depuis la bibliothèque", "📁  Depuis la tablette (PDF ou image)")) { _, which ->
-                if (which == 0) pickFromLibrary() else pickFromDevice()
+            .setItems(arrayOf("📚  Depuis la bibliothèque", "📁  Depuis la tablette (PDF ou image)", "💡  Une page d'ambiance lumière")) { _, which ->
+                when (which) { 0 -> pickFromLibrary(); 1 -> pickFromDevice(); else -> addAmbiance() }
             }
             .show()
     }
@@ -231,9 +231,24 @@ class PageEditorActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("Choisir un document")
             .setItems(docs.map { (if (it.isPdf) "📄 " else "📷 ") + it.title }.toTypedArray()) { _, i ->
-                append(Store.file(docs[i]), !docs[i].isPdf)
+                append(Store.file(docs[i]), !docs[i].isPdf, docs[i])
             }
             .show()
+    }
+
+    private fun addAmbiance() = AmbiancePages.choose(this, { AmbiancePages.newPage(this, REQ_AMBIANCE) }) { placeAmbiance(it) }
+
+    /** Où poser la page d'ambiance [s] : sa lumière part quand on y arrive et reste sur les pages suivantes. */
+    private fun placeAmbiance(s: Song) {
+        val places = listOf("Au début") + (1..items.size).map { if (it == items.size) "À la fin (après la page $it)" else "Entre les pages $it et ${it + 1}" }
+        AlertDialog.Builder(this).setTitle("Où mettre « ${s.title} » ?")
+            .setItems(places.toTypedArray()) { _, at ->
+                items.add(at.coerceAtMost(items.size), PageItem(Store.file(s), 0, false, s))
+                modified = true
+                adapter.notifyDataSetChanged(); refreshTitle()
+                grid.post { grid.smoothScrollToPosition(at) }
+                toast("Page d'ambiance ajoutée. N'oubliez pas d'enregistrer.")
+            }.setNegativeButton("Annuler", null).show()
     }
 
     private fun pickFromDevice() {
@@ -247,6 +262,10 @@ class PageEditorActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_AMBIANCE) {
+            if (resultCode == RESULT_OK) Store.song(data?.getStringExtra(PageDesignerActivity.EXTRA_CREATED) ?: "")?.let { placeAmbiance(it) }
+            return
+        }
         val uri: Uri = data?.data ?: return
         if (requestCode != REQ_ADD || resultCode != RESULT_OK) return
         try {
@@ -260,16 +279,16 @@ class PageEditorActivity : Activity() {
     }
 
     /** Ajoute à la fin toutes les pages d'un PDF, ou une image (= une page). */
-    private fun append(f: File, isImage: Boolean) {
+    private fun append(f: File, isImage: Boolean, from: Song? = null) {
         if (isImage) {
             if (!Docs.isValidImage(f)) { toast("Image illisible."); return }
-            items.add(PageItem(f, 0, true)); afterAdd(1); return
+            items.add(PageItem(f, 0, true, from)); afterAdd(1); return
         }
         worker.execute {
             val n = renderer(f)?.pageCount ?: 0
             main.post {
                 if (n == 0) { toast("PDF illisible."); return@post }
-                for (i in 0 until n) items.add(PageItem(f, i, false))
+                for (i in 0 until n) items.add(PageItem(f, i, false, from))
                 afterAdd(n)
             }
         }
@@ -317,6 +336,7 @@ class PageEditorActivity : Activity() {
                         dest.delete()
                         if (!tmp.renameTo(dest)) { tmp.copyTo(dest, overwrite = true); tmp.delete() }
                         Store.saveSong(target)
+                        AmbiancePages.afterEdit(this, song, target, snapshot.map { it.from to it.page })
                         Store.clearText(target.id)
                         TextIndex.indexMissing(this)
                         modified = false
@@ -392,5 +412,6 @@ class PageEditorActivity : Activity() {
     companion object {
         const val EXTRA_ID = "song_id"
         private const val REQ_ADD = 4
+        private const val REQ_AMBIANCE = 5
     }
 }

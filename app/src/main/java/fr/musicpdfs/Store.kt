@@ -219,6 +219,7 @@ object Store {
 
     /** Pour les réglages par titre rangés dans les préférences (lumières, projection). */
     private var appCtx: Context? = null
+    internal fun settings() = appCtx?.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     @Synchronized
     fun init(ctx: Context) {
@@ -690,7 +691,7 @@ object Store {
     private fun copySongSettings(from: String, to: String) {
         val p = appCtx?.getSharedPreferences("settings", Context.MODE_PRIVATE) ?: return
         val e = p.edit()
-        for (k in listOf("dmx_song_", "dmx_bpm_", "dmx_style_", "proj_song_")) p.getString(k + from, null)?.let { e.putString(k + to, it) }
+        for (k in listOf("dmx_song_", "dmx_bpm_", "dmx_style_", "dmx_amb_", "proj_song_")) p.getString(k + from, null)?.let { e.putString(k + to, it) }
         e.apply()
     }
 

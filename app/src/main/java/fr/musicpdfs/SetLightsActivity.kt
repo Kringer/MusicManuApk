@@ -77,7 +77,7 @@ class SetLightsActivity : Activity() {
             iconButton("Préremplir", R.drawable.ic_sparkle, primary = true) { askFill() },
             iconButton("Plusieurs titres", R.drawable.ic_select_all) { select(LinkedHashSet()) }), 48)
         else evenRow(listOf(
-            iconButton("Tout", R.drawable.ic_select_all, vertical = true) { picked?.let { p -> val ids = songs().map { it.id }; if (p.containsAll(ids)) p.clear() else p.addAll(ids) }; refresh() },
+            iconButton("Tout", R.drawable.ic_select_all, vertical = true) { picked?.let { p -> val ids = songs().filter { !AmbiancePages.isAmbiance(it) }.map { it.id }; if (p.containsAll(ids)) p.clear() else p.addAll(ids) }; refresh() },
             iconButton("Lumière", R.drawable.ic_bulb_line, 0xFFFFC46B.toInt(), vertical = true) { withPicked { chooseLight(it) } },
             iconButton("Style", R.drawable.ic_tag, 0xFFC4A7FF.toInt(), vertical = true) { withPicked { chooseStyle(it) } },
             iconButton("Effacer", R.drawable.ic_trash, vertical = true) { withPicked { clear(it) } },

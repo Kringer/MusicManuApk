@@ -273,6 +273,8 @@ class ViewerActivity : Activity() {
                 songsShown.addAll(loadedSongs)
                 pages.addAll(loadedPages)
                 for (i in titles.indices) songFirst.add(pages.indexOfFirst { it.song == i })
+                songsShown.forEachIndexed { i, s -> AmbiancePages.of(s).let { if (it.isNotEmpty()) ambiances[i] = it } }
+                spreads = AmbiancePages.spreadStarts(pages.mapIndexed { i, r -> i == 0 || pages[i - 1].song != r.song }, pages.map { isAmbiance(it) })
                 if (pages.isEmpty()) { toast("Aucune page à afficher."); finish(); return@post }
                 // Lecture depuis un titre de la setlist : les titres d'avant restent accessibles
                 val startLoaded = loadedFrom.indexOfFirst { it >= startSong }
@@ -315,15 +317,21 @@ class ViewerActivity : Activity() {
     /** Page de gauche de la double page qui contient [i] (les doubles pages partent du début de chaque titre). */
     private fun spreadStart(i: Int): Int {
         if (!spread() || i !in pages.indices) return i
-        val first = songFirst.getOrNull(pages[i].song) ?: return i
-        return first + ((i - first) / 2) * 2
+        return spreads.getOrElse(i) { i }
     }
 
     /** Dernière page affichée quand [i] est la page de gauche. */
     private fun spreadEnd(i: Int): Int {
         val s = spreadStart(i)
-        return if (spread() && s + 1 < pages.size && pages[s + 1].song == pages[s].song) s + 1 else s
+        return if (spread() && spreads.getOrNull(s + 1) == s) s + 1 else s
     }
+
+    /** Page de gauche de chaque double page, et pages d'ambiance de chaque titre. */
+    private var spreads = IntArray(0)
+    private val ambiances = HashMap<Int, Set<Int>>()
+    private fun isAmbiance(ref: PageRef) = ref.page in ambiances[ref.song].orEmpty()
+    /** Pages à montrer avec leurs vraies couleurs, même en mode sombre. */
+    private val ownColors = HashSet<Int>()
 
     private fun next() {
         if (pages.isEmpty()) return
@@ -340,7 +348,7 @@ class ViewerActivity : Activity() {
         if (pages.isEmpty()) return
         current = spreadStart(index.coerceIn(0, pages.size - 1))
         val cached = cache[current]
-        if (cached != null) image.setImageBitmap(cached) else request(current)
+        if (cached != null) { image.setImageBitmap(cached); applyDark() } else request(current)
         // Pré-calcule les pages voisines pour un changement instantané
         val e = spreadEnd(current)
         if (e + 1 < pages.size) request(spreadStart(e + 1))
@@ -366,7 +374,7 @@ class ViewerActivity : Activity() {
             nextInfo.text = "▶ Suivant : ${nextSong + 1}. ${titles[nextSong]}"
             nextInfo.visibility = View.VISIBLE
         } else nextInfo.visibility = View.GONE
-        Stage.saveResume(this, resumeKey, songsShown[ref.song].id, ref.page)
+        Stage.saveResume(this, resumeKey, songsShown[ref.song].id, ref.page, ref.song)
     }
 
     private val pending = HashSet<Int>()
@@ -377,11 +385,14 @@ class ViewerActivity : Activity() {
         val size = screenSize()
         val left = pages[index]
         val right = spreadEnd(index).takeIf { it > index }?.let { pages[it] }
-        val cropNow = crop
+        val cropNow = crop && !isAmbiance(left) // un grand texte au milieu : rogner la zoomerait
+        val darkNow = dark
+        val isLight = isAmbiance(left)
         worker.execute {
+            var own = false
             val bmp = try {
-                if (right == null) render(left, size.x, size.y, cropNow)
-                else renderSpread(left, right, size.x, size.y, cropNow)
+                if (right == null) render(left, size.x, size.y, cropNow)?.also { own = isLight || ownPaper(left, it) }
+                else renderSpread(left, right, size.x, size.y, cropNow, darkNow) { own = true }
             } catch (e: Throwable) { null }
             main.post {
                 pending.remove(index)
@@ -389,23 +400,34 @@ class ViewerActivity : Activity() {
                 // Dessinée avec d'anciens réglages (rotation, marges…) : on la redessine si elle est à l'écran
                 if (gen != generation) { if (index == current) request(index); return@post }
                 if (bmp == null) return@post
+                if (own) ownColors.add(index) else ownColors.remove(index)
                 if (Math.abs(index - current) <= 4) cache[index] = bmp
-                if (index == current) image.setImageBitmap(bmp)
+                if (index == current) { image.setImageBitmap(bmp); applyDark() }
             }
         }
     }
 
-    /** Deux pages côte à côte sur une seule image (appelé sur le thread worker). */
-    private fun renderSpread(left: PageRef, right: PageRef, maxW: Int, maxH: Int, crop: Boolean): Bitmap? {
+    /** Papier de couleur ou sombre : les images importées, elles, suivent toujours le mode du lecteur. */
+    private fun ownPaper(ref: PageRef, b: Bitmap) = imageFiles.getOrNull(ref.song) == null && AmbiancePages.ownPaper(b)
+
+    /**
+     * Deux pages côte à côte sur une seule image (appelé sur le thread worker). Si l'une a son propre papier, le mode sombre [dark]
+     * est appliqué ici à l'autre seulement, et [own] est appelé : l'image est à montrer telle quelle.
+     */
+    private fun renderSpread(left: PageRef, right: PageRef, maxW: Int, maxH: Int, crop: Boolean, dark: Boolean, own: () -> Unit): Bitmap? {
         val gap = dp(6)
         val half = (maxW - gap) / 2
         val a = render(left, half, maxH, crop) ?: return null
         val b = render(right, half, maxH, crop) ?: return a
         val out = Bitmap.createBitmap(a.width + gap + b.width, maxOf(a.height, b.height), Bitmap.Config.ARGB_8888)
-        out.eraseColor(Color.WHITE)
+        val oa = ownPaper(left, a); val ob = ownPaper(right, b)
+        val mixed = oa || ob
+        if (mixed) own()
+        out.eraseColor(if (mixed && dark) Color.BLACK else Color.WHITE)
         val c = android.graphics.Canvas(out)
-        c.drawBitmap(a, 0f, ((out.height - a.height) / 2).toFloat(), null)
-        c.drawBitmap(b, (a.width + gap).toFloat(), ((out.height - b.height) / 2).toFloat(), null)
+        fun ink(o: Boolean) = if (mixed && dark && !o) android.graphics.Paint().apply { colorFilter = darkFilter() } else null
+        c.drawBitmap(a, 0f, ((out.height - a.height) / 2).toFloat(), ink(oa))
+        c.drawBitmap(b, (a.width + gap).toFloat(), ((out.height - b.height) / 2).toFloat(), ink(ob))
         a.recycle(); b.recycle()
         return out
     }
@@ -600,7 +622,7 @@ class ViewerActivity : Activity() {
     /** Propose de reprendre là où la lecture s'était arrêtée (moins de 24 h avant). */
     private fun offerResume(r: Stage.Resume) {
         if (System.currentTimeMillis() - r.time > 24 * 3_600_000L) return
-        val songIndex = songsShown.indexOfFirst { it.id == r.songId }
+        val songIndex = r.index.takeIf { songsShown.getOrNull(it)?.id == r.songId } ?: songsShown.indexOfFirst { it.id == r.songId }
         if (songIndex < 0) return
         val count = pages.count { it.song == songIndex }
         val target = songFirst[songIndex] + r.page.coerceIn(0, maxOf(0, count - 1))
@@ -686,7 +708,7 @@ class ViewerActivity : Activity() {
 
     /** Mode sombre : fond noir, texte blanc ; les couleurs gardent leur teinte (surlignage, logos). */
     private fun applyDark() {
-        image.colorFilter = if (dark) darkFilter() else null
+        image.colorFilter = if (dark && current !in ownColors) darkFilter() else null
     }
 
     private fun buildNavPanel(): FrameLayout {
@@ -733,7 +755,7 @@ class ViewerActivity : Activity() {
             addView(twoButton, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Mode sombre (couleurs inversées) / mode clair
-        darkButton = actionButton("") { dark = !dark; applyDark(); refreshDarkButton(); refreshProjection() }.apply { minHeight = dp(44) }
+        darkButton = actionButton("") { dark = !dark; if (spread()) redraw() else applyDark(); refreshDarkButton(); refreshProjection() }.apply { minHeight = dp(44) }
         refreshDarkButton()
         panel.addView(darkButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Projecteur (second écran)
@@ -845,7 +867,8 @@ class ViewerActivity : Activity() {
             val ref = pages[index]
             worker.execute {
                 val bmp = try { render(ref, tw, th) } catch (e: Throwable) { null }
-                main.post { if (gen == searchGeneration && bmp != null) img.setImageBitmap(bmp) }
+                val own = bmp != null && ownPaper(ref, bmp)
+                main.post { if (gen == searchGeneration && bmp != null) { if (own) img.colorFilter = null; img.setImageBitmap(bmp) } }
             }
         }
     }
@@ -933,9 +956,9 @@ class ViewerActivity : Activity() {
             Projection.MODE_PAGE -> {
                 val size = projector.size ?: return
                 val key = Projection.bgFor(this, cfg, ref.page); val black = Projection.pageDark(this, dark)
-                val filter = if (black) darkFilter() else null
                 worker.execute {
                     val bmp = try { render(ref, size.x, size.y) } catch (e: Throwable) { null }
+                    val filter = if (black && !(bmp != null && ownPaper(ref, bmp))) darkFilter() else null
                     fun post(show: (ProjectionView) -> Unit) = main.post { if (gen == projGen && !isFinishing) projector.view?.let(show) }
                     if (bmp == null || key == Projection.BG_NONE) { post { it.setContent(null, "", bmp, filter) }; return@execute }
                     // découpe à part : la page de la tablette ne doit jamais attendre
@@ -960,7 +983,7 @@ class ViewerActivity : Activity() {
     private fun publicText(cfg: Projection.Config): Pair<String, Int> {
         val shown = (current..spreadEnd(current)).map { pages[it] }
         val texts = shown.map { r ->
-            cfg.pageText[r.page] ?: projTexts[r.song].let { l -> if (l == null) loadProjText(r.song); l?.getOrNull(r.page) } ?: ""
+            cfg.pageText[r.page] ?: if (isAmbiance(r)) "" else projTexts[r.song].let { l -> if (l == null) loadProjText(r.song); l?.getOrNull(r.page) } ?: ""
         }
         return texts.filter { it.isNotBlank() }.joinToString("\n\n") to
             shown.indices.filter { texts[it].isNotBlank() }.sumOf { cfg.pageSecs[shown[it].page] ?: 0 }
@@ -1087,6 +1110,7 @@ class ViewerActivity : Activity() {
      * Après un appui sur une pastille, rien n'est renvoyé tant que l'ambiance prévue reste la même.
      */
     private var tempoSong: String? = null
+    private var lightPage = -1
 
     private fun refreshLights() {
         if (!Lights.enabled(this) || pages.isEmpty() || current >= pages.size) return
@@ -1097,7 +1121,10 @@ class ViewerActivity : Activity() {
             if (sg.id != tempoSong) { tempoSong = sg.id; Lights.Output.setTempo(0); Lights.Output.setTempo(Lights.bpm(this, sg.id)) }
         }
         val id = Lights.sceneIdFor(this, cfg, ref.page)
-        if (lightManual && id == lightAuto) return
+        // on vient de tourner vers une page d'ambiance : sa lumière part toujours, même après une pastille
+        val arrived = current != lightPage && isAmbiance(ref)
+        lightPage = current
+        if (lightManual && id == lightAuto && !arrived) return
         lightManual = false
         lightAuto = id
         // un effet est appliqué par-dessus : la lumière prévue avance dessous, elle reviendra au relâchement
