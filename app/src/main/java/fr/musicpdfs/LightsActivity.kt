@@ -76,8 +76,7 @@ class LightsActivity : Activity() {
         val lists = listOf(page(sceneList, "Une couleur, une intensité, un effet.", if (isPhone) "Ambiance" else "Nouvelle ambiance") { editScene(null) },
             page(scenarioList, "Une ambiance différente pour chaque appareil.", if (isPhone) "Scénario" else "Nouveau scénario") { RigEditorActivity.openScenario(this, null) },
             page(seqList, "Des ambiances l'une après l'autre.", if (isPhone) "Enchaînement" else "Nouvel enchaînement") { editSequence(null) })
-        gap(FolderTabs(this, listOf(TabItem("Ambiances", R.drawable.ic_bulb_line, 0xFFFFC46B.toInt()), TabItem("Scénarios", R.drawable.ic_scenario, 0xFFC084FC.toInt()),
-            TabItem("Enchaînements", R.drawable.ic_sequence, 0xFF2DD4BF.toInt())), lists), 14)
+        gap(FolderTabs(this, Lights.TABS, lists), 14)
 
         // pendant la lecture d'une setlist
         gap(LinearLayout(this).apply {
