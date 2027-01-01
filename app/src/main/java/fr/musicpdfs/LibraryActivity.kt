@@ -108,7 +108,7 @@ class LibraryActivity : Activity() {
             "« ＋ Importer » : ajouter des PDF ou des images (plusieurs à la fois).  « ✎ Créer une page » : une page de texte (fond de couleur, image), ou une page d'ambiance qui change l'éclairage quand on y arrive. « Toutes mes lumières » en crée une pour chaque lumière enregistrée.",
             "Appui sur un document : aperçu.",
             "⋮ sur une ligne : tags, modifier les pages, compresser, partager, noter, renommer, supprimer.",
-            "Appui long : sélection multiple (tags, renommer, supprimer…).",
+            "Appui long : sélection multiple (durée, tags, renommer, supprimer…). « ⏱ » en haut : la durée du titre, ou de chaque titre coché, l'un après l'autre.",
             "Filtres sous la recherche : type (PDF / images / pages d'ambiance), tags, regroupement et affichage.")); return true }
         return super.onOptionsItemSelected(item)
     }
@@ -279,45 +279,40 @@ class LibraryActivity : Activity() {
             val sel = selected()
             AlertDialog.Builder(this)
                 .setTitle("${sel.size} document(s) sélectionné(s)")
-                .setItems(arrayOf("🏷  Tags… (ajouter / retirer)", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "🗑  Supprimer")) { _, w ->
+                .setItems(arrayOf("🏷  Tags… (ajouter / retirer)", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "🗑  Supprimer", "⏱  Durée…")) { _, w ->
                     when (w) {
                         3 -> rate(sel) { mode.finish(); refresh() }
                         0 -> Tags.assignMany(this, sel) { mode.finish(); refresh() }
                         1 -> compressSongs(sel) { mode.finish(); refresh() }
                         2 -> { Sharing.shareSongs(this, sel); mode.finish() }
                         4 -> deleteSongs(sel) { mode.finish() }
+                        5 -> SetTime.askAll(this, sel) { refresh() }
                     }
                 }
                 .show()
             return
         }
-        AlertDialog.Builder(this)
-            .setTitle(s.title)
-            .setItems(
-                if (s.isPdf) arrayOf("👁  Aperçu", "🏷  Tags…", "✎  Modifier le PDF (pages)", "✎  Renommer", "🗑  Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "📺  Paroles pour la télé…", "💡  Lumières (ambiances DMX)…", tempoMenuLabel(s), "⏱  Durée du titre…", "🎸  Accordage et pédale Drop…")
-                else arrayOf("👁  Aperçu", "🏷  Tags…", "✎  Renommer", "🗑  Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "📺  Paroles pour la télé…", "💡  Lumières (ambiances DMX)…", tempoMenuLabel(s), "⏱  Durée du titre…", "🎸  Accordage et pédale Drop…")
-            ) { _, w ->
-                val which = if (s.isPdf || w <= 1) w else w + 1
-                when (which) {
-                    5 -> compressSongs(listOf(s)) { refresh() }
-                    6 -> Sharing.shareSongs(this, listOf(s))
-                    7 -> rate(listOf(s)) { refresh() }
-                    8 -> Projection.openEditor(this, s)
-                    9 -> Lights.openEditor(this, s)
-                    10 -> tempoFromMenu(s)
-                    11 -> SetTime.ask(this, s) {}
-                    12 -> Tuning.edit(this, s) { refresh() }
-                    0 -> preview(s)
-                    1 -> Tags.assign(this, s) { refresh() }
-                    2 -> {
-                        val used = Store.setlistsLinkedTo(s.id).map { it.name }
-                        if (used.isEmpty()) editPages(this, s)
-                        else confirm("Ce document est utilisé dans : " + used.joinToString(", ") + ".\nLa modification s'y verra aussi (sauf pour les versions modifiées pour une setlist).", "Modifier") { editPages(this, s) }
-                    }
-                    3 -> askText("Renommer", s.title, "OK") { s.title = it; Store.saveSong(s); refresh() }
-                    4 -> deleteSongs(listOf(s))
-                }
-            }
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        fun add(label: String, action: () -> Unit) { items.add(label to action) }
+        add("👁  Aperçu") { preview(s) }
+        if (!AmbiancePages.isAmbiance(s)) add("⏱  Durée du titre" + SetTime.secs(this, s).let { if (it > 0) " : " + SetTime.clock(it) else "" } + "…") { SetTime.askAll(this, listOf(s)) { refresh() } }
+        add("🏷  Tags…") { Tags.assign(this, s) { refresh() } }
+        if (s.isPdf) add("✎  Modifier le PDF (pages)") {
+            val used = Store.setlistsLinkedTo(s.id).map { it.name }
+            if (used.isEmpty()) editPages(this, s)
+            else confirm("Ce document est utilisé dans : " + used.joinToString(", ") + ".\nLa modification s'y verra aussi (sauf pour les versions modifiées pour une setlist).", "Modifier") { editPages(this, s) }
+        }
+        add("✎  Renommer") { askText("Renommer", s.title, "OK") { s.title = it; Store.saveSong(s); refresh() } }
+        add("🗑  Supprimer") { deleteSongs(listOf(s)) }
+        add("🗜  Compresser (réduire la taille)") { compressSongs(listOf(s)) { refresh() } }
+        add("🔗  Partager") { Sharing.shareSongs(this, listOf(s)) }
+        add("★  Noter (appréciation du public)") { rate(listOf(s)) { refresh() } }
+        add("📺  Paroles pour la télé…") { Projection.openEditor(this, s) }
+        add("💡  Lumières (ambiances DMX)…") { Lights.openEditor(this, s) }
+        add(tempoMenuLabel(s)) { tempoFromMenu(s) }
+        add("🎸  Accordage et pédale Drop…") { Tuning.edit(this, s) { refresh() } }
+        AlertDialog.Builder(this).setTitle(s.title)
+            .setItems(items.map { it.first }.toTypedArray()) { _, w -> items[w].second() }
             .show()
     }
 
@@ -371,6 +366,7 @@ class LibraryActivity : Activity() {
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                 actionMode = mode
                 menu.add(0, 1, 0, "Tout sélectionner").setIcon(icon(R.drawable.ic_select_all)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
+                menu.add(0, 5, 0, "Durée").setIcon(icon(R.drawable.ic_timer, 0xFFFB923C.toInt())).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                 menu.add(0, 2, 0, "Renommer").setIcon(icon(R.drawable.ic_pencil)).setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
                 menu.add(0, 4, 0, "Tags").setIcon(icon(R.drawable.ic_tag)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                 menu.add(0, 3, 0, "Supprimer").setIcon(icon(R.drawable.ic_trash)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
@@ -383,7 +379,7 @@ class LibraryActivity : Activity() {
             }
 
             override fun onItemCheckedStateChanged(mode: ActionMode, position: Int, id: Long, checked: Boolean) {
-                mode.title = "${list.checkedItemCount} sélectionné(s)"
+                mode.title = list.checkedItemCount.let { if (isPhone) "$it" else "$it sélectionné(s)" } // téléphone : la place va aux icônes
                 mode.invalidate()
             }
 
@@ -396,6 +392,7 @@ class LibraryActivity : Activity() {
                         askText("Renommer", s.title, "OK") { s.title = it; Store.saveSong(s); refresh() }
                     }
                     3 -> if (sel.isNotEmpty()) deleteSongs(sel) { mode.finish() }
+                    5 -> if (sel.isNotEmpty()) SetTime.askAll(this@LibraryActivity, sel) { refresh() }
                     4 -> if (sel.isNotEmpty()) Tags.assignMany(this@LibraryActivity, sel) { mode.finish(); refresh() }
                 }
                 return true

@@ -408,6 +408,15 @@ fun Context.docRow(convert: View?, song: Song, onMenu: ((Song) -> Unit)?, thumbs
             setSpan(android.text.style.RelativeSizeSpan(0.8f), st, length, 0)
         }
     }
+        .let { t ->
+            val secs = SetTime.secs(this, song)
+            if (secs == 0) t else android.text.SpannableStringBuilder(t).apply {
+                val st = length
+                append("  ").append(SetTime.clock(secs))
+                setSpan(android.text.style.ForegroundColorSpan(0xFFFB923C.toInt()), st, length, 0)
+                setSpan(android.text.style.RelativeSizeSpan(0.8f), st, length, 0)
+            }
+        }
     fillTagLine(texts.getChildAt(1) as LinearLayout, Store.tagsOf(song.id))
     val tuning = Tuning.of(song)?.takeIf { !it.isDefault }
     (texts.getChildAt(2) as TextView).apply { visibility = if (tuning == null) View.GONE else View.VISIBLE; text = tuning?.let { "🎸 " + Tuning.label(it) } }

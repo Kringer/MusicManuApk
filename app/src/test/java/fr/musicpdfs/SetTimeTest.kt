@@ -91,10 +91,34 @@ class SetTimeTest {
         shot(dialog().window!!.decorView, "$name-liste"); press(AlertDialog.BUTTON_POSITIVE)
         for (m in 0..2) { app.getSharedPreferences("settings", 0).edit().putInt("setlist_view", m).commit()
             shot(Robolectric.buildActivity(SetlistActivity::class.java, Intent().putExtra(SetlistActivity.EXTRA_ID, sl.id)).setup().get().window.decorView, "$name-setlist$m") }
-        assertTrue(all(a.window.decorView).filterIsInstance<TextView>().any { it.text.toString() == if (app.isPhone) "1:03:44 +2" else "1:03:44 + 2 titres" })
+        assertTrue(all(a.window.decorView).filterIsInstance<TextView>().any { it.text.toString() == "Durée du set : 1:03:44 (2 titres sans durée)" })
     }
     @Test fun entryPhone() = entry("tel")
     @Test @Config(qualifiers = "w800dp-h1280dp-port-mdpi") fun entryTablet() = entry("tablette")
+
+    /** Bibliothèque : appui long puis ⏱, pour un ou plusieurs titres ; la setlist prend la même durée. */
+    private fun library(name: String) {
+        assertEquals("Durée du set : à indiquer", SetTime.totalLabel(app, sl.songIds))
+        val a = Robolectric.buildActivity(LibraryActivity::class.java).setup().get(); settle()
+        val list = all(a.window.decorView).filterIsInstance<android.widget.ListView>().first { it.isShown }
+        fun at(i: Int) = (0 until list.count).first { Store.sortedSongs()[it].id == "s$i" }
+        fun timer() { all(a.window.decorView).first { it.isShown && it.contentDescription == "Durée" }.performClick(); settle() }
+        list.setItemChecked(at(0), true); settle(); shot(a.window.decorView, "$name-selection"); timer()
+        assertNull(dialog().getButton(AlertDialog.BUTTON_NEUTRAL).takeIf { it.visibility == View.VISIBLE })
+        set(2, 30); press(AlertDialog.BUTTON_POSITIVE); assertEquals(150, SetTime.secs(app, song(0)))
+        // deux titres cochés : l'un après l'autre
+        list.setItemChecked(at(1), true); list.setItemChecked(at(2), true); settle(); timer()
+        set(1, 0); press(AlertDialog.BUTTON_NEUTRAL); set(1, 5); press(AlertDialog.BUTTON_POSITIVE)
+        assertEquals(125, SetTime.secs(app, song(1)) + SetTime.secs(app, song(2))); assertEquals(0, list.checkedItemCount)
+        shot(a.window.decorView, "$name-biblio")
+        LibraryActivity::class.java.getDeclaredMethod("actions", Song::class.java).apply { isAccessible = true }.invoke(a, song(0)); settle()
+        assertTrue(dialog().listView.getItemAtPosition(1).toString().contains("Durée du titre : 2:30")); shot(dialog().window!!.decorView, "$name-menu")
+        assertEquals("Durée du set : 4:35 (1 titre sans durée)", SetTime.totalLabel(app, sl.songIds))
+        shot(Robolectric.buildActivity(MainActivity::class.java).setup().get().window.decorView, "$name-setlists")
+        shot(Robolectric.buildActivity(SetlistActivity::class.java, Intent().putExtra(SetlistActivity.EXTRA_ID, sl.id)).setup().get().window.decorView, "$name-total")
+    }
+    @Test fun libraryPhone() = library("tel")
+    @Test @Config(qualifiers = "w800dp-h1280dp-port-mdpi") fun libraryTablet() = library("tablette")
 
     private fun reader(): ViewerActivity {
         val s = Robolectric.buildActivity(Activity::class.java).setup().get(); Stage.play(s, sl)

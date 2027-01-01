@@ -71,8 +71,8 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
   Clés `tempo_shape`, `tempo_blink`, `tempo_size`.
 - **Tempo au doigt** (v10.9, `TapTempo.kt`) : partout où un BPM est demandé, on tape le rythme. Un appui raté ne fausse pas le résultat, la zone bat
   ensuite au tempo trouvé pour le vérifier, et « ÷ 2 » / « × 2 » corrigent un temps sur deux.
-- **⏱ Temps restant du set** (`SetTime.kt`) : chaque titre peut avoir une durée (bouton ⏱ de la setlist, « Suivant » passe au titre d'après ; ou appui long
-  sur un titre, ou ⋮ dans la bibliothèque). Le bouton ⏱ montre le total ; « + 2 titres » : il reste des titres sans durée. En lecture d'une setlist, le coin en haut à
+- **⏱ Temps restant du set** (`SetTime.kt`) : chaque titre peut avoir une durée (ligne « Durée du set » de la setlist, « Suivant » passe au titre d'après ; ou appui long
+  sur un titre ; ou dans la bibliothèque : appui long puis ⏱, pour un ou plusieurs titres, ou ⋮). La ligne « Durée du set » montre le total et les titres sans durée. En lecture d'une setlist, le coin en haut à
   droite montre le temps restant du set et du titre (« titre +0:20 » : dépassé). Le chrono part d'un appui dessus ou à la première page tournée ; appui : pause,
   appui long : remise à zéro. Chaque titre garde son temps déjà joué si l'on revient en arrière. À masquer dans Réglages › Scène.
   Clés `time_song_<titre>` (secondes, sauvegardée avec la bibliothèque) et `reader_set_time`.
