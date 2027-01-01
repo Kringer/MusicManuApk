@@ -981,11 +981,11 @@ object Lights {
     }
 
     /** Envoie l'ambiance [id] (rien pour « ne rien changer » ou si les lumières sont désactivées). */
-    /** [instant] : sans fondu (bouton Noir, extinction). */
-    fun play(ctx: Context, id: String?, instant: Boolean = false) {
+    /** [instant] : sans fondu (bouton Noir, extinction). [since] : reprise d'une ambiance commencée à cet instant (elapsedRealtime). */
+    fun play(ctx: Context, id: String?, instant: Boolean = false, since: Long? = null) {
         if (!enabled(ctx)) return
         val l = look(ctx, id) ?: return
-        Output.play(ctx, l, instant)
+        Output.play(ctx, l, instant, since)
     }
 
     // ---------- Calcul des valeurs DMX ----------
@@ -1228,6 +1228,8 @@ object Lights {
         @Volatile private var scene: Look? = null
         private var sceneSig: String? = null
         private var start = 0L
+        /** Début de l'ambiance en cours (elapsedRealtime). */
+        val startedAt: Long get() = start
         private var seq = 0
         // copie des réglages (lus sur le thread principal)
         @Volatile private var target: String = "255.255.255.255"
@@ -1258,7 +1260,7 @@ object Lights {
         private var fadeStart = 0L
         @Volatile private var fadeMs = 0
 
-        @Synchronized fun play(ctx: Context, s: Look, instant: Boolean = false) {
+        @Synchronized fun play(ctx: Context, s: Look, instant: Boolean = false, since: Long? = null) {
             readSettings(ctx)
             val sig = s.signature()
             val old = scene
@@ -1267,10 +1269,10 @@ object Lights {
             // une autre (pas une simple retouche de la même) : fondu depuis l'ancienne, si réglé
             if (changed && old != null && !instant && fadeMs > 0 && old.id != s.id) {
                 prev = old; prevStart = start; fadeStart = SystemClock.elapsedRealtime()
-            } else if (changed && instant) prev = null
+            } else if (instant) prev = null // même si l'ambiance est déjà la bonne : un fondu en cours s'arrête net
             // copie : l'ambiance en cours de modification peut encore changer
             scene = if (s is Scene) s.copy() else s
-            if (changed) start = SystemClock.elapsedRealtime()
+            if (changed) start = since ?: SystemClock.elapsedRealtime()
             sceneSig = sig
             ensureThread()
             handler?.removeCallbacks(tick)

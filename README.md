@@ -362,7 +362,9 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   enregistré comme ambiance « à la suite » (et réouvrable pour la retoucher).
 - (v8.4) **Motif « à la suite »** (`chain`) : le LED par LED continue d'un appareil au suivant (barre de 6 puis 2 PAR = 8 LED).
   **🥁 Tempo par titre** (`dmx_bpm_<id>`, BPM ou tap ; aussi par le menu ⋮ de la bibliothèque et l'appui long d'une setlist) : clignotement, flash, respiration et chenillard calés sur le temps.
-  **⬛ Noir** toujours visible en bas du lecteur (réappui = retour à la lumière d'avant).
+  **⬛ Noir** toujours visible en bas du lecteur (réappui = retour à la lumière d'avant). Il a sa place à gauche, hors du
+  défilement des effets, et devient « 💡 Rallumer ». Il rend l'effet, le mode musique des barres et l'enchaînement (là où il
+  en serait) qu'il a coupés ; page tournée entre-temps : la lumière de la nouvelle page. « Éteint » dans la barre fait pareil.
 - (v8.3) **⏱ Durées du clignotement** : temps allumé / éteint en millisecondes pour le clignotement et le flash
   (`on_ms` / `off_ms`), sinon d'après la vitesse comme avant.
 - (v8.2) **🎵 Suit la musique** : effet d'ambiance réglé par le micro de la tablette (`Sound`, gain automatique, rien
