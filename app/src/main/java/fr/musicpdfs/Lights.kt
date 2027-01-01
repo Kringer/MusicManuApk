@@ -89,6 +89,10 @@ object Lights {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     fun enabled(ctx: Context) = prefs(ctx).getBoolean("dmx_on", false) && !ScreenMode.on(ctx)
+    /** « 👁 Démo » du lecteur ([StageDemo]) à l'écran : les lumières sont calculées même si l'envoi est désactivé ; rien ne part alors. */
+    @Volatile var demo = false
+    /** Les lumières jouent : pour de vrai, ou seulement dans la démo du lecteur. */
+    fun active(ctx: Context) = demo || enabled(ctx)
     fun setEnabled(ctx: Context, on: Boolean) {
         prefs(ctx).edit().putBoolean("dmx_on", on).apply()
         if (!on) Output.stop() else Output.reconfigure(ctx)
@@ -1014,10 +1018,10 @@ object Lights {
         scroll.post { chosen?.let { it.requestRectangleOnScreen(android.graphics.Rect(0, 0, it.width, it.height), true) } }
     }
 
-    /** Envoie l'ambiance [id] (rien pour « ne rien changer » ou si les lumières sont désactivées). */
+    /** Envoie l'ambiance [id] (rien pour « ne rien changer » ou si les lumières sont désactivées ; sans boîtier, la démo la joue à l'écran). */
     /** [instant] : sans fondu (bouton Noir, extinction). [since] : reprise d'une ambiance commencée à cet instant (elapsedRealtime). */
     fun play(ctx: Context, id: String?, instant: Boolean = false, since: Long? = null) {
-        if (!enabled(ctx)) return
+        if (!active(ctx)) return
         val l = look(ctx, id) ?: return
         Output.play(ctx, l, instant, since)
     }
@@ -1272,6 +1276,15 @@ object Lights {
         @Volatile private var universe = 0
         @Volatile private var rig: Rig = buildRig(emptyList(), 0)
         @Volatile private var master = 100
+        /** Faux : tout est calculé pour la démo du lecteur, mais aucun paquet ne part. */
+        @Volatile private var sending = false
+
+        /** Ce qui vient d'être calculé pour les projecteurs : le même contenu que les paquets envoyés. */
+        class Shown(val look: Look, val rig: Rig, val frames: Map<Int, ByteArray>)
+        /** Reçoit chaque trame, sur le fil d'envoi (démo du lecteur). null : personne ne regarde. */
+        @Volatile var watcher: ((Shown) -> Unit)? = null
+        /** Recalcule tout de suite l'ambiance en cours (une ambiance fixe ne l'est qu'une fois par seconde). */
+        @Synchronized fun refresh() { if (scene != null) { handler?.removeCallbacks(tick); handler?.post(tick) } }
         @Volatile var lastError: String? = null; private set
         @Volatile var bpm = 0; private set
         /** Instant d'un temps (elapsedRealtime). */
@@ -1332,7 +1345,7 @@ object Lights {
         @Synchronized fun reconfigure(ctx: Context) {
             readSettings(ctx)
             val cur = scene ?: return
-            if (!Lights.enabled(ctx)) { stop(); return }
+            if (!Lights.active(ctx)) { stop(); return }
             scene = Lights.look(ctx, cur.id) ?: cur
             handler?.removeCallbacks(tick)
             handler?.post(tick)
@@ -1354,7 +1367,7 @@ object Lights {
         }
 
         private fun readSettings(ctx: Context) {
-            appCtx = ctx.applicationContext
+            appCtx = ctx.applicationContext; sending = Lights.enabled(ctx)
             target = Lights.ip(ctx); universe = Lights.universe(ctx); rig = Lights.rig(ctx); master = Lights.master(ctx); fadeMs = Lights.fadeMs(ctx)
         }
 
@@ -1376,8 +1389,7 @@ object Lights {
         private fun send(s: Look) {
             try {
                 val ctx = appCtx ?: return
-                val sock = sockets.get() ?: openSocket(ctx).also { sockets.set(it) }
-                if (resolvedFor != target) { resolved = InetAddress.getByName(target); resolvedFor = target }
+                val rig = rig
                 val now = SystemClock.elapsedRealtime()
                 val t = (now - start) / 1000.0
                 val b = bpm
@@ -1395,6 +1407,11 @@ object Lights {
                         }
                     }
                 }
+                // la démo ne doit jamais gêner l'envoi
+                try { watcher?.invoke(Shown(s, rig, frames)) } catch (e: Exception) {}
+                if (!sending) { lastError = null; return }
+                val sock = sockets.get() ?: openSocket(ctx).also { sockets.set(it) }
+                if (resolvedFor != target) { resolved = InetAddress.getByName(target); resolvedFor = target }
                 for ((u, data) in frames.toSortedMap()) {
                     seq = if (seq >= 255) 1 else seq + 1
                     val p = artDmx(u, seq, data)

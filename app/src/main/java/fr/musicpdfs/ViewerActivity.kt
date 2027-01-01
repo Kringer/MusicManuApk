@@ -140,6 +140,11 @@ class ViewerActivity : Activity() {
         }
     }
     private val foldTuning = Runnable { foldTuning() }
+    /** « 👁 Démo lumières » : au-dessus de la page, et les lumières derrière les paroles. */
+    private lateinit var demoBar: StageDemoBar
+    private lateinit var wash: WashView
+    /** Sans boîtier : ce que la démo jouait quand on a quitté l'écran, et depuis quand. */
+    private var demoHeld: Pair<String, Long>? = null
     private lateinit var info: TextView
     private val hideInfo = Runnable { info.animate().alpha(0f).setDuration(400) }
     /** « Suivant : … », discret sur toutes les pages d'un titre, mis en avant (▶, bord rouge) sur la dernière. */
@@ -250,6 +255,8 @@ class ViewerActivity : Activity() {
             setPadding(dp(20), dp(20), dp(20), dp(20))
         }
         root.addView(tuneSheet, root.indexOfChild(image) + 1, FrameLayout.LayoutParams(-1, -1))
+        wash = WashView(this).apply { visibility = View.GONE }
+        root.addView(wash, root.indexOfChild(tuneSheet) + 1, FrameLayout.LayoutParams(-1, -1))
         tunePill = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END; visibility = View.GONE }
         tempoBadge = TempoBadge(this)
         root.addView(tempoBadge, FrameLayout.LayoutParams(-1, -1))
@@ -305,7 +312,13 @@ class ViewerActivity : Activity() {
         root.addView(tuneCard, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(64); leftMargin = dp(12); rightMargin = dp(12) })
         nav = buildNavPanel()
         root.addView(nav, FrameLayout.LayoutParams(-1, -1))
-        setContentView(root)
+        // la démo prend sa place en haut : la page et tout ce qui est posé dessus se réduisent, rien n'est caché
+        demoBar = StageDemoBar(this, wash, { applyDark() }) { setDemo(false) }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
+            addView(demoBar, LinearLayout.LayoutParams(-1, -2))
+            addView(root, LinearLayout.LayoutParams(-1, 0, 1f))
+        })
 
         // Appui court : page suivante / précédente. Glisser : idem. Appui long : menu de navigation.
         val gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
@@ -394,6 +407,7 @@ class ViewerActivity : Activity() {
         super.onConfigurationChanged(newConfig)
         // Rotation : on redessine à la nouvelle taille (et 2 pages côte à côte en paysage)
         redraw()
+        demoBar.arrange()
         buildDots()
         if (sheet != NO_SHEET) openSheet(sheet, blink = false)
     }
@@ -930,7 +944,7 @@ class ViewerActivity : Activity() {
         val bpm = if (mark == null) 0 else PageTempo.bpm(this, song, mark)
         if (mark == null || bpm <= 0) { tempoBadge.close(); placeTempo(); return }
         // au même tempo que les lumières : elles et la pastille tombent ensemble
-        tempoBadge.open(bpm, if (origin >= 0) origin else if (Lights.enabled(this) && Lights.Output.bpm == bpm) Lights.Output.beatOrigin
+        tempoBadge.open(bpm, if (origin >= 0) origin else if (Lights.active(this) && Lights.Output.bpm == bpm) Lights.Output.beatOrigin
             else android.os.SystemClock.elapsedRealtime())
         placeTempo()
         if (mark.secs != PageTempo.ALWAYS) main.postDelayed(hideTempo, mark.secs * 1000L)
@@ -1066,12 +1080,15 @@ class ViewerActivity : Activity() {
     private var dark = true
 
     private var lockButton: android.widget.Button? = null
+    private var demoButton: android.widget.Button? = null
     private var cropButton: android.widget.Button? = null
     private var twoButton: android.widget.Button? = null
 
     private fun refreshLockButton() {
         lockButton?.text = if (touchLocked) "🔓 Déverrouiller" else "🔒 Verrouiller le tactile"
     }
+
+    private fun refreshDemoButton() { demoButton?.text = if (StageDemo.on) "👁 Fermer la démo" else "👁 Démo lumières" }
 
     private fun refreshViewButtons() {
         cropButton?.text = (if (crop) "✅" else "⬜") + " Rogner les marges"
@@ -1105,6 +1122,7 @@ class ViewerActivity : Activity() {
     /** Mode sombre : fond noir, texte blanc ; les couleurs gardent leur teinte (surlignage, logos). */
     private fun applyDark() {
         image.colorFilter = if (dark && current !in ownColors) darkFilter() else null
+        if (::wash.isInitialized) wash.dark = dark
     }
 
     private fun buildNavPanel(): FrameLayout {
@@ -1158,8 +1176,13 @@ class ViewerActivity : Activity() {
         panel.addView(actionButton("📺  Télé / projecteur (paroles pour le public)…") { projectorDialog() }.apply { minHeight = dp(44) },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Lumières (ambiances DMX / Art-Net)
-        panel.addView(actionButton("💡  Lumières (ambiance de cette page)…") { lightsDialog() }.apply { minHeight = dp(44) },
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        demoButton = actionButton("") { setDemo(!StageDemo.on); closeNav() }.apply { minHeight = dp(44) }
+        refreshDemoButton()
+        panel.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(actionButton("💡 Lumières…") { lightsDialog() }.apply { minHeight = dp(44) }, LinearLayout.LayoutParams(0, -1, 1f))
+            addView(demoButton, LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = dp(8) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Accordage et pédale Drop du titre / piste à lancer à la pédale de sons
         panel.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1309,6 +1332,7 @@ class ViewerActivity : Activity() {
         super.onStart()
         tvVisible = true
         refreshTime()
+        if (StageDemo.on) startDemo()
         if (Tv.enabled(this)) Tv.keepWifiAwake(this, true)
         projector.start()
     }
@@ -1327,6 +1351,7 @@ class ViewerActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        if (StageDemo.on) stopDemo(hold = true)
         projector.stop()
         tvVisible = false
         main.removeCallbacks(timeTick)
@@ -1526,7 +1551,7 @@ class ViewerActivity : Activity() {
     private var lightPage = -1
 
     private fun refreshLights() {
-        if (!Lights.enabled(this) || pages.isEmpty() || current >= pages.size) return
+        if (!Lights.active(this) || pages.isEmpty() || current >= pages.size) return
         val ref = pages[current]
         val cfg = lightConfig(ref.song) ?: return
         // tempo du titre (les effets tombent sur le temps) ; repart au premier temps quand on change de titre
@@ -1544,6 +1569,40 @@ class ViewerActivity : Activity() {
         if (fxActive != null) { if (id != Lights.KEEP) fxBefore = id; return }
         Lights.play(this, id)
         highlightDots()
+    }
+
+    // ---------- Démo : les lumières dessinées sur la page ----------
+
+    private fun setDemo(on: Boolean) {
+        if (on == StageDemo.on) return
+        StageDemo.on = on
+        refreshDemoButton()
+        if (on) startDemo() else stopDemo(hold = false)
+        buildDots()
+    }
+
+    private fun startDemo() {
+        Lights.demo = true
+        demoBar.open()
+        // retour d'un autre écran : la même lumière, là où elle en serait
+        if (Lights.Output.currentId == null) demoHeld?.let { Lights.play(this, it.first, instant = true, since = it.second) }
+        demoHeld = null
+        if (Lights.enabled(this)) return // les lumières jouent déjà : il n'y a qu'à les regarder
+        refreshLights()
+    }
+
+    /** [hold] : le lecteur n'est plus à l'écran ; sans envoi, rien ne doit tourner derrière (calcul, micro). */
+    private fun stopDemo(hold: Boolean) {
+        Lights.demo = false
+        demoBar.close()
+        if (Lights.enabled(this)) return
+        demoHeld = if (hold) Lights.Output.currentId?.let { it to Lights.Output.startedAt } else null
+        Lights.Output.stop()
+        if (hold) return
+        // plus de démo et pas d'envoi : plus de lumières du tout, comme avant
+        if (Lights.autoAll || Lights.autoDevices.isNotEmpty()) Lights.setAuto(this, false)
+        Lights.Output.setTempo(0); tempoSong = null
+        lightManual = false; lightAuto = null; lightPage = -1; lightProgram = false; blackFrom = null
     }
 
     // ---------- Barre repliable et boutons d'effet ----------
@@ -1580,7 +1639,7 @@ class ViewerActivity : Activity() {
     /** Boutons d'effet de la setlist (ou de la bibliothèque), toujours visibles en bas. */
     private fun buildFxBar() {
         fxBar.removeAllViews()
-        if (!Lights.enabled(this)) { fxBar.visibility = View.GONE; blackButton.visibility = View.GONE; fadeButton.visibility = View.GONE; fxActive = null; fxBefore = null; fxUnder = null; return }
+        if (!Lights.active(this)) { fxBar.visibility = View.GONE; blackButton.visibility = View.GONE; fadeButton.visibility = View.GONE; fxActive = null; fxBefore = null; fxUnder = null; return }
         fun add(key: String, label: String, click: () -> Unit) = fxButton(label, click).also {
             it.tag = key
             fxBar.addView(it, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4); rightMargin = dp(4) })
@@ -1663,7 +1722,7 @@ class ViewerActivity : Activity() {
      * (voir [Lights.render]) sans oublier qu'elles l'étaient : elles le retrouvent en rallumant.
      */
     private fun toggleFx(id: String) {
-        if (!Lights.enabled(this)) return
+        if (!Lights.active(this)) return
         // toujours sans fondu, sauf « 🌘 Fondu » qui a le sien
         if (fxActive == id) {
             val under = fxUnder
@@ -1715,7 +1774,7 @@ class ViewerActivity : Activity() {
         if (!::lightMark.isInitialized) return
         val ref = pages.getOrNull(current)
         val cfg = ref?.let { lightConfig(it.song) }
-        if (!Lights.enabled(this) || ref == null || cfg == null) { lightMark.visibility = View.GONE; return }
+        if (!Lights.active(this) || ref == null || cfg == null) { lightMark.visibility = View.GONE; return }
         val here = cfg.pages[ref.page]
         when {
             here != null -> {
@@ -1774,7 +1833,7 @@ class ViewerActivity : Activity() {
     }
 
     private fun setLightProgram(on: Boolean) {
-        if (on && !Lights.enabled(this)) { flashInfo("Activez d'abord l'envoi aux lumières (⚙ Réglages des lumières)."); return }
+        if (on && !Lights.active(this)) { flashInfo("Activez d'abord l'envoi aux lumières (⚙ Réglages des lumières), ou la démo (👁)."); return }
         lightProgram = on
         buildDots()
         refreshLightMark()
@@ -1847,7 +1906,7 @@ class ViewerActivity : Activity() {
         val mode = Lights.dotsMode(this)
         // en mode programmation, les pastilles s'affichent même si elles sont masquées d'habitude
         buildFxBar()
-        if (!Lights.enabled(this) || (mode == Lights.DOTS_OFF && !lightProgram)) { dotsBox.visibility = View.GONE; refreshLightMark(); return }
+        if (!Lights.active(this) || (mode == Lights.DOTS_OFF && !lightProgram)) { dotsBox.visibility = View.GONE; refreshLightMark(); return }
         val toolsH = if (isPhone) 40 else 46
         val off = iconButton("Éteint", R.drawable.ic_power) { tapLight(Lights.OFF) }.apply { setOnLongClickListener { setPageLight(Lights.OFF); true } }
         dotsOff = off
@@ -1925,6 +1984,7 @@ class ViewerActivity : Activity() {
         box.addView(subText().apply {
             setTextColor(TEXT_COLOR)
             text = when {
+                !Lights.enabled(this@ViewerActivity) && StageDemo.on -> "👁 Démo : rien n'est envoyé aux projecteurs (envoi désactivé). En cours : " + (Lights.Output.currentName ?: "aucune lumière")
                 !Lights.enabled(this@ViewerActivity) -> "Envoi aux lumières désactivé (« ⚙ Réglages des lumières » pour l'activer). Les ambiances choisies sont tout de même enregistrées."
                 Lights.Output.lastError != null -> "⚠ Envoi impossible : ${Lights.Output.lastError}\nLa tablette est-elle connectée au Wi-Fi du boîtier ?"
                 else -> "✅ Ambiance en cours : " + (Lights.Output.currentName ?: "aucune envoyée")
@@ -1954,6 +2014,7 @@ class ViewerActivity : Activity() {
             add("⚡  Boutons d'effet en bas (" + (if (setlistId != null) "pour cette setlist" else "lecture depuis la bibliothèque") + ")…") { chooseFxButtons() }
             add("💡  Lumières de « ${song.title} » (toutes les pages)…") { closeNav(); Lights.openEditor(this, song, setlistId) }
         }
+        add(if (StageDemo.on) "👁  Fermer la démo des lumières" else "👁  Démo : voir les projecteurs sur la page, même sans boîtier") { closeNav(); setDemo(!StageDemo.on) }
         add("⏹  Éteindre les lumières maintenant") { if (!isBlack) toggleFx(Lights.OFF) }
         add("🌘  Durée du bouton « Fondu » au noir : " + Lights.FADE_OUTS[Lights.fadeOut(this)]!! / 1000 + " s…") { chooseFadeOut() }
         add("⚙  Réglages des lumières (boîtier, ambiances)…") { closeNav(); startActivity(Intent(this, LightsActivity::class.java)) }

@@ -313,6 +313,13 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   gauche signale les pages qui changent la lumière (appui long dessus : enlever ce changement).
   (v7.5) La rangée est **repliable** : poignée ≡ (glisser vers le bas pour l'ouvrir, vers le haut pour la fermer ;
   clé `dmx_bar_open`). Repère des pages en haut à gauche.
+- **👁 Démo lumières** (v11.4, `StageDemo.kt`) : appui long dans le lecteur › « 👁 Démo lumières ». Les projecteurs du montage (rangés de gauche à
+  droite comme dans « Appareils ») s'affichent et jouent en temps réel ce que le boîtier reçoit ou recevrait : couleurs, effets, scénarios,
+  enchaînements, fondus, Noir, intensité générale. Marche sans boîtier, et avec l'envoi désactivé (rien ne part, pastilles et boutons restent
+  utilisables). Au choix : en bandeau au-dessus de la page, qui se réduit, ou derrière les paroles (clé locale `light_demo_behind`). Coupée au
+  départ et à chaque redémarrage de l'app ; ✕ pour fermer. Le public ne la voit pas. Ce qu'elle ne sait pas montrer : le mode musique propre à
+  un appareil (« auto », violet fixe). « Suit la musique » réagit au micro de la tablette, ou reste fixe s'il n'est pas autorisé.
+  Les trames viennent de `Lights.Output.watcher`, juste avant l'envoi.
 - **Boutons d'effet** (v7.5, clé `dmx_fx_<setlist>` ou `dmx_fx__lib`) : choisis par setlist (« ⚡ Effets » dans la rangée),
   toujours visibles en bas du lecteur. Appui : l'effet passe par-dessus ; réappui : retour à la lumière d'avant, ou à celle
   de la page si elle a changé entre-temps.
