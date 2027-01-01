@@ -5,7 +5,6 @@ import android.os.Handler
 import android.os.Looper
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
-import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.File
 import java.text.Normalizer
 import java.util.concurrent.Executors
@@ -59,7 +58,7 @@ object TextIndex {
     private fun extract(f: File): List<String> {
         val doc = PDDocument.load(f)
         try {
-            val stripper = PDFTextStripper()
+            val stripper = PageCut.Stripper()
             val out = ArrayList<String>()
             for (p in 1..doc.numberOfPages) {
                 stripper.startPage = p

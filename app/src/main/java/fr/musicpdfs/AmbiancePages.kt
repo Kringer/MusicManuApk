@@ -114,10 +114,12 @@ object AmbiancePages {
 
     /**
      * Les pages de [song] viennent d'être réécrites dans [target] (le même, ou sa copie). [pages] : document et rang d'où vient
-     * chaque page (null : hors bibliothèque). Lumières, images, textes et tempo suivent leurs pages ; une page d'ambiance ajoutée apporte sa lumière.
+     * chaque page (null : hors bibliothèque ; deux fois le même rang à la suite : une page coupée en deux). Lumières, images, textes et tempo suivent leurs pages ; une page d'ambiance ajoutée apporte sa lumière.
      */
     fun afterEdit(ctx: Context, song: Song, target: Song, pages: List<Pair<Song?, Int>>) {
         val order = pages.map { (s, p) -> p.takeIf { s?.id == song.id } }
+        // page coupée : ce qui part en y arrivant (lumière, image, tempo de quelques secondes) ne repart pas au milieu
+        val starts = order.mapIndexed { i, p -> p.takeIf { i == 0 || p != order[i - 1] } }
         val mine = of(song)
         val added = HashMap<Int, String>()
         val marks = HashSet<Int>()
@@ -128,20 +130,20 @@ object AmbiancePages {
             }
         }
         fun lights(c: Lights.Config): Lights.Config = Lights.Config(c.song).apply {
-            this.pages.putAll(remap(c.pages, order, true, mine)); this.pages.putAll(added)
+            this.pages.putAll(remap(c.pages, starts, true, mine)); this.pages.putAll(added)
         }
         // tout lire avant d'écrire : une version de setlist part des réglages de l'original
         val base = Lights.configFor(ctx, song)
         val lib = lights(base)
         val proj = Projection.configFor(ctx, song)
-        val tempo = remap(PageTempo.of(song), order, false)
+        val tempo = remap(PageTempo.of(song), order, false).filter { (i, m) -> m.secs == PageTempo.ALWAYS || starts[i] != null }
         val sets = if (target.id != song.id) emptyList() else Store.setlists.filter { Lights.hasSetlistConfig(ctx, it.id, song.id) }
             .map { it.id to lights(Lights.configFor(ctx, song, it.id)) }
         if (lib.isEmpty() && !base.isEmpty() && target.origin != null) lib.song = Lights.defaultScene(ctx)
         Lights.save(ctx, target.id, lib)
         for ((sl, c) in sets) Lights.saveFor(ctx, target, sl, c)
         Projection.save(ctx, target.id, Projection.Config(proj.bg).apply {
-            pageBg.putAll(remap(proj.pageBg, order, true, mine)); pageText.putAll(remap(proj.pageText, order, false)); pageSecs.putAll(remap(proj.pageSecs, order, false))
+            pageBg.putAll(remap(proj.pageBg, starts, true, mine)); pageText.putAll(remap(proj.pageText, order, false)); pageSecs.putAll(remap(proj.pageSecs, order, false))
         })
         PageTempo.save(target, tempo)
         if (target.id != song.id) Tuning.inherit(song, target)

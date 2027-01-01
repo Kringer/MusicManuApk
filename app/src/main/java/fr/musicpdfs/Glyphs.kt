@@ -30,7 +30,7 @@ object Glyphs {
 
     /** Symbole : icône et couleur (0 = celle du texte). */
     private val MAP: Map<String, Pair<Int, Int>> = mapOf(
-        "＋" to (R.drawable.ic_plus to 0), "✕" to (R.drawable.ic_close to 0), "✓" to (R.drawable.ic_check to 0),
+        "＋" to (R.drawable.ic_plus to 0), "✕" to (R.drawable.ic_close to 0), "✓" to (R.drawable.ic_check to 0), "✂" to (R.drawable.ic_cut to 0),
         "▶" to (R.drawable.ic_play to 0), "≡" to (R.drawable.ic_drag to 0), "⋮" to (R.drawable.ic_kebab to 0),
         "▾" to (R.drawable.ic_down to 0), "⚙" to (R.drawable.ic_cog to 0),
         "▦" to (R.drawable.ic_grid to 0), "☰" to (R.drawable.ic_rows to 0), "▤" to (R.drawable.ic_groups to 0),

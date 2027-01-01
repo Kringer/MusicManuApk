@@ -37,6 +37,9 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
    « Ajouter des pages » : depuis la tablette (PDF ou image), depuis la bibliothèque (v11.2, `DocPicker.kt` : groupes à
    déplier, par type ou par tag, avec recherche), ou « Créer une page de texte » (ex : « Fin du titre »), placée où l'on
    veut et propre à ce document : elle n'entre pas dans la bibliothèque.
+   ✂ sur une page la **coupe en deux** (`PageCut.kt`) : on place la ligne au doigt, elle s'arrête entre deux lignes de texte ; le haut
+   reste, le bas va sur une nouvelle page juste après. Chaque moitié est recentrée et agrandie (1,6 fois au plus). Le texte reste du
+   texte ; lumières, tempo et textes du public des pages suivantes se décalent. Un morceau peut être recoupé.
    « Enregistrer » remplace le PDF (le texte des pages est conservé) ; le menu propose aussi
    « Enregistrer une copie ».
 5. **Exporter PDF** : crée un vrai fichier PDF fusionné, enregistré où vous voulez.
