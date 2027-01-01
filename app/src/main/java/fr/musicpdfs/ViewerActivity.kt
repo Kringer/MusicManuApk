@@ -129,7 +129,7 @@ class ViewerActivity : Activity() {
     private val foldTuning = Runnable { foldTuning() }
     private lateinit var info: TextView
     private val hideInfo = Runnable { info.animate().alpha(0f).setDuration(400) }
-    /** Bandeau « Suivant : … » sur la dernière page d'un titre. */
+    /** « Suivant : … », discret sur toutes les pages d'un titre, mis en avant (▶, bord rouge) sur la dernière. */
     private lateinit var nextInfo: TextView
     private lateinit var nextTodo: LinearLayout
     /** Temps restant du set (setlist dont les titres ont une durée) ; null : rien à afficher. */
@@ -202,12 +202,9 @@ class ViewerActivity : Activity() {
             text = "Chargement…"
         }
         nextInfo = TextView(this).apply {
-            setTextColor(Color.WHITE)
-            background = roundRect(0xC0000000.toInt(), 0x99E53935.toInt(), 10, 1)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setPadding(dp(10), dp(4), dp(10), dp(4))
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-            maxWidth = resources.displayMetrics.widthPixels / 2
             visibility = View.GONE
         }
         val root = FrameLayout(this).apply {
@@ -349,10 +346,11 @@ class ViewerActivity : Activity() {
                 pages.addAll(loadedPages)
                 for (i in titles.indices) songFirst.add(pages.indexOfFirst { it.song == i })
                 songsShown.forEachIndexed { i, s -> AmbiancePages.of(s).let { if (it.isNotEmpty()) ambiances[i] = it } }
+                songsShown.forEachIndexed { i, s -> if (AmbiancePages.isAmbiance(s)) onlyAmbiance.add(i) }
                 spreads = AmbiancePages.spreadStarts(pages.mapIndexed { i, r -> i == 0 || pages[i - 1].song != r.song }, pages.map { isAmbiance(it) })
                 if (pages.isEmpty()) { toast("Aucune page à afficher."); finish(); return@post }
                 if (setlistId != null && resumeKey == "setlist_$setlistId" && Stage.showTime(this))
-                    setClock = SetClock(songsShown.map { if (AmbiancePages.isAmbiance(it)) -1 else SetTime.secs(this, it) }).takeIf { it.useful }
+                    setClock = SetClock(songsShown.mapIndexed { i, s -> if (i in onlyAmbiance) -1 else SetTime.secs(this, s) }).takeIf { it.useful }
                 // Lecture depuis un titre de la setlist : les titres d'avant restent accessibles
                 val startLoaded = loadedFrom.indexOfFirst { it >= startSong }
                 val start = songFirst.getOrNull(startLoaded)?.takeIf { it >= 0 } ?: 0
@@ -407,6 +405,8 @@ class ViewerActivity : Activity() {
     /** Page de gauche de chaque double page, et pages d'ambiance de chaque titre. */
     private var spreads = IntArray(0)
     private val ambiances = HashMap<Int, Set<Int>>()
+    /** Éléments de la setlist qui ne sont qu'une page d'ambiance : pas des titres à annoncer. */
+    private val onlyAmbiance = HashSet<Int>()
     private fun isAmbiance(ref: PageRef) = ref.page in ambiances[ref.song].orEmpty()
     /** Pages à montrer avec leurs vraies couleurs, même en mode sombre. */
     private val ownColors = HashSet<Int>()
@@ -460,17 +460,24 @@ class ViewerActivity : Activity() {
         Stage.saveResume(this, resumeKey, songsShown[ref.song].id, ref.page, ref.song)
     }
 
-    /** Dernière page d'un titre : on annonce le suivant, et ce qu'il faudra changer sur la guitare et la pédale. */
+    /** Le prochain titre à jouer, sur toutes les pages ; sur la dernière, aussi ce qu'il faudra changer sur la guitare et la pédale. */
     private fun refreshNext() {
         val e = spreadEnd(current)
         val nextSong = pages.getOrNull(e + 1)?.song?.takeIf { it != pages[e].song }
-        val title = if (nextSong != null && Stage.showNext(this)) "▶ Suivant : ${nextSong + 1}. ${titles[nextSong]}" else null
+        val announced = if (Stage.showNext(this)) (pages[e].song + 1 until titles.size).firstOrNull { it !in onlyAmbiance } else null
+        val last = nextSong != null
         // une page d'ambiance ou une pause ne demande rien : on regarde le prochain titre à jouer ;
         // une page « après » va déjà dire ce qu'il faut remettre
         val todo = if (nextSong == null || undoActions().isNotEmpty()) emptyList()
             else nextTuning(nextSong)?.let { Tuning.actions(tuneNow, it) } ?: emptyList()
-        nextInfo.text = title ?: ""
-        nextInfo.visibility = if (title == null || sheet != NO_SHEET) View.GONE else View.VISIBLE
+        nextInfo.text = announced?.let { (if (last) "▶ " else "") + "Suivant : ${it + 1}. ${titles[it]}" } ?: ""
+        nextInfo.setTextColor(if (last) Color.WHITE else 0xFFCCCCCC.toInt())
+        nextInfo.background = roundRect(0xC0000000.toInt(), if (last) 0xFFE53935.toInt() else 0xFF777777.toInt(), 10, 1)
+        // chacun sa moitié d'écran : le repère des lumières, à gauche, passe à la ligne au lieu de se glisser dessous
+        val half = resources.displayMetrics.widthPixels / 2
+        nextInfo.maxWidth = half
+        lightMark.maxWidth = half - dp(24)
+        nextInfo.visibility = if (announced == null || sheet != NO_SHEET) View.GONE else View.VISIBLE
         nextTodo.removeAllViews()
         for (x in todo) nextTodo.addView(TextView(this).apply {
             text = Glyphs.of(context, "Ensuite  ${x.gear.title}\n${x.text}", mono = true)
@@ -938,12 +945,24 @@ class ViewerActivity : Activity() {
         refreshTime()
     }
 
-    /** Barre des lumières ouverte en haut : le coin passe dessous. */
+    /** Barre des lumières ouverte en haut : le coin passe dessous ; repliée, il passe sous sa poignée ≡ s'il est trop large pour tenir à côté. */
     private fun placeTopRight() {
-        val open = dotsBox.visibility == View.VISIBLE && dotsPanel.visibility == View.VISIBLE && Lights.dotsMode(this) != Lights.DOTS_BOTTOM
-        val top = if (open) dotsBox.top + dotsPanel.bottom + dp(4) else dp(8)
+        val bar = dotsBox.visibility == View.VISIBLE && Lights.dotsMode(this) != Lights.DOTS_BOTTOM
+        val open = bar && dotsPanel.visibility == View.VISIBLE
+        val beside = (topRight.parent as View).width - dotsBox.left - dotsHandle.right - dp(12)
+        val corner = if (timeView.visibility == View.VISIBLE) timeView.width else topRight.width
+        val top = when {
+            open -> dotsBox.top + dotsPanel.bottom + dp(4)
+            bar && corner > beside -> dotsBox.top + dotsHandle.bottom + dp(4)
+            else -> dp(8)
+        }
         val lp = topRight.layoutParams as FrameLayout.LayoutParams
         if (lp.topMargin != top) { lp.topMargin = top; topRight.layoutParams = lp }
+        // « Ensuite… » est plus large que sa moitié d'écran : il passe sous le repère des lumières
+        val mark = if (lightMark.visibility == View.VISIBLE) lightMark.bottom + dp(6) else 0
+        val above = when { nextInfo.visibility == View.VISIBLE -> nextInfo.bottom; timeView.visibility == View.VISIBLE -> timeView.bottom + dp(6); else -> 0 }
+        val gap = maxOf(0, mark - top - above - dp(6))
+        if (nextTodo.paddingTop != gap) nextTodo.setPadding(0, gap, 0, 0)
         // l'alerte d'accordage passe sous le chrono et l'annonce du titre suivant
         val under = if (timeView.visibility == View.VISIBLE || nextInfo.visibility == View.VISIBLE || nextTodo.visibility == View.VISIBLE) top + topRight.height + dp(8) else 0
         val card = tuneCard.layoutParams as FrameLayout.LayoutParams
@@ -1798,7 +1817,7 @@ class ViewerActivity : Activity() {
         // toute la barre tient à peu près dans la moitié de l'écran ; au-delà, les pastilles défilent sous les onglets
         val maxH = maxOf(dp(84), resources.displayMetrics.heightPixels / 2 - dp(toolsH + (if (isPhone) 54 else 62) + 41))
         val tabs = Lights.dotTabs(this)
-        val where = "« Mettre en pastille dans le lecteur » (menu ⋮ de l'écran Lumières)."
+        val where = "cochez la case devant son nom, dans l'écran Lumières."
         val pages = listOf(dotsPage(tabs[0], "Aucune ambiance ici. Pour en ajouter : $where", maxH),
             dotsPage(tabs[1], "Aucun scénario ici. Pour en ajouter : $where", maxH),
             dotsPage(tabs[2], "Aucun enchaînement ici. Pour en ajouter : $where", maxH))

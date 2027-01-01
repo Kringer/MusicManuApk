@@ -201,7 +201,7 @@ class LightsActivity : Activity() {
             "Scénarios et enchaînements se choisissent comme une ambiance.",
             "« Remettre les modèles » rajoute les scénarios et enchaînements tout prêts que vous avez supprimés, et adapte ces scénarios si vous avez changé d'appareils. Les vôtres ne changent pas.",
             "Fondu : la lumière passe en douceur d'une ambiance à l'autre. Les boutons d'effet et ⬛ Noir restent instantanés. « 🌘 Fondu au noir » baisse tout en 1 ou 2 s, quel que soit ce réglage.",
-            "Pastilles : ronds de couleur dans le lecteur, un appui lance l'ambiance jusqu'à la prochaine page qui en change. Cochez « Pastille dans le lecteur » dans chaque ambiance (ou ⋮).",
+            "Pastilles : ronds de couleur dans le lecteur, un appui lance l'ambiance jusqu'à la prochaine page qui en change. Cochez la case devant chaque ambiance, scénario ou enchaînement à y montrer ; la case du haut les coche ou décoche tous.",
             "Ambiance par défaut : « Ne rien changer » garde celle du titre précédent."))
     }
 
@@ -1158,20 +1158,62 @@ class LightsActivity : Activity() {
 
     private fun swatch(id: String) = View(this).apply { background = Lights.swatch(context, id) }
 
-    /** Une ligne des listes : couleurs, nom, résumé, ▶ et ⋮. */
-    private fun lookRow(list: LinearLayout, id: String, name: String, sub: String, dot: Boolean, onOpen: () -> Unit, onMenu: (View) -> Unit) {
+    /** Case « dans le lecteur » d'une ligne. La liste n'est pas refaite : on peut en cocher plusieurs à la suite sans que l'écran bouge. */
+    private fun dotBox(tab: Int, id: String, name: String, dot: Boolean, onDot: (Boolean) -> Unit) = CheckBox(this).apply {
+        isChecked = dot; contentDescription = "Afficher « $name » dans le lecteur"
+        setOnCheckedChangeListener { _, c -> onDot(c); Lights.setDots(context, tab, c, id); showDotCount(tab) }
+    }
+
+    /** En haut de chaque liste : combien sont cochées, et une case pour toutes. */
+    private val dotHeads = arrayOfNulls<Pair<CheckBox, TextView>>(3)
+    private fun dotHead(list: LinearLayout, tab: Int) {
+        val all = CheckBox(this).apply { contentDescription = "Tout cocher ou tout décocher"; isClickable = false; isFocusable = false }
+        val count = subText().apply { textSize = 13f }
+        dotHeads[tab] = all to count
+        list.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, dp(4), 0); minimumHeight = dp(48)
+            isClickable = true; isFocusable = true; setOnClickListener { toggleAllDots(tab) }
+            addView(all, LinearLayout.LayoutParams(dp(40), dp(44)))
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(4), 0, 0, 0)
+                addView(titleText(14f).apply { text = "Afficher dans le lecteur" }); addView(count)
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
+        showDotCount(tab)
+    }
+    private fun showDotCount(tab: Int) {
+        val (all, count) = dotHeads[tab] ?: return
+        val dots = Lights.dotStates(this, tab); val n = dots.count { it }
+        all.isChecked = n == dots.size
+        count.text = if (n == 0) "Rien de coché • toucher pour tout cocher" else if (n == dots.size) "Tout est coché ($n) • toucher pour tout décocher"
+            else "$n sur ${dots.size} • toucher pour tout cocher ou décocher"
+    }
+    private fun toggleAllDots(tab: Int) {
+        val dots = Lights.dotStates(this, tab); val n = dots.count { it }
+        fun set(on: Boolean) { Lights.setDots(this, tab, on); refreshLooks() }
+        // un choix fait à la main ne se perd pas d'un appui
+        if (n == 0 || n == dots.size) set(n == 0) else AlertDialog.Builder(this).setTitle("Afficher dans le lecteur")
+            .setMessage("$n sur ${dots.size} sont cochés. Ce choix sera remplacé.")
+            .setPositiveButton("Tout cocher") { _, _ -> set(true) }.setNegativeButton("Tout décocher") { _, _ -> set(false) }
+            .setNeutralButton("Annuler", null).show()
+    }
+
+    /** Une ligne des listes : case « dans le lecteur », couleurs, nom, résumé, ▶ et ⋮. */
+    private fun lookRow(list: LinearLayout, id: String, name: String, sub: String, dot: CheckBox, onOpen: () -> Unit, onMenu: (View) -> Unit) {
         list.addView(LinearLayout(this).apply {
             tag = id
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(7), dp(4), dp(7))
+            setPadding(dp(4), dp(7), dp(4), dp(7))
             background = cardBackground()
             isClickable = true; isFocusable = true
             setOnClickListener { onOpen() }
+            addView(dot, LinearLayout.LayoutParams(dp(40), dp(44)))
             addView(View(context).apply { background = Lights.swatch(context, id, 11, 0x99FFFFFF.toInt()) }, LinearLayout.LayoutParams(dp(44), dp(44)))
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0)
                 addView(titleText(16f).apply { text = name; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
-                addView(subText().apply { text = sub + if (dot) " • Pastille" else ""; textSize = 13f; maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END })
+                addView(subText().apply { text = sub; textSize = 13f; maxLines = 3; ellipsize = android.text.TextUtils.TruncateAt.END })
             }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(iconOnly(R.drawable.ic_play, "Essayer « $name »", framed = true) { tryScene(id) }, LinearLayout.LayoutParams(dp(48), dp(42)))
             addView(iconOnly(R.drawable.ic_kebab, "Plus d'actions") { onMenu(it) }, LinearLayout.LayoutParams(dp(40), dp(42)))
@@ -1183,7 +1225,6 @@ class LightsActivity : Activity() {
         items.forEachIndexed { i, it -> menu.add(0, i, i, it.first) }
         setOnMenuItemClickListener { items[it.itemId].second(); true }
     }.show()
-    private fun dotLabel(on: Boolean) = if (on) "Retirer la pastille du lecteur" else "Mettre en pastille dans le lecteur"
 
     private fun refreshLooks() { refreshScenes(); refreshScenarios(); refreshSequences(); refreshDefault() }
 
@@ -1191,14 +1232,15 @@ class LightsActivity : Activity() {
     private fun looksIn(l: LinearLayout): List<View> = (0 until l.childCount).map { l.getChildAt(it) }
         .flatMap { v -> if (v is LinearLayout && v.tag == null) (0 until v.childCount).map { v.getChildAt(it) } else listOf(v) }
 
-    /** Case d'une ambiance : toucher la couleur l'essaie, toucher le nom l'ouvre. */
-    private fun lookTile(id: String, name: String, sub: String, onOpen: () -> Unit, onMenu: (View) -> Unit) = LinearLayout(this).apply {
+    /** Une ambiance : la case l'affiche dans le lecteur, toucher la couleur l'essaie, toucher le nom l'ouvre. */
+    private fun lookTile(id: String, name: String, sub: String, dot: CheckBox, onOpen: () -> Unit, onMenu: (View) -> Unit) = LinearLayout(this).apply {
         tag = id
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-        setPadding(dp(6), dp(6), dp(2), dp(6)); minimumHeight = dp(56)
+        setPadding(dp(4), dp(6), dp(2), dp(6)); minimumHeight = dp(56)
         background = cardBackground()
         isClickable = true; isFocusable = true
         setOnClickListener { onOpen() }
+        addView(dot, LinearLayout.LayoutParams(dp(40), dp(44)))
         addView(android.widget.FrameLayout(context).apply {
             background = Lights.swatch(context, id, 11, 0x99FFFFFF.toInt())
             isClickable = true; isFocusable = true
@@ -1208,16 +1250,18 @@ class LightsActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(42), dp(42)))
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(8), 0, 0, 0)
-            addView(titleText(if (isPhone) 14f else 16f).apply { text = name; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
-            addView(subText().apply { text = sub; textSize = if (isPhone) 11.5f else 13f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            addView(titleText(16f).apply { text = name; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+            addView(subText().apply { text = sub; textSize = 13f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
         }, LinearLayout.LayoutParams(0, -2, 1f))
         addView(iconOnly(R.drawable.ic_kebab, "Plus d'actions") { onMenu(it) }.apply { setPadding(dp(4), dp(8), dp(4), dp(8)) }, LinearLayout.LayoutParams(dp(32), dp(44)))
     }
 
     private fun refreshScenes() {
         sceneList.removeAllViews()
-        val perRow = maxOf(2, resources.configuration.screenWidthDp / 230)
+        // une seule colonne sur un téléphone droit : les cases à cocher tombent l'une sous l'autre
+        val perRow = maxOf(1, resources.configuration.screenWidthDp / 270)
         val groups = Lights.byColor(Lights.scenes(this))
+        if (groups.isNotEmpty()) dotHead(sceneList, 0)
         for ((title, scenes) in groups) {
             if (groups.size > 1) sceneList.addView(subText().apply { text = "$title (${scenes.size})"; setPadding(dp(4), dp(10), 0, 0) })
             for (line in scenes.chunked(perRow)) sceneList.addView(LinearLayout(this).apply {
@@ -1233,12 +1277,11 @@ class LightsActivity : Activity() {
 
     private fun sceneSub(s: Lights.Scene) = listOfNotNull(
             if (s.effect != Lights.FX_FIXED) effectLabel(s) else if (s.ledFx.values.any { it != Lights.FX_FIXED }) "Effet par LED" else null,
-            if (s.pattern.isNotEmpty()) "LED par LED" else null, if (s.dim < 100) "${s.dim} %" else null, if (s.dot) "Pastille" else null
+            if (s.pattern.isNotEmpty()) "LED par LED" else null, if (s.dim < 100) "${s.dim} %" else null
         ).joinToString(" • ").ifEmpty { "Fixe" }
 
-    private fun sceneTile(s: Lights.Scene) = lookTile(s.id, s.name, sceneSub(s), { editScene(s) }) { v ->
+    private fun sceneTile(s: Lights.Scene) = lookTile(s.id, s.name, sceneSub(s), dotBox(0, s.id, s.name, s.dot) { s.dot = it }, { editScene(s) }) { v ->
             rowMenu(v, "Modifier" to { editScene(s) }, "Ouvrir dans l'atelier" to { tabs.select(2); workshopLoad(s) },
-                dotLabel(s.dot) to { Lights.saveScenes(this, Lights.scenes(this).onEach { if (it.id == s.id) it.dot = !s.dot }); refreshLooks() },
                 "Supprimer" to { deleteScene(s) })
         }
 
@@ -1255,13 +1298,14 @@ class LightsActivity : Activity() {
         fun workshop(t: Lights.Scenario) { tabs.select(2); workshopLoad(t) }
         // un scénario fait dans l'atelier (il a un dessin) s'y rouvre
         fun edit(t: Lights.Scenario) = if (t.base != null) workshop(t) else RigEditorActivity.openScenario(this, t.id)
-        for (t in Lights.scenarios(this)) lookRow(scenarioList, t.id, t.name, devs.joinToString(" • ") { d -> d.name + " : " + roleIn(t, d) }, t.dot, { edit(t) }) { v ->
+        val all = Lights.scenarios(this)
+        if (all.isNotEmpty()) dotHead(scenarioList, 1)
+        for (t in all) lookRow(scenarioList, t.id, t.name, devs.joinToString(" • ") { d -> d.name + " : " + roleIn(t, d) }, dotBox(1, t.id, t.name, t.dot) { t.dot = it }, { edit(t) }) { v ->
             rowMenu(v, *listOfNotNull<Pair<String, () -> Unit>>("Modifier" to { edit(t) }, if (t.base == null) "Ouvrir dans l'atelier" to { workshop(t) } else null).toTypedArray(),
-                dotLabel(t.dot) to { Lights.saveScenarios(this, Lights.scenarios(this).onEach { if (it.id == t.id) it.dot = !t.dot }); refreshLooks() },
                 "Supprimer" to { confirm("Supprimer le scénario « ${t.name} » ? Les pages qui l'utilisent ne changeront plus les lumières.", "Supprimer") {
                     Lights.saveScenarios(this, Lights.scenarios(this).filter { it.id != t.id }); refreshLooks() } })
         }
-        if (scenarioList.childCount == 0) empty(scenarioList, "Aucun scénario pour l'instant. Un scénario donne une ambiance à chaque appareil : le PAR en rouge, la barre en bleu qui clignote…")
+        if (all.isEmpty()) empty(scenarioList, "Aucun scénario pour l'instant. Un scénario donne une ambiance à chaque appareil : le PAR en rouge, la barre en bleu qui clignote…")
         showStatus()
     }
 
@@ -1524,17 +1568,18 @@ class LightsActivity : Activity() {
 
     private fun refreshSequences() {
         seqList.removeAllViews()
-        for (q in Lights.sequences(this)) {
+        val all = Lights.sequences(this)
+        if (all.isNotEmpty()) dotHead(seqList, 2)
+        for (q in all) {
             val total = q.steps.sumOf { it.sec.toDouble() }.toFloat()
             lookRow(seqList, q.id, q.name, q.steps.joinToString(" › ") { Lights.sceneLabel(this, it.scene) } +
                 "\n${q.steps.size} étape" + (if (q.steps.size > 1) "s" else "") + " • ${fmtSec(total)}" + (if (q.loop) " • en boucle" else "") +
-                (if (q.fade > 0) " • fondu ${fmtSec(q.fade / 10f)}" else ""), q.dot, { editSequence(q) }) { v ->
+                (if (q.fade > 0) " • fondu ${fmtSec(q.fade / 10f)}" else ""), dotBox(2, q.id, q.name, q.dot) { q.dot = it }, { editSequence(q) }) { v ->
                 rowMenu(v, "Modifier" to { editSequence(q) },
-                    dotLabel(q.dot) to { Lights.saveSequences(this, Lights.sequences(this).onEach { if (it.id == q.id) it.dot = !q.dot }); refreshLooks() },
                     "Supprimer" to { deleteSequence(q) })
             }
         }
-        if (seqList.childCount == 0) empty(seqList, "Aucun enchaînement. C'est une suite d'ambiances, chacune pendant sa durée, en boucle ou non.")
+        if (all.isEmpty()) empty(seqList, "Aucun enchaînement. C'est une suite d'ambiances, chacune pendant sa durée, en boucle ou non.")
         showStatus()
     }
 
@@ -1613,17 +1658,12 @@ class LightsActivity : Activity() {
             q.steps.forEachIndexed { i, st ->
                 val top = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    // la couleur et le nom ouvrent le choix ; un enchaînement ne peut pas en contenir un autre
+                    setOnClickListener { Lights.chooseScene(this@LightsActivity, "Étape ${i + 1}", st.scene, null, step = true) { id -> st.scene = id; buildSteps() } }
                     addView(View(context).apply { background = Lights.swatch(context, st.scene) }, LinearLayout.LayoutParams(dp(28), dp(28)))
                     addView(TextView(context).apply {
                         text = "${i + 1}. ${Lights.sceneLabel(context, st.scene)}"
                         setTextColor(TEXT_COLOR); textSize = 15f; setPadding(dp(10), 0, dp(6), 0)
-                        setOnClickListener {
-                            Lights.chooseScene(this@LightsActivity, "Étape ${i + 1}", st.scene, null) { id ->
-                                // un enchaînement ne peut pas en contenir un autre ; « ne rien changer » n'a pas de sens ici
-                                if (id == Lights.KEEP || Lights.isSequence(this@LightsActivity, id)) toast("Choisissez une ambiance, un scénario ou « Éteint ».")
-                                else { st.scene = id; buildSteps() }
-                            }
-                        }
                     }, LinearLayout.LayoutParams(0, -2, 1f))
                     addView(actionButton("✕") { if (q.steps.size > 1) { q.steps.removeAt(i); buildSteps() } }.apply { helpTip("Retirer l'étape") },
                         LinearLayout.LayoutParams(dp(48), dp(44)))

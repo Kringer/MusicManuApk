@@ -47,6 +47,20 @@ object SetTime {
             .show().listView.setSelection(at)
     }
 
+    /** Durée de [songs], l'un après l'autre (bibliothèque). [changed] : à chaque enregistrement. */
+    fun askAll(a: Activity, songs: List<Song>, changed: () -> Unit) {
+        val l = songs.filter { !AmbiancePages.isAmbiance(it) }
+        if (l.isEmpty()) { a.toast("Une page d'ambiance n'a pas de durée."); return }
+        fun edit(i: Int) { ask(a, l[i], if (i < l.size - 1) ({ edit(i + 1) }) else null, {}, changed) }
+        edit(0)
+    }
+
+    /** Ligne au-dessus d'une setlist : « Durée du set : 42:10 (3 titres sans durée) ». */
+    fun totalLabel(ctx: Context, ids: List<String>): String {
+        val t = total(ctx, ids)?.split(" + ") ?: return "Durée du set : à indiquer"
+        return "Durée du set : " + t[0] + if (t.size > 1) " (${t[1]} sans durée)" else ""
+    }
+
     /** Durée d'un titre. [next] : « Suivant » enregistre et passe au titre d'après. [back] : où revenir une fois la fenêtre fermée. */
     fun ask(a: Activity, s: Song, next: (() -> Unit)? = null, back: () -> Unit = {}, changed: () -> Unit) {
         val cur = secs(a, s)

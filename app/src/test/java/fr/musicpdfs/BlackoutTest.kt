@@ -135,7 +135,12 @@ class BlackoutTest {
 
     /** Ce que reçoit vraiment le boîtier : tout baisse ensemble, barre en mode musique comprise, puis plus rien. */
     @Test fun dimsEverythingOnTheWire() {
-        java.net.DatagramSocket(Lights.PORT, java.net.InetAddress.getByName("127.0.0.1")).use { box ->
+        // la recherche du boîtier (testée ailleurs, peut-être en même temps) occupe ce port pendant 2 s
+        fun listen(): java.net.DatagramSocket {
+            for (i in 1..50) try { return java.net.DatagramSocket(Lights.PORT, java.net.InetAddress.getByName("127.0.0.1")) } catch (e: java.net.BindException) { Thread.sleep(100) }
+            throw AssertionError("port ${Lights.PORT} occupé")
+        }
+        listen().use { box ->
             box.soTimeout = 300
             app.getSharedPreferences("settings", 0).edit().putString("dmx_ip", "127.0.0.1").commit()
             Lights.saveDevices(app, listOf(Lights.Device("p", "Par", Lights.KIND_PAR, listOf("r", "g", "b"), 1, address = 1, auto = false),

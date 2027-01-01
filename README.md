@@ -34,7 +34,9 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
    (à l'import) et rangé dans la base ; les images ne sont trouvées que par leur titre.
 4. **Modifier le PDF** (⋮ dans la bibliothèque, ou appui long sur un titre d'une setlist) :
    les pages en miniatures ; ✕ pour supprimer une page, appui long puis glisser pour la déplacer,
-   « Ajouter des pages » depuis la bibliothèque ou la tablette (PDF ou image).
+   « Ajouter des pages » : depuis la tablette (PDF ou image), depuis la bibliothèque (v11.2, `DocPicker.kt` : groupes à
+   déplier, par type ou par tag, avec recherche), ou « Créer une page de texte » (ex : « Fin du titre »), placée où l'on
+   veut et propre à ce document : elle n'entre pas dans la bibliothèque.
    « Enregistrer » remplace le PDF (le texte des pages est conservé) ; le menu propose aussi
    « Enregistrer une copie ».
 5. **Exporter PDF** : crée un vrai fichier PDF fusionné, enregistré où vous voulez.
@@ -56,7 +58,8 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
 - **Verrou du tactile** (appui long › « 🔒 Verrouiller le tactile ») : seule la pédale (et les boutons de volume)
   tourne les pages. Possible seulement si une pédale est connectée. Déverrouillage : doigt appuyé 2 s sur la page,
   ou automatiquement si la pédale se déconnecte (piles vides…). Retour reste utilisable.
-- **Titre suivant** : bandeau « ▶ Suivant : … » en haut à droite sur la dernière page d'un morceau.
+- **Titre suivant** : « Suivant : … » en haut à droite, discret sur toutes les pages d'un morceau, mis en avant (« ▶ », bord rouge) sur la dernière.
+  Les pages d'ambiance sont sautées : c'est toujours le prochain vrai titre. À masquer dans Réglages › Scène.
 - **🎵 Titres…** dans le menu du lecteur : aller directement au début d'un morceau.
 - **Rogner les marges** : les marges blanches des pages sont coupées, le texte est plus gros (zone utile détectée
   sur une petite image d'essai de chaque page).
@@ -71,8 +74,8 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
   Clés `tempo_shape`, `tempo_blink`, `tempo_size`.
 - **Tempo au doigt** (v10.9, `TapTempo.kt`) : partout où un BPM est demandé, on tape le rythme. Un appui raté ne fausse pas le résultat, la zone bat
   ensuite au tempo trouvé pour le vérifier, et « ÷ 2 » / « × 2 » corrigent un temps sur deux.
-- **⏱ Temps restant du set** (`SetTime.kt`) : chaque titre peut avoir une durée (bouton ⏱ de la setlist, « Suivant » passe au titre d'après ; ou appui long
-  sur un titre, ou ⋮ dans la bibliothèque). Le bouton ⏱ montre le total ; « + 2 titres » : il reste des titres sans durée. En lecture d'une setlist, le coin en haut à
+- **⏱ Temps restant du set** (`SetTime.kt`) : chaque titre peut avoir une durée (ligne « Durée du set » de la setlist, « Suivant » passe au titre d'après ; ou appui long
+  sur un titre ; ou dans la bibliothèque : appui long puis ⏱, pour un ou plusieurs titres, ou ⋮). La ligne « Durée du set » montre le total et les titres sans durée. En lecture d'une setlist, le coin en haut à
   droite montre le temps restant du set et du titre (« titre +0:20 » : dépassé). Le chrono part d'un appui dessus ou à la première page tournée ; appui : pause,
   appui long : remise à zéro. Chaque titre garde son temps déjà joué si l'on revient en arrière. À masquer dans Réglages › Scène.
   Clés `time_song_<titre>` (secondes, sauvegardée avec la bibliothèque) et `reader_set_time`.
@@ -293,9 +296,11 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
 - Bibliothèque ⋮ ou appui long dans une setlist → « 💡 Lumières » : ambiance du titre et, pour chaque page,
   « Ambiance à partir d'ici » (reste jusqu'à la prochaine page qui en change). Aussi depuis le lecteur (appui long).
 - **Enchaînements** programmables : une suite d'ambiances avec une durée par étape, un fondu (0 à 5 s) et la boucle ;
-  ils se choisissent partout comme une ambiance (titre, page, pastille). Clés `dmx_seqs`.
+  ils se choisissent partout comme une ambiance (titre, page, pastille). Clés `dmx_seqs`. Partout où l'on choisit une lumière
+  (`Lights.chooseScene`), la fenêtre est rangée par onglets, et les ambiances par couleurs fixes puis avec effets.
 - **Pastilles** dans le lecteur (en haut, en bas ou masquées, clé `dmx_dots`) : un appui lance l'ambiance ou l'enchaînement ;
-  elle reste jusqu'à la prochaine page qui change d'ambiance. On coche « Pastille dans le lecteur » dans chaque ambiance.
+  elle reste jusqu'à la prochaine page qui change d'ambiance. On coche la case devant chaque ambiance, scénario ou
+  enchaînement dans l'écran Lumières ; celle du haut de la liste les coche ou décoche tous (confirmation si le choix est partiel).
   (v7.4) Chaque pastille porte son nom ; **appui long** = l'enregistrer « à partir de cette page » ; « 🎬 Programmer »
   (mode répétition, jamais gardé) : un simple appui l'enregistre sur la page. Un repère « 💡 … à partir d'ici » en bas à
   gauche signale les pages qui changent la lumière (appui long dessus : enlever ce changement).

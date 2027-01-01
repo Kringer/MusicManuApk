@@ -657,6 +657,16 @@ object Lights {
         listOf("" to scenarios(ctx).filter { it.dot }.map { it.id }).filter { it.second.isNotEmpty() },
         listOf("" to sequences(ctx).filter { it.dot }.map { it.id }).filter { it.second.isNotEmpty() })
 
+    /** Pour l'onglet [tab] (ordre de [TABS]) : chaque lumière est-elle dans le lecteur ? */
+    fun dotStates(ctx: Context, tab: Int): List<Boolean> = when (tab) { 0 -> scenes(ctx).map { it.dot }; 1 -> scenarios(ctx).map { it.dot }; else -> sequences(ctx).map { it.dot } }
+
+    /** Met [id] (null : toutes celles de l'onglet [tab]) dans le lecteur, ou l'en retire. */
+    fun setDots(ctx: Context, tab: Int, on: Boolean, id: String? = null) = when (tab) {
+        0 -> saveScenes(ctx, scenes(ctx).onEach { if (id == null || it.id == id) it.dot = on })
+        1 -> saveScenarios(ctx, scenarios(ctx).onEach { if (id == null || it.id == id) it.dot = on })
+        else -> saveSequences(ctx, sequences(ctx).onEach { if (id == null || it.id == id) it.dot = on })
+    }
+
     /** Rond ou carré de couleur qui représente [id] (dégradé des étapes pour un enchaînement). */
     fun swatch(ctx: Context, id: String?, radiusDp: Int = 8, ring: Int = 0xFF777777.toInt(), ringDp: Int = 1): android.graphics.drawable.Drawable {
         val all = scenes(ctx)
@@ -953,42 +963,55 @@ object Lights {
      * « Éteint », puis les ambiances.
      */
     fun chooseScene(a: android.app.Activity, title: String, current: String?, extra: Pair<String, String>?,
-                    scenesOnly: Boolean = false, onPicked: (String) -> Unit) {
-        val items = ArrayList<Pair<String, String>>()
-        extra?.let { items.add(it) }
-        if (!scenesOnly) items.add(KEEP to "Ne rien changer (garder l'ambiance précédente)")
-        items.add(OFF to offScene.name)
-        if (!scenesOnly) for (f in fadeScenes) items.add(f.id to f.name)
-        if (hasAutoDevice(a)) items.add(AUTO_ID to autoScene.name)
-        for (s in scenes(a)) items.add(s.id to s.name)
-        if (!scenesOnly) {
-            for (t in scenarios(a)) items.add(t.id to "🎛 " + t.name)
-            for (q in sequences(a)) items.add(q.id to "🔁 " + q.name)
-        }
-        val list = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8)) }
-        val dialog = android.app.AlertDialog.Builder(a).setTitle(title).setView(android.widget.ScrollView(a).apply { addView(list) })
+                    scenesOnly: Boolean = false, step: Boolean = false, onPicked: (String) -> Unit) {
+        fun column() = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        val list = column().apply { setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8)) }
+        val scroll = android.widget.ScrollView(a).apply { addView(list) }
+        val dialog = android.app.AlertDialog.Builder(a).setTitle(title).setIcon(a.icon(R.drawable.ic_bulb_line, TABS[0].tint)).setView(scroll)
             .setNegativeButton("Annuler", null).create()
-        val all = scenes(a)
-        for ((id, label) in items) {
-            val s = if (isDark(id)) darkScene(id) else if (id == AUTO_ID) autoScene else all.firstOrNull { it.id == id }
-            val row = android.widget.LinearLayout(a).apply {
-                orientation = android.widget.LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                setPadding(a.dp(10), a.dp(8), a.dp(10), a.dp(8))
-                background = if (id == current) a.roundRect(RED_TINT, RED, 10, 2) else a.roundRect(0xFF1E1E1E.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
-                addView(android.view.View(a).apply { background = swatch(a, id) }, android.widget.LinearLayout.LayoutParams(a.dp(30), a.dp(30)))
-                addView(android.widget.TextView(a).apply {
-                    text = label + when {
-                        s != null && s.effect != FX_FIXED -> "  ·  " + EFFECT_LABELS[EFFECTS.indexOf(s.effect)].substringBefore(" (").lowercase()
-                        else -> ""
-                    }
-                    setTextColor(TEXT_COLOR); textSize = 16f; setPadding(a.dp(12), 0, 0, 0)
-                })
-                setOnClickListener { dialog.dismiss(); onPicked(id) }
+        var chosen: android.view.View? = null
+        fun row(to: android.widget.LinearLayout, id: String, label: String, s: Scene? = null) = to.addView(android.widget.LinearLayout(a).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(a.dp(10), a.dp(8), a.dp(10), a.dp(8))
+            background = if (id == current) a.roundRect(RED_TINT, RED, 10, 2) else a.roundRect(0xFF1E1E1E.toInt(), 0xFF3A3A3A.toInt(), 10, 1)
+            if (id == current) chosen = this
+            addView(android.view.View(a).apply { background = swatch(a, id) }, android.widget.LinearLayout.LayoutParams(a.dp(30), a.dp(30)))
+            addView(android.widget.TextView(a).apply {
+                text = label + if (s != null && s.effect != FX_FIXED) "  ·  " + EFFECT_LABELS[EFFECTS.indexOf(s.effect).coerceAtLeast(0)].substringBefore(" (").lowercase() else ""
+                setTextColor(TEXT_COLOR); textSize = 16f; setPadding(a.dp(12), 0, 0, 0)
+            })
+            setOnClickListener { dialog.dismiss(); onPicked(id) }
+        }, android.widget.LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(6) })
+
+        // toujours visibles : les choix sans couleur
+        extra?.let { row(list, it.first, it.second) }
+        if (!scenesOnly && !step) row(list, KEEP, "Ne rien changer (garder l'ambiance précédente)")
+        row(list, OFF, offScene.name)
+        if (!scenesOnly) for (f in fadeScenes) row(list, f.id, f.name)
+        if (hasAutoDevice(a)) row(list, AUTO_ID, autoScene.name, autoScene)
+
+        // puis rangé comme l'écran des lumières : couleurs fixes, avec effets ; scénarios ; enchaînements
+        val looks = column()
+        for ((group, l) in byColor(scenes(a))) {
+            looks.addView(a.subText().apply { text = "$group (${l.size})"; setPadding(a.dp(4), a.dp(8), 0, a.dp(6)) })
+            for (s in l) row(looks, s.id, s.name, s)
+        }
+        if (scenesOnly) list.addView(looks) else {
+            fun page(items: List<Pair<String, String>>, none: String) = column().apply {
+                for ((id, name) in items) row(this, id, name)
+                if (items.isEmpty()) addView(a.subText().apply { text = none; setPadding(a.dp(4), a.dp(8), 0, a.dp(8)) })
             }
-            list.addView(row, android.widget.LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = a.dp(6) })
+            val tabs = scenarios(a); val seqs = sequences(a)
+            val pages = listOfNotNull(looks, page(tabs.map { it.id to it.name }, "Aucun scénario pour l'instant."),
+                if (step) null else page(seqs.map { it.id to it.name }, "Aucun enchaînement pour l'instant."))
+            list.addView(FolderTabs(a, TABS.take(pages.size), pages).apply {
+                select(if (tabs.any { it.id == current }) 1 else if (!step && seqs.any { it.id == current }) 2 else 0)
+            }, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(6) })
         }
         dialog.show()
+        // ouvre sur le choix actuel, même loin dans la liste
+        scroll.post { chosen?.let { it.requestRectangleOnScreen(android.graphics.Rect(0, 0, it.width, it.height), true) } }
     }
 
     /** Envoie l'ambiance [id] (rien pour « ne rien changer » ou si les lumières sont désactivées). */

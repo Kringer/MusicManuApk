@@ -25,7 +25,7 @@ object Stage {
     fun twoPages(ctx: Context) = settings(ctx).getBoolean("reader_two_pages", false)
     fun setTwoPages(ctx: Context, on: Boolean) = settings(ctx).edit().putBoolean("reader_two_pages", on).apply()
 
-    /** Bandeau « Suivant : … » sur la dernière page d'un titre. */
+    /** « Suivant : … » en haut à droite du lecteur, sur toutes les pages. */
     fun showNext(ctx: Context) = settings(ctx).getBoolean("reader_next_title", true)
     fun setShowNext(ctx: Context, on: Boolean) = settings(ctx).edit().putBoolean("reader_next_title", on).apply()
 

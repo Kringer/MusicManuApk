@@ -102,12 +102,12 @@ class SetlistActivity : Activity() {
             ))
             timeButton = iconButton("Durées", R.drawable.ic_timer, 0xFFFB923C.toInt()) { SetTime.editAll(this@SetlistActivity, setlist) { changed(); refreshTitle() } }
             addView(padded(evenRow(listOf(
-                iconButton(if (isPhone) "Lumières" else "Lumières du set", R.drawable.ic_bulb_line, 0xFFFFC46B.toInt()) {
+                iconButton("Lumières du set", R.drawable.ic_bulb_line, 0xFFFFC46B.toInt()) {
                     startActivity(Intent(context, SetLightsActivity::class.java).putExtra(SetLightsActivity.EXTRA_ID, setlist.id))
-                }.apply { contentDescription = "Lumières du set" },
-                iconButton("Contrôle", R.drawable.ic_checkup, 0xFF4ADE80.toInt()) { CheckActivity.open(this@SetlistActivity, setlist.id) },
-                timeButton
+                },
+                iconButton("Contrôle", R.drawable.ic_checkup, 0xFF4ADE80.toInt()) { CheckActivity.open(this@SetlistActivity, setlist.id) }
             ), 44), top = 0))
+            addView(padded(timeButton.apply { minimumHeight = dp(40) }, top = 0))
             hintText = smallHint("⇅  Glissez ≡ pour changer l'ordre  •  appui : lire à partir de ce titre  •  appui long : aperçu / modifier le PDF")
             addView(hintText)
             addView(empty, LinearLayout.LayoutParams(-1, -2))
@@ -252,20 +252,18 @@ class SetlistActivity : Activity() {
 
     private fun refreshTitle() {
         title = setlist.name
-        val total = SetTime.total(this, setlist.songIds)
-        // trois boutons côte à côte : au téléphone, « 42:10 +3 » au lieu de « 42:10 + 3 titres »
-        timeButton.text.text = (if (isPhone) total?.replace(Regex(" \\+ (\\d+) titres?"), " +$1") else total) ?: "Durées"
+        timeButton.text.text = SetTime.totalLabel(this, setlist.songIds)
         actionBar?.subtitle = titlesLabel(setlist.songIds) + "  •  " + kindsSummary(setlist.songIds) + "  •  " + setlistSize(setlist.songIds)
     }
 
-    /** [t] suivi de la durée du titre, en petit et en gris. */
+    /** [t] suivi de la durée du titre, en petit. */
     private fun withTime(t: CharSequence, song: Song?): CharSequence {
         val secs = song?.let { SetTime.secs(this, it) } ?: 0
         return if (secs == 0) t else android.text.SpannableStringBuilder(t).apply {
             val st = length
             append("   ").append(SetTime.clock(secs))
             setSpan(android.text.style.RelativeSizeSpan(0.8f), st, length, 0)
-            setSpan(android.text.style.ForegroundColorSpan(SUB_COLOR), st, length, 0)
+            setSpan(android.text.style.ForegroundColorSpan(0xFFFB923C.toInt()), st, length, 0)
         }
     }
 
