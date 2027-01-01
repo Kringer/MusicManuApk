@@ -329,6 +329,9 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   « 🤖 Auto » dans le lecteur (toutes les barres, ou une par une), effet « 🤖 Auto » par LED dans l'atelier,
   case dans une ambiance ; couleurs à 0 et canal auto à sa valeur. ⬛ Noir reprend toujours la main.
 - (v8.9) Profil **Stairville CLB2.4 Compact LED PAR, mode 14 canaux** (intensité + 4 × RVB + strobo).
+- **🌘 Fondu au noir** (`Lights.FADE_OUTS`, ids `off_1` / `off_2`) : tout baisse en 1 ou 2 s. Bouton « 🌘 Fondu » à côté de
+  ⬛ Noir (appui long : durée, clé `dmx_fade_out`, 2 s au départ), et dans les listes de lumières d'un titre, d'une page ou
+  d'une étape d'enchaînement. Une barre en mode musique prend la couleur des autres pour baisser avec elles.
 - (v8.8) **Fondu entre ambiances** (`dmx_fade_ms`, réglage dans DMX ; boutons d'effet et Noir instantanés),
   **vitesse par LED** (`ledSpeed`, « ⏩ Vitesse » sur la sélection) et **📋 Modèles** de l'atelier (`WorkshopTemplates`,
   38 modèles : ballades, rock, solos, musique, finals, ambiances), dessinés sur tout le montage.

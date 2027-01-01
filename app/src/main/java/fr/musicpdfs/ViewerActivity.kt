@@ -84,10 +84,12 @@ class ViewerActivity : Activity() {
     private var fxBefore: String? = null
     /** « ⬛ Noir » : à part des autres boutons, il ne défile pas avec eux. C'est l'effet [Lights.OFF] ; [fxUnder] : l'effet qu'il a coupé. */
     private lateinit var blackButton: TextView
+    /** « 🌘 Fondu » : comme « Noir », mais tout baisse en 1 ou 2 s ([Lights.fadeOut] ; appui long : choisir la durée). */
+    private lateinit var fadeButton: TextView
     private var fxUnder: String? = null
     /** Ce qui jouait au moment du noir, et depuis quand : un enchaînement reprend là où il en serait, pas au début. */
     private var blackFrom: Pair<String, Long>? = null
-    private val isBlack get() = fxActive == Lights.OFF
+    private val isBlack get() = Lights.isDark(fxActive)
     private val dots = ArrayList<LinearLayout>()               // toutes les pastilles, tous onglets confondus
     /** Repère « 💡 Rouge à partir d'ici » sur les pages qui changent la lumière. */
     private lateinit var lightMark: TextView
@@ -268,9 +270,13 @@ class ViewerActivity : Activity() {
             visibility = View.GONE
         }
         blackButton = fxButton("⬛ Noir") { toggleFx(Lights.OFF) }.apply { visibility = View.GONE }
+        fadeButton = fxButton("🌘 Fondu") { toggleFx(fxActive?.takeIf { it in Lights.FADE_OUTS } ?: Lights.fadeOut(this)) }.apply {
+            visibility = View.GONE; setOnLongClickListener { chooseFadeOut(); true }
+        }
         root.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(blackButton, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
+            addView(fadeButton, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8) })
             addView(android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(fxBar) })
         },
             FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(8) })
@@ -1507,18 +1513,18 @@ class ViewerActivity : Activity() {
     /** Boutons d'effet de la setlist (ou de la bibliothèque), toujours visibles en bas. */
     private fun buildFxBar() {
         fxBar.removeAllViews()
-        if (!Lights.enabled(this)) { fxBar.visibility = View.GONE; blackButton.visibility = View.GONE; fxActive = null; fxBefore = null; fxUnder = null; return }
+        if (!Lights.enabled(this)) { fxBar.visibility = View.GONE; blackButton.visibility = View.GONE; fadeButton.visibility = View.GONE; fxActive = null; fxBefore = null; fxUnder = null; return }
         fun add(key: String, label: String, click: () -> Unit) = fxButton(label, click).also {
             it.tag = key
             fxBar.addView(it, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4); rightMargin = dp(4) })
         }
         // « 🤖 Auto » : laisser la main aux barres qui ont leur mode musique (toutes, ou une par une)
         if (Lights.hasAutoDevice(this)) add(AUTO_TAG, "🤖 Auto") { chooseAuto() }
-        for (id in Lights.fxButtons(this, setlistId).filter { it != Lights.OFF })
+        for (id in Lights.fxButtons(this, setlistId).filter { !Lights.isDark(it) })
             add(id, "⚡ " + Lights.sceneLabel(this, id).removePrefix("🔁 ").removePrefix("🎛 ")) { toggleFx(id) }
                 .setOnLongClickListener { chooseFxButtons(); true }
         // « ⬛ Noir » toujours là : tout éteindre d'un appui, réappui pour rallumer comme avant
-        blackButton.visibility = View.VISIBLE
+        blackButton.visibility = View.VISIBLE; fadeButton.visibility = View.VISIBLE
         fxBar.visibility = View.VISIBLE
         paintFxBar()
     }
@@ -1534,13 +1540,24 @@ class ViewerActivity : Activity() {
 
     private fun paintFxBar() {
         fun bg(on: Boolean) = roundRect(if (on) RED else 0xCC1A1A1A.toInt(), if (on) Color.WHITE else 0xFF777777.toInt(), 20, if (on) 3 else 1)
-        blackButton.text = if (isBlack) "💡 Rallumer" else "⬛ Noir"
-        blackButton.background = bg(isBlack)
+        // celui qui a éteint devient « Rallumer » ; l'autre reste (« Noir » coupe net un fondu en cours)
+        val cut = fxActive == Lights.OFF; val faded = isBlack && !cut
+        blackButton.text = if (cut) "💡 Rallumer" else "⬛ Noir"; blackButton.background = bg(cut)
+        fadeButton.text = if (faded) "💡 Rallumer" else "🌘 Fondu"; fadeButton.background = bg(faded)
         for (i in 0 until fxBar.childCount) {
             val v = fxBar.getChildAt(i)
             val on = if (v.tag == AUTO_TAG) !isBlack && (Lights.autoAll || Lights.autoDevices.isNotEmpty()) else v.tag == fxActive
             v.background = bg(on)
         }
+    }
+
+    private fun chooseFadeOut() {
+        val ids = Lights.FADE_OUTS.keys.toList()
+        AlertDialog.Builder(this).setTitle("🌘 Durée du fondu au noir")
+            .setSingleChoiceItems(Lights.FADE_OUTS.values.map { "${it / 1000} s" }.toTypedArray(), ids.indexOf(Lights.fadeOut(this))) { d, i ->
+                Lights.setFadeOut(this, ids[i]); d.dismiss(); flashInfo("🌘 Fondu au noir en ${Lights.FADE_OUTS[ids[i]]!! / 1000} s")
+            }
+            .setNegativeButton("Annuler", null).setOnDismissListener { immersive() }.show()
     }
 
     private val AUTO_TAG = "__auto"
@@ -1580,22 +1597,23 @@ class ViewerActivity : Activity() {
      */
     private fun toggleFx(id: String) {
         if (!Lights.enabled(this)) return
-        // toujours sans fondu
+        // toujours sans fondu, sauf « 🌘 Fondu » qui a le sien
         if (fxActive == id) {
             val under = fxUnder
             fxUnder = null
             val back = under ?: fxBefore
             fxActive = under
             if (under == null) fxBefore = null
-            if (back != null) Lights.play(this, back, instant = true, since = blackFrom?.takeIf { id == Lights.OFF && it.first == back }?.second)
+            if (back != null) Lights.play(this, back, instant = true, since = blackFrom?.takeIf { Lights.isDark(id) && it.first == back }?.second)
             flashInfo("💡 Retour : " + (back?.let { Lights.sceneLabel(this, it) } ?: "lumière d'avant"))
         } else {
             if (fxActive == null) fxBefore = Lights.Output.currentId ?: lightAuto
-            fxUnder = if (id == Lights.OFF) fxActive else null
-            if (id == Lights.OFF) blackFrom = Lights.Output.currentId?.let { it to Lights.Output.startedAt }
+            // d'un noir à l'autre (Noir pendant un fondu) : on rendra toujours ce qui jouait avant le premier
+            if (!Lights.isDark(id)) fxUnder = null
+            else if (!isBlack) { fxUnder = fxActive; blackFrom = Lights.Output.currentId?.let { it to Lights.Output.startedAt } }
             fxActive = id
             Lights.play(this, id, instant = true)
-            flashInfo(if (id == Lights.OFF) "⬛ Noir  (réappui pour rallumer)" else "⚡ " + Lights.sceneLabel(this, id) + "  (réappui pour revenir)")
+            flashInfo(if (id == Lights.OFF) "⬛ Noir  (réappui pour rallumer)" else if (Lights.isDark(id)) Lights.sceneLabel(this, id) + "  (réappui pour rallumer)" else "⚡ " + Lights.sceneLabel(this, id) + "  (réappui pour revenir)")
         }
         paintFxBar()
         highlightDots()
@@ -1605,7 +1623,7 @@ class ViewerActivity : Activity() {
     private fun chooseFxButtons() {
         val items = Lights.scenes(this).map { it.id to it.name } + Lights.scenarios(this).map { it.id to "🎛 " + it.name } +
             Lights.sequences(this).map { it.id to "🔁 " + it.name }
-        val cur = Lights.fxButtons(this, setlistId).filter { it != Lights.OFF } // « Noir » a son bouton à lui
+        val cur = Lights.fxButtons(this, setlistId).filter { !Lights.isDark(it) } // « Noir » a son bouton à lui
         val checked = BooleanArray(items.size) { items[it].first in cur }
         val where = setlistId?.let { "de « ${Store.setlist(it)?.name} »" } ?: "(lecture depuis la bibliothèque)"
         AlertDialog.Builder(this).setTitle("⚡ Boutons d'effet $where")
@@ -1813,7 +1831,7 @@ class ViewerActivity : Activity() {
     /** Entoure la pastille de l'ambiance en cours et met son nom en évidence. */
     private fun highlightDots() {
         val cur = Lights.Output.currentId
-        dotsOff?.primary = cur == Lights.OFF
+        dotsOff?.primary = Lights.isDark(cur)
         for (item in dots) {
             val id = item.tag as String
             val on = id == cur
@@ -1870,6 +1888,7 @@ class ViewerActivity : Activity() {
             add("💡  Lumières de « ${song.title} » (toutes les pages)…") { closeNav(); Lights.openEditor(this, song, setlistId) }
         }
         add("⏹  Éteindre les lumières maintenant") { if (!isBlack) toggleFx(Lights.OFF) }
+        add("🌘  Durée du bouton « Fondu » au noir : " + Lights.FADE_OUTS[Lights.fadeOut(this)]!! / 1000 + " s…") { chooseFadeOut() }
         add("⚙  Réglages des lumières (boîtier, ambiances)…") { closeNav(); startActivity(Intent(this, LightsActivity::class.java)) }
         dlg = AlertDialog.Builder(this).setTitle("💡  Lumières")
             .setView(android.widget.ScrollView(this).apply { addView(box) })

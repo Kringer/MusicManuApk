@@ -44,6 +44,13 @@ object Lights {
     const val KEEP = "keep"
     /** Ambiance « éteint » (toujours présente). */
     const val OFF = "off"
+    /** Fondus au noir, toujours présents : ce qui joue baisse jusqu'à s'éteindre, en 1 ou 2 s. Identifiant → durée (ms). */
+    val FADE_OUTS = linkedMapOf("off_1" to 1000, "off_2" to 2000)
+    /** « Éteint » ou un fondu au noir : rien ne reste allumé, pas même une barre en mode musique. */
+    fun isDark(id: String?) = id == OFF || id in FADE_OUTS
+    /** Fondu lancé par le bouton « 🌘 Fondu » du lecteur. */
+    fun fadeOut(ctx: Context): String = prefs(ctx).getString("dmx_fade_out", null)?.takeIf { it in FADE_OUTS } ?: "off_2"
+    fun setFadeOut(ctx: Context, id: String) = prefs(ctx).edit().putString("dmx_fade_out", id).apply()
 
     // ---------- Effets ----------
     const val FX_FIXED = "fixed"
@@ -577,11 +584,11 @@ object Lights {
         val fades = ArrayList<Double>()
         var endAt = false
         for (st in q.steps) {
-            val l: Look = (if (st.scene == OFF) offScene else if (st.scene == AUTO_ID) autoScene else all.firstOrNull { it.id == st.scene } ?: tabs.firstOrNull { it.id == st.scene && it.id !in seen }?.let { resolve(ctx, it, seen + q.id) })
+            val l: Look = (if (isDark(st.scene)) darkScene(st.scene) else if (st.scene == AUTO_ID) autoScene else all.firstOrNull { it.id == st.scene } ?: tabs.firstOrNull { it.id == st.scene && it.id !in seen }?.let { resolve(ctx, it, seen + q.id) })
                 ?: continue
             val dur = stepSeconds(st, l, units)
             ok.add(l to dur)
-            fades.add(when { st.fadeIn < 0 -> q.fade / 10.0; st.fadeIn >= FADE_WHOLE -> dur; else -> st.fadeIn / 10.0 })
+            fades.add(when { st.fadeIn < 0 -> FADE_OUTS[st.scene]?.let { it / 1000.0 } ?: (q.fade / 10.0); st.fadeIn >= FADE_WHOLE -> dur; else -> st.fadeIn / 10.0 })
             // « jusqu'à la fin » : on s'arrête sur elle
             if (st.end) { endAt = true; break }
         }
@@ -621,7 +628,7 @@ object Lights {
     /** Ce qui correspond à [id] : ambiance, enchaînement, « Éteint » ; null pour « ne rien changer » ou supprimé. */
     fun look(ctx: Context, id: String?, seen: Set<String> = emptySet()): Look? = when (id) {
         null, KEEP -> null
-        OFF -> offScene
+        OFF, in FADE_OUTS -> darkScene(id)
         AUTO_ID -> autoScene
         else -> scenes(ctx).firstOrNull { it.id == id } ?: sequences(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it, seen) }
             ?: scenarios(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it, seen) }
@@ -682,13 +689,14 @@ object Lights {
         }
         val colors: IntArray? = when (id) {
             null, KEEP -> null
+            in FADE_OUTS -> intArrayOf(0xFFBBBBBB.toInt(), android.graphics.Color.BLACK)
             OFF -> intArrayOf(android.graphics.Color.BLACK, android.graphics.Color.BLACK)
             AUTO_ID -> intArrayOf(0xFF8C00FF.toInt(), 0xFF00DCFF.toInt())
             else -> all.firstOrNull { it.id == id }?.let { colorsOf(it) }
                 ?: tabs.firstOrNull { it.id == id }?.let { pair(tabColors(it)) }
                 ?: sequences(ctx).firstOrNull { it.id == id }?.let { q ->
                     pair(q.steps.mapNotNull { st ->
-                        if (st.scene == OFF) android.graphics.Color.BLACK else if (st.scene == AUTO_ID) 0xFF8C00FF.toInt() else all.firstOrNull { it.id == st.scene }?.color
+                        if (isDark(st.scene)) android.graphics.Color.BLACK else if (st.scene == AUTO_ID) 0xFF8C00FF.toInt() else all.firstOrNull { it.id == st.scene }?.color
                             ?: tabs.firstOrNull { it.id == st.scene }?.let { tabColors(it).firstOrNull { c -> c != android.graphics.Color.BLACK } ?: android.graphics.Color.BLACK }
                     }.toIntArray())
                 }
@@ -724,6 +732,8 @@ object Lights {
         SettingsMerge.SEQS to JSONArray().apply { defaultSequences().forEach { put(it.toJson()) } }.toString())
 
     private val offScene = Scene(OFF, "Éteint (noir)", 0, 0, 0, dim = 0)
+    private val fadeScenes = FADE_OUTS.map { (id, ms) -> Scene(id, "🌘 Fondu au noir (${ms / 1000} s)", 0, 0, 0, dim = 0) }
+    private fun darkScene(id: String) = fadeScenes.firstOrNull { it.id == id } ?: offScene
     /** Lumière toute prête : les barres à mode musique se débrouillent, les autres appareils s'éteignent. */
     const val AUTO_ID = "auto_bars"
     private val autoScene = Scene(AUTO_ID, "🤖 Auto : les barres jouent avec la musique", 0, 0, 0, dim = 0, auto = true)
@@ -733,7 +743,7 @@ object Lights {
         val raw = prefs(ctx).getString("dmx_scenes", null) ?: return defaultScenes().toMutableList()
         return try {
             val a = JSONArray(raw)
-            (0 until a.length()).map { Scene.from(a.getJSONObject(it)) }.filter { it.id.isNotEmpty() && it.id != OFF && it.id != KEEP }.toMutableList()
+            (0 until a.length()).map { Scene.from(a.getJSONObject(it)) }.filter { it.id.isNotEmpty() && !isDark(it.id) && it.id != KEEP }.toMutableList()
         } catch (e: Exception) { defaultScenes().toMutableList() }
     }
 
@@ -774,7 +784,7 @@ object Lights {
     /** L'ambiance [id] (null pour « ne rien changer » ou une ambiance supprimée). */
     fun scene(ctx: Context, id: String?): Scene? = when (id) {
         null, KEEP -> null
-        OFF -> offScene
+        OFF, in FADE_OUTS -> darkScene(id)
         AUTO_ID -> autoScene
         else -> scenes(ctx).firstOrNull { it.id == id }
     }
@@ -948,6 +958,7 @@ object Lights {
         extra?.let { items.add(it) }
         if (!scenesOnly) items.add(KEEP to "Ne rien changer (garder l'ambiance précédente)")
         items.add(OFF to offScene.name)
+        if (!scenesOnly) for (f in fadeScenes) items.add(f.id to f.name)
         if (hasAutoDevice(a)) items.add(AUTO_ID to autoScene.name)
         for (s in scenes(a)) items.add(s.id to s.name)
         if (!scenesOnly) {
@@ -959,7 +970,7 @@ object Lights {
             .setNegativeButton("Annuler", null).create()
         val all = scenes(a)
         for ((id, label) in items) {
-            val s = if (id == OFF) offScene else if (id == AUTO_ID) autoScene else all.firstOrNull { it.id == id }
+            val s = if (isDark(id)) darkScene(id) else if (id == AUTO_ID) autoScene else all.firstOrNull { it.id == id }
             val row = android.widget.LinearLayout(a).apply {
                 orientation = android.widget.LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
@@ -1009,6 +1020,8 @@ object Lights {
 
     /** « 🎵 Auto » du lecteur : tous les appareils à mode musique se débrouillent seuls, par-dessus l'ambiance. */
     @Volatile var autoAll: Boolean = false
+    /** Vrai le temps de calculer ce qui s'éteint en fondu : une barre en mode musique ne sait pas baisser, elle prend la couleur des autres et baisse avec. */
+    @Volatile private var noAuto = false
     /** Appareils à qui on a laissé la main un par un (id), depuis le lecteur. */
     @Volatile var autoDevices: Set<String> = emptySet()
     fun setAuto(ctx: Context, on: Boolean) { autoAll = on; if (!on) autoDevices = emptySet(); Output.reconfigure(ctx) }
@@ -1094,7 +1107,7 @@ object Lights {
         val layout = p.device.layout
         val hasDim = "dim" in layout
         // « 🎵 Auto » : l'appareil se débrouille avec son propre mode musique (couleurs à 0, canal « auto » à 255)
-        val autoOn = p.device.hasAuto && s.id != OFF && (autoAll || s.auto || p.device.id in autoDevices ||
+        val autoOn = p.device.hasAuto && !isDark(s.id) && !noAuto && (autoAll || s.auto || p.device.id in autoDevices ||
             (0 until p.device.count).any { fx -> s.effectAt(if (s.chain) first + fx else fx) == FX_AUTO })
         for (fx in 0 until p.device.count) {
             if (only >= 0 && fx != only) continue
@@ -1259,6 +1272,8 @@ object Lights {
         private var prevStart = 0L
         private var fadeStart = 0L
         @Volatile private var fadeMs = 0
+        /** Durée du fondu en cours : celle du réglage, ou celle du fondu au noir demandé. */
+        @Volatile private var fadeLen = 0
 
         @Synchronized fun play(ctx: Context, s: Look, instant: Boolean = false, since: Long? = null) {
             readSettings(ctx)
@@ -1267,9 +1282,13 @@ object Lights {
             val changed = sceneSig != sig
             // même ambiance : l'effet continue sans recommencer (pas d'à-coup en tournant les pages)
             // une autre (pas une simple retouche de la même) : fondu depuis l'ancienne, si réglé
-            if (changed && old != null && !instant && fadeMs > 0 && old.id != s.id) {
-                prev = old; prevStart = start; fadeStart = SystemClock.elapsedRealtime()
-            } else if (instant) prev = null // même si l'ambiance est déjà la bonne : un fondu en cours s'arrête net
+            // fondu au noir : toujours dans sa durée à lui
+            val out = FADE_OUTS[s.id]
+            val len = out ?: if (instant) 0 else fadeMs
+            if (changed && old != null && len > 0 && old.id != s.id) {
+                // déjà en train de s'éteindre : on finit ce fondu au lieu de couper
+                if (prev == null || !isDark(old.id) || !isDark(s.id)) { prev = old; prevStart = start; fadeStart = SystemClock.elapsedRealtime(); fadeLen = len }
+            } else if ((instant && out == null) || (changed && old?.id != s.id)) prev = null // même si l'ambiance est déjà la bonne : un fondu en cours s'arrête net
             // copie : l'ambiance en cours de modification peut encore changer
             scene = if (s is Scene) s.copy() else s
             if (changed) start = since ?: SystemClock.elapsedRealtime()
@@ -1342,10 +1361,11 @@ object Lights {
                 beats = if (b > 0) maxOf(0L, now - beatOrigin) / 60000.0 * b else -1.0
                 val frames = s.frame(t, rig, master)
                 prev?.let { pl ->
-                    val m = if (fadeMs <= 0) 1.0 else (now - fadeStart).toDouble() / fadeMs
+                    val m = if (fadeLen <= 0) 1.0 else (now - fadeStart).toDouble() / fadeLen
                     if (m >= 1.0) prev = null
                     else {
-                        val pf = pl.frame((now - prevStart) / 1000.0, rig, master)
+                        noAuto = isDark(s.id)
+                        val pf = try { pl.frame((now - prevStart) / 1000.0, rig, master) } finally { noAuto = false }
                         for ((u, f) in frames) {
                             val o = pf[u] ?: continue
                             for (k in f.indices) f[k] = Math.round((o[k].toInt() and 0xFF) * (1 - m) + (f[k].toInt() and 0xFF) * m).toInt().toByte()
