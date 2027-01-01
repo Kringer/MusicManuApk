@@ -102,8 +102,23 @@ class ViewerActivity : Activity() {
     private var tempoPage = -1
     private val hideTempo = Runnable { tempoBadge.close() }
     /** Accordage et pédale Drop : grande alerte en abordant un titre, puis petit rappel en bas à droite. */
-    private lateinit var tuneCard: TextView
-    private lateinit var tunePill: TextView
+    private lateinit var tuneCard: LinearLayout                // une bulle par chose à faire
+    /** Page à part (avant ou après un titre), posée sur la page en cours : elle ne fait pas partie du PDF. */
+    private lateinit var tuneSheet: LinearLayout
+    private var sheet = NO_SHEET
+    private var blinking: View? = null
+    private var blinkLeft = 0
+    private val blinkStep = object : Runnable {
+        override fun run() {
+            val v = blinking ?: return
+            if (blinkLeft <= 0) { v.alpha = 1f; blinking = null; return }
+            blinkLeft--
+            v.alpha = if (blinkLeft % 2 == 1) 0.1f else 1f
+            main.postDelayed(this, 250)
+        }
+    }
+    private lateinit var tunePill: LinearLayout                // miniatures, une par chose aussi
+    private var goingBack = false                              // page précédente : pas de page à part en chemin
     private var tuneSong = -1                                  // titre abordé, et la page par laquelle on y est entré
     private var tuneEntry = -1
     private var tunePage = -1
@@ -114,6 +129,7 @@ class ViewerActivity : Activity() {
     private val hideInfo = Runnable { info.animate().alpha(0f).setDuration(400) }
     /** Bandeau « Suivant : … » sur la dernière page d'un titre. */
     private lateinit var nextInfo: TextView
+    private lateinit var nextTodo: LinearLayout
     /** Temps restant du set (setlist dont les titres ont une durée) ; null : rien à afficher. */
     private lateinit var timeView: SetTimeView
     private var setClock: SetClock? = null
@@ -150,7 +166,7 @@ class ViewerActivity : Activity() {
     private val rehearsalStep = object : Runnable {
         override fun run() {
             if (!rehearsing) return
-            if (spreadEnd(current) >= pages.size - 1) { stopRehearsal("Répétition terminée"); return }
+            if (spreadEnd(current) >= pages.size - 1 && sheet != BEFORE_SHEET && (sheet == AFTER_SHEET || undoActions().isEmpty())) { stopRehearsal("Répétition terminée"); return }
             next()
             main.postDelayed(this, Stage.rehearsalSeconds(this@ViewerActivity) * 1000L)
         }
@@ -207,26 +223,22 @@ class ViewerActivity : Activity() {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.END
                 addView(timeView, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(6) })
                 addView(nextInfo, LinearLayout.LayoutParams(-2, -2))
+                nextTodo = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END; visibility = View.GONE }
+                addView(nextTodo, LinearLayout.LayoutParams(-2, -2))
                 topRight = this
             }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
                 topMargin = dp(8); rightMargin = dp(8)
             })
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post { placeTopRight() } }
         }
-        tuneCard = TextView(this).apply {
-            setTextColor(Color.BLACK); textSize = if (isPhone) 20f else 26f; typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            background = roundRect(Tuning.ORANGE, Color.WHITE, 16, 3)
-            setPadding(dp(18), dp(12), dp(18), dp(12))
-            visibility = View.GONE
-            setOnClickListener { foldTuning() }
+        tuneCard = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        // pas cliquable : un appui traverse jusqu'à la page et la tourne
+        tuneSheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; visibility = View.GONE
+            setPadding(dp(20), dp(20), dp(20), dp(20))
         }
-        tunePill = TextView(this).apply {
-            textSize = 14f; typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(12), dp(6), dp(12), dp(6))
-            visibility = View.GONE
-            setOnClickListener { openTuning() }
-        }
+        root.addView(tuneSheet, root.indexOfChild(image) + 1, FrameLayout.LayoutParams(-1, -1))
+        tunePill = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END; visibility = View.GONE }
         tempoBadge = TempoBadge(this)
         root.addView(tempoBadge, FrameLayout.LayoutParams(-1, -1))
         // Pastilles de couleur des lumières (visibles seulement si les lumières sont activées)
@@ -366,6 +378,7 @@ class ViewerActivity : Activity() {
         // Rotation : on redessine à la nouvelle taille (et 2 pages côte à côte en paysage)
         redraw()
         buildDots()
+        if (sheet != NO_SHEET) openSheet(sheet, blink = false)
     }
 
     // ---------- Navigation ----------
@@ -396,13 +409,17 @@ class ViewerActivity : Activity() {
         if (pages.isEmpty()) return
         // mains prises : le chrono part tout seul à la première page tournée
         if (!rehearsing) setClock?.let { if (!it.started) it.start(android.os.SystemClock.elapsedRealtime()) }
+        if (sheet == BEFORE_SHEET) { closeSheet(); return }
+        if (sheet == NO_SHEET && undoActions().isNotEmpty()) { openSheet(AFTER_SHEET); return }
         val e = spreadEnd(current)
-        if (e < pages.size - 1) show(e + 1) else flashInfo("Fin de la setlist")
+        if (e < pages.size - 1) { leaveSheet(); show(e + 1) } else flashInfo("Fin de la setlist")
     }
 
     private fun previous() {
         if (pages.isEmpty()) return
-        if (current > 0) show(spreadStart(current - 1)) else flashInfo("Début")
+        if (sheet == AFTER_SHEET) { closeSheet(); return }
+        if (sheet == NO_SHEET && hasSheetBefore()) { openSheet(BEFORE_SHEET); return }
+        if (current > 0) { goingBack = true; show(spreadStart(current - 1)); goingBack = false } else flashInfo("Début")
     }
 
     private fun show(index: Int) {
@@ -442,34 +459,36 @@ class ViewerActivity : Activity() {
         val e = spreadEnd(current)
         val nextSong = pages.getOrNull(e + 1)?.song?.takeIf { it != pages[e].song }
         val title = if (nextSong != null && Stage.showNext(this)) "▶ Suivant : ${nextSong + 1}. ${titles[nextSong]}" else null
-        // une page d'ambiance ou une pause ne demande rien : on regarde le prochain titre à jouer
-        val todo = if (nextSong == null) emptyList() else
-            (nextSong until songsShown.size).firstNotNullOfOrNull { Tuning.of(songsShown[it]) }?.let { Tuning.changes(tuneNow, it) } ?: emptyList()
-        nextInfo.maxLines = if (todo.isEmpty()) 1 else 10
-        nextInfo.maxWidth = resources.displayMetrics.widthPixels * (if (todo.isEmpty()) 5 else 7) / 10
-        nextInfo.background = if (todo.isEmpty()) roundRect(0xC0000000.toInt(), 0x99E53935.toInt(), 10, 1) else roundRect(0xF0000000.toInt(), Tuning.ORANGE, 10, 2)
-        nextInfo.text = android.text.SpannableStringBuilder(title ?: "").apply {
-            if (todo.isEmpty()) return@apply
-            if (isNotEmpty()) append("\n")
-            val st = length
-            append("⚠ Avant le prochain titre :\n").append(todo.joinToString("\n"))
-            setSpan(android.text.style.ForegroundColorSpan(Tuning.ORANGE), st, length, 0)
-            setSpan(android.text.style.StyleSpan(Typeface.BOLD), st, length, 0)
-        }
-        nextInfo.visibility = if (nextInfo.text.isEmpty()) View.GONE else View.VISIBLE
+        // une page d'ambiance ou une pause ne demande rien : on regarde le prochain titre à jouer ;
+        // une page « après » va déjà dire ce qu'il faut remettre
+        val todo = if (nextSong == null || undoActions().isNotEmpty()) emptyList()
+            else nextTuning(nextSong)?.let { Tuning.actions(tuneNow, it) } ?: emptyList()
+        nextInfo.text = title ?: ""
+        nextInfo.visibility = if (title == null || sheet != NO_SHEET) View.GONE else View.VISIBLE
+        nextTodo.removeAllViews()
+        for (x in todo) nextTodo.addView(TextView(this).apply {
+            text = Glyphs.of(context, "Ensuite  ${x.gear.title}\n${x.text}", mono = true)
+            textSize = 14f; typeface = Typeface.DEFAULT_BOLD; setTextColor(x.gear.color)
+            background = roundRect(0xF0000000.toInt(), x.gear.color, 10, 2)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            maxWidth = resources.displayMetrics.widthPixels * 7 / 10
+        }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+        nextTodo.visibility = if (todo.isEmpty() || sheet != NO_SHEET) View.GONE else View.VISIBLE
     }
 
     // ---------- Accordage et pédale Drop ----------
 
     /**
      * Alerte en abordant un titre qui demande un autre accordage que celui d'où l'on vient (titre quitté, même après un saut ;
-     * au lancement, les titres d'avant dans la setlist). Elle reste 20 s, puis se réduit ; tourner la page l'enlève.
-     * [edited] : l'accordage vient d'être changé, l'alerte est recalculée.
+     * au lancement, les titres d'avant dans la setlist). Elle reste [Tuning.seconds] en haut, puis passe en miniature ; tourner la page l'enlève.
+     * [edited] : l'accordage vient d'être changé, l'alerte est recalculée. Selon le réglage ([Tuning.mode]), elle prend une page à part.
      */
     private fun refreshTuning(edited: Boolean = false) {
         if (current == tunePage && !edited) return // page redessinée
         tunePage = current
         val i = pages[current].song
+        val arrived = (i != tuneSong || edited) && !goingBack
+        hideSheet()
         if (i != tuneSong) {
             tuneFrom = if (tuneSong < 0) Tuning.after(songsShown.take(i)) else tuneNow
             tuneSong = i; tuneEntry = current
@@ -477,25 +496,125 @@ class ViewerActivity : Activity() {
         val wanted = Tuning.of(songsShown[i])
         tuneNow = wanted ?: tuneFrom
         main.removeCallbacks(foldTuning)
+        stopBlink()
         tuneCard.visibility = View.GONE; tunePill.visibility = View.GONE
         if (wanted == null || (current != tuneEntry && current != songFirst[i])) return
-        val todo = Tuning.changes(tuneFrom, tuneNow)
+        val todo = Tuning.actions(tuneFrom, tuneNow)
         if (todo.isEmpty() && tuneNow.isDefault) return
-        tuneCard.text = Glyphs.of(this, "⚠ AVANT DE JOUER\n" + todo.joinToString("\n"), mono = true)
-        tunePill.text = Glyphs.of(this, "🎸 " + Tuning.label(tuneNow), mono = true)
-        tunePill.setTextColor(if (todo.isEmpty()) Tuning.ORANGE else Color.BLACK)
-        tunePill.background = if (todo.isEmpty()) roundRect(0xD0000000.toInt(), Tuning.ORANGE, 14, 1) else roundRect(Tuning.ORANGE, Color.WHITE, 14, 1)
-        if (todo.isEmpty()) tunePill.visibility = View.VISIBLE else openTuning()
+        tunePill.removeAllViews()
+        for (g in Tuning.Gear.values()) {
+            val changed = todo.any { it.gear == g }
+            if (!changed && (if (g == Tuning.Gear.GUITAR) tuneNow.standard else tuneNow.drop == 0)) continue
+            tunePill.addView(TextView(this).apply {
+                text = Glyphs.of(context, Tuning.label(tuneNow, g), mono = true)
+                textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                setTextColor(if (changed) Color.BLACK else g.color)
+                background = if (changed) roundRect(g.color, Color.WHITE, 14, 1) else roundRect(0xD0000000.toInt(), g.color, 14, 1)
+                setOnClickListener { openTuning() }
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+        }
+        when {
+            todo.isEmpty() -> tunePill.visibility = View.VISIBLE
+            hasSheetBefore() -> if (arrived) openSheet(BEFORE_SHEET) else tunePill.visibility = View.VISIBLE
+            else -> openTuning()
+        }
     }
 
+    /** Accordage demandé par le premier titre à jouer à partir de [song] (null : plus aucun). */
+    private fun nextTuning(song: Int) = (song until songsShown.size).firstNotNullOfOrNull { Tuning.of(songsShown[it]) }
+
+    /** Ce titre a-t-il une page à part avant lui ? (le retour au standard, lui, se dit sur la page du titre) */
+    private fun hasSheetBefore() = Tuning.mode() != Tuning.ON_PAGE && tuneSong >= 0 && current == songFirst[tuneSong] && !tuneNow.isDefault &&
+        Tuning.of(songsShown[tuneSong]) != null && Tuning.actions(tuneFrom, tuneNow).isNotEmpty()
+
+    /** À remettre sur une page à part après le titre, si on en est à sa dernière page et que le titre d'après ne demande rien de spécial. */
+    private fun undoActions(): List<Tuning.Action> {
+        if (Tuning.mode() != Tuning.AROUND || tuneSong < 0 || tuneNow.isDefault || Tuning.of(songsShown[tuneSong]) == null) return emptyList()
+        if (pages.getOrNull(spreadEnd(current) + 1)?.song == tuneSong || nextTuning(tuneSong + 1)?.isDefault == false) return emptyList()
+        return Tuning.actions(tuneNow, Tuning.State())
+    }
+
+    private fun bubble(x: Tuning.Action, n: Int, count: Int, big: Boolean) = TextView(this).apply {
+        val head = (if (count > 1) "$n / $count   " else "") + x.gear.title
+        text = Glyphs.of(context, android.text.SpannableStringBuilder(head).append("\n").append(if (big) x.text.replace("grave : ", "grave :\n").replace("aigu : ", "aigu :\n") else x.text).apply {
+            // la même icône que dans la fenêtre de réglage, bien visible
+            val icon = head.length - x.gear.title.length
+            if (icon > 0) setSpan(android.text.style.RelativeSizeSpan(0.75f), 0, icon, 0)
+            setSpan(android.text.style.RelativeSizeSpan(1.4f), icon, icon + 2, 0)
+            setSpan(android.text.style.RelativeSizeSpan(0.75f), icon + 2, head.length, 0)
+        }, mono = true)
+        setTextColor(Color.BLACK); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+        textSize = (if (isPhone) 20f else 26f) * if (big) 1.25f else 1f
+        background = roundRect(x.gear.color, Color.WHITE, 16, 3)
+        setPadding(dp(18), dp(if (big) 20 else 10), dp(18), dp(if (big) 20 else 10))
+    }
+
+    private fun openSheet(which: Int, blink: Boolean = true) {
+        val todo = if (which == BEFORE_SHEET) Tuning.actions(tuneFrom, tuneNow) else undoActions()
+        if (todo.isEmpty()) return
+        sheet = which
+        main.removeCallbacks(foldTuning); stopBlink()
+        tuneCard.visibility = View.GONE; tunePill.visibility = View.GONE
+        main.removeCallbacks(hideTempo); tempoBadge.close()
+        val ink = if (dark) Color.WHITE else Color.BLACK
+        fun line(t: String, size: Float) = TextView(this).apply { text = t; textSize = size; setTextColor(ink); gravity = Gravity.CENTER }
+        tuneSheet.removeAllViews()
+        tuneSheet.setBackgroundColor(if (dark) Color.BLACK else Color.WHITE)
+        tuneSheet.addView(line((if (which == BEFORE_SHEET) "AVANT DE JOUER\n" else "FIN DU TITRE, À REMETTRE\n") + "« ${titles[tuneSong]} »", if (isPhone) 20f else 26f).apply { typeface = Typeface.DEFAULT_BOLD })
+        // en paysage, les bulles côte à côte
+        val wide = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val box = LinearLayout(this).apply { orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL; gravity = Gravity.CENTER }
+        todo.forEachIndexed { i, x ->
+            box.addView(bubble(x, i + 1, todo.size, big = true), LinearLayout.LayoutParams(if (wide && todo.size > 1) 0 else -1, -2, if (wide && todo.size > 1) 1f else 0f).apply {
+                if (i > 0) { if (wide) leftMargin = dp(20) else topMargin = dp(24) }
+            })
+        }
+        tuneSheet.addView(box, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(24); bottomMargin = dp(24) })
+        tuneSheet.addView(line(if (which == BEFORE_SHEET) "C'est fait ? Tournez la page : les paroles sont derrière." else "C'est fait ? Tournez la page.", 15f))
+        tuneSheet.visibility = View.VISIBLE
+        refreshNext()
+        if (blink) startBlink(box)
+    }
+
+    private fun hideSheet() { sheet = NO_SHEET; stopBlink(); tuneSheet.visibility = View.GONE }
+
+    /** Retour à la page du titre, avec le petit rappel sur sa première page. */
+    private fun closeSheet() {
+        hideSheet()
+        if (current == songFirst[tuneSong]) tunePill.visibility = View.VISIBLE
+        refreshTempo(); refreshNext()
+    }
+
+    /** On quitte le titre par sa page « après » : la guitare et la pédale sont revenues au standard. */
+    private fun leaveSheet() { if (sheet == AFTER_SHEET) tuneNow = Tuning.State() }
+
+    private fun startBlink(v: View) {
+        stopBlink()
+        if (!Tuning.blink()) return
+        blinking = v; blinkLeft = 8 // 4 fois éteint, 4 fois allumé
+        main.postDelayed(blinkStep, 250)
+    }
+
+    private fun stopBlink() { main.removeCallbacks(blinkStep); blinking?.alpha = 1f; blinking = null }
+
     private fun openTuning() {
-        if (Tuning.changes(tuneFrom, tuneNow).isEmpty()) return // rien à changer : le rappel dit tout
+        val todo = Tuning.actions(tuneFrom, tuneNow)
+        if (todo.isEmpty()) return // rien à changer : le rappel dit tout
+        tuneCard.removeAllViews()
+        // un appui sur une bulle : c'est fait, elle s'en va ; après la dernière, il ne reste que le rappel
+        todo.forEachIndexed { i, x ->
+            tuneCard.addView(bubble(x, i + 1, todo.size, big = false).apply {
+                setOnClickListener { tuneCard.removeView(this); if (tuneCard.childCount == 0) foldTuning() }
+            }, LinearLayout.LayoutParams(-1, -2).apply { if (i > 0) topMargin = dp(12) })
+        }
+        startBlink(tuneCard)
         tunePill.visibility = View.GONE; tuneCard.visibility = View.VISIBLE
-        main.removeCallbacks(foldTuning); main.postDelayed(foldTuning, 20_000)
+        main.removeCallbacks(foldTuning); main.postDelayed(foldTuning, Tuning.seconds() * 1000L)
     }
 
     private fun foldTuning() {
-        main.removeCallbacks(foldTuning)
+        main.removeCallbacks(foldTuning); stopBlink()
         tuneCard.visibility = View.GONE; tunePill.visibility = View.VISIBLE
     }
 
@@ -820,7 +939,7 @@ class ViewerActivity : Activity() {
         val lp = topRight.layoutParams as FrameLayout.LayoutParams
         if (lp.topMargin != top) { lp.topMargin = top; topRight.layoutParams = lp }
         // l'alerte d'accordage passe sous le chrono et l'annonce du titre suivant
-        val under = if (timeView.visibility == View.VISIBLE || nextInfo.visibility == View.VISIBLE) top + topRight.height + dp(8) else 0
+        val under = if (timeView.visibility == View.VISIBLE || nextInfo.visibility == View.VISIBLE || nextTodo.visibility == View.VISIBLE) top + topRight.height + dp(8) else 0
         val card = tuneCard.layoutParams as FrameLayout.LayoutParams
         maxOf(dp(64), under).let { if (card.topMargin != it) { card.topMargin = it; tuneCard.layoutParams = card } }
     }
@@ -963,7 +1082,7 @@ class ViewerActivity : Activity() {
             addView(twoButton, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(8) })
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Mode sombre (couleurs inversées) / mode clair
-        darkButton = actionButton("") { dark = !dark; if (spread()) redraw() else applyDark(); refreshDarkButton(); refreshProjection() }.apply { minHeight = dp(44) }
+        darkButton = actionButton("") { dark = !dark; if (spread()) redraw() else applyDark(); if (sheet != NO_SHEET) openSheet(sheet, blink = false); refreshDarkButton(); refreshProjection() }.apply { minHeight = dp(44) }
         refreshDarkButton()
         panel.addView(darkButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Projecteur (second écran)
@@ -1107,6 +1226,8 @@ class ViewerActivity : Activity() {
 
     private fun jump(index: Int) {
         if (pages.isEmpty()) return
+        leaveSheet()
+        if (sheet != NO_SHEET) closeSheet()
         show(index.coerceIn(0, pages.size - 1))
         if (navOpen()) navSeek.progress = current
     }
@@ -1769,6 +1890,9 @@ class ViewerActivity : Activity() {
     }
 
     companion object {
+        private const val NO_SHEET = 0
+        private const val BEFORE_SHEET = 1
+        private const val AFTER_SHEET = 2
         const val EXTRA_IDS = "song_ids"
         /** Setlist lue (lumières propres à cette setlist). */
         const val EXTRA_SETLIST = "setlist_id"
