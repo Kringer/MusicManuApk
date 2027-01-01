@@ -10,7 +10,7 @@ import org.json.JSONObject
  */
 object SettingsMerge {
     /** Réglages propres à un titre ou à une setlist : ils voyagent avec la bibliothèque. */
-    private val SONG_PREFIXES = listOf("dmx_song_", "dmx_bpm_", "dmx_style_", "dmx_amb_", "dmx_sl_", "dmx_fx_", "proj_song_", "tempo_pages_")
+    private val SONG_PREFIXES = listOf("dmx_song_", "dmx_bpm_", "dmx_style_", "dmx_amb_", "dmx_sl_", "dmx_fx_", "proj_song_", "tempo_pages_", "time_song_")
     fun isSongKey(k: String) = SONG_PREFIXES.any { k.startsWith(it) }
 
     const val SCENES = "dmx_scenes"

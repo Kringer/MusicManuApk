@@ -27,6 +27,8 @@ class SetlistActivity : Activity() {
     private lateinit var gridAdapter: SimpleAdapter<String>
     private lateinit var hintText: TextView
     private lateinit var emptyHint: View
+    /** Total du set ; appui : durée de chaque titre. */
+    private lateinit var timeButton: IconButton
     private lateinit var lines: DragListView
     private lateinit var linesAdapter: SimpleAdapter<String>
     private var mode = 0   // 0 détaillé, 1 grille compacte, 2 lignes
@@ -98,11 +100,13 @@ class SetlistActivity : Activity() {
                 actionButton("▶ Lire") { play(0) },
                 actionButton(if (isPhone) "📄 Export PDF" else "📄 Exporter PDF", primary = true) { pickExport() }
             ))
+            timeButton = iconButton("Durées", R.drawable.ic_timer, 0xFFFB923C.toInt()) { SetTime.editAll(this@SetlistActivity, setlist) { changed(); refreshTitle() } }
             addView(padded(evenRow(listOf(
-                iconButton("Lumières du set", R.drawable.ic_bulb_line, 0xFFFFC46B.toInt()) {
+                iconButton(if (isPhone) "Lumières" else "Lumières du set", R.drawable.ic_bulb_line, 0xFFFFC46B.toInt()) {
                     startActivity(Intent(context, SetLightsActivity::class.java).putExtra(SetLightsActivity.EXTRA_ID, setlist.id))
                 },
-                iconButton("Contrôle", R.drawable.ic_checkup, 0xFF4ADE80.toInt()) { CheckActivity.open(this@SetlistActivity, setlist.id) }
+                iconButton("Contrôle", R.drawable.ic_checkup, 0xFF4ADE80.toInt()) { CheckActivity.open(this@SetlistActivity, setlist.id) },
+                timeButton
             ), 44), top = 0))
             hintText = smallHint("⇅  Glissez ≡ pour changer l'ordre  •  appui : lire à partir de ce titre  •  appui long : aperçu / modifier le PDF")
             addView(hintText)
@@ -164,10 +168,11 @@ class SetlistActivity : Activity() {
                 setTextColor(TEXT_COLOR); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 setSingleLine(true); ellipsize = android.text.TextUtils.TruncateAt.END
             }, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(IconText(context).apply {                  // 3 : retirer
+            addView(subText().apply { textSize = 13f; setPadding(dp(6), 0, 0, 0) }) // 3 : durée
+            addView(IconText(context).apply {                  // 4 : retirer
                 text = "✕"; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f); setTextColor(0xFFBDBDBD.toInt())
             }, LinearLayout.LayoutParams(dp(40), -1))
-            addView(IconText(context).apply {                  // 4 : poignée
+            addView(IconText(context).apply {                  // 5 : poignée
                 text = "≡"; gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f); setTextColor(0xFFD0D0D0.toInt())
             }, LinearLayout.LayoutParams(dp(48), -1))
         }
@@ -175,10 +180,11 @@ class SetlistActivity : Activity() {
         (row.getChildAt(0) as TextView).text = "${pos + 1}."
         (row.getChildAt(1) as ImageView).setImageDrawable(song?.let { docIcon(it) })
         (row.getChildAt(2) as TextView).text = (song?.title ?: "(document supprimé)") + if (song?.owner == setlist.id) "  ✎" else ""
-        row.getChildAt(3).setOnClickListener {
+        (row.getChildAt(3) as TextView).text = song?.let { SetTime.secs(this, it) }?.takeIf { it > 0 }?.let { SetTime.clock(it) } ?: ""
+        row.getChildAt(4).setOnClickListener {
             if (pos < setlist.songIds.size) { Store.removeFromSetlist(setlist, pos); changed(); refreshTitle() }
         }
-        row.getChildAt(4).setOnTouchListener { _, ev ->
+        row.getChildAt(5).setOnTouchListener { _, ev ->
             if (ev.actionMasked == MotionEvent.ACTION_DOWN) lines.startDrag(pos)
             true
         }
@@ -220,7 +226,7 @@ class SetlistActivity : Activity() {
         }
         val song = Store.song(songId)
         val head = shell.getChildAt(0) as LinearLayout
-        (head.getChildAt(0) as TextView).text = "${pos + 1}." + if (song?.owner == setlist.id) " ✎" else ""
+        (head.getChildAt(0) as TextView).text = withTime("${pos + 1}." + if (song?.owner == setlist.id) " ✎" else "", song)
         (head.getChildAt(1) as ImageView).setImageDrawable(song?.let { docIcon(it) })
         (shell.getChildAt(1) as TextView).text = song?.title ?: "(document supprimé)"
         val tools = shell.getChildAt(2) as LinearLayout
@@ -245,7 +251,19 @@ class SetlistActivity : Activity() {
 
     private fun refreshTitle() {
         title = setlist.name
+        timeButton.text.text = SetTime.total(this, setlist.songIds) ?: "Durées"
         actionBar?.subtitle = titlesLabel(setlist.songIds) + "  •  " + kindsSummary(setlist.songIds) + "  •  " + setlistSize(setlist.songIds)
+    }
+
+    /** [t] suivi de la durée du titre, en petit et en gris. */
+    private fun withTime(t: CharSequence, song: Song?): CharSequence {
+        val secs = song?.let { SetTime.secs(this, it) } ?: 0
+        return if (secs == 0) t else android.text.SpannableStringBuilder(t).apply {
+            val st = length
+            append("   ").append(SetTime.clock(secs))
+            setSpan(android.text.style.RelativeSizeSpan(0.8f), st, length, 0)
+            setSpan(android.text.style.ForegroundColorSpan(SUB_COLOR), st, length, 0)
+        }
     }
 
     private fun row(convert: View?, songId: String, pos: Int): View {
@@ -288,13 +306,13 @@ class SetlistActivity : Activity() {
         (card.getChildAt(1) as ImageView).setImageDrawable(song?.let { docIcon(it) })
         (card.getChildAt(2) as TextView).text = when {
             song == null -> "(document supprimé)"
-            song.owner == setlist.id -> android.text.SpannableStringBuilder(titleWithSize(song.title, song)).apply {
+            song.owner == setlist.id -> android.text.SpannableStringBuilder(withTime(titleWithSize(song.title, song), song)).apply {
                 val st = length
                 append("\n✎ modifié pour cette setlist")
                 setSpan(android.text.style.RelativeSizeSpan(0.75f), st, length, 0)
                 setSpan(android.text.style.ForegroundColorSpan(0xFFE0503C.toInt()), st, length, 0)
             }
-            else -> titleWithSize(song.title, song)
+            else -> withTime(titleWithSize(song.title, song), song)
         }
         fillThumbStrip(card.getChildAt(3) as LinearLayout, song, song)
         card.getChildAt(4).setOnClickListener {
@@ -343,6 +361,8 @@ class SetlistActivity : Activity() {
         labels.add(LIGHTS)
         val TEMPO = tempoMenuLabel(song)
         labels.add(TEMPO)
+        val TIME = "⏱  Durée de ce titre…"
+        if (!AmbiancePages.isAmbiance(song)) labels.add(TIME)
         labels.add("✕  Retirer de la setlist")
         AlertDialog.Builder(this)
             .setTitle(song.title)
@@ -358,6 +378,7 @@ class SetlistActivity : Activity() {
                     PROJ -> Projection.openEditor(this, song)
                     LIGHTS -> Lights.openEditor(this, song, setlist.id)
                     TEMPO -> tempoFromMenu(song)
+                    TIME -> SetTime.ask(this, song) { changed(); refreshTitle() }
                     FIRST -> moveTo(pos, 0)
                     LAST -> moveTo(pos, setlist.songIds.size - 1)
                     MOVE -> {
