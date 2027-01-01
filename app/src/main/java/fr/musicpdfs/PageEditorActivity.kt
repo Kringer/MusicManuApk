@@ -24,6 +24,7 @@ import android.widget.GridView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
@@ -35,14 +36,15 @@ import java.util.concurrent.Executors
 /**
  * « Modifier le PDF » : les pages en miniatures.
  *  - ✕ sur une miniature : supprimer la page ;
+ *  - ✂ : couper la page en deux, le bas va sur une nouvelle page juste après ([PageCut]) ;
  *  - appui long puis glisser : déplacer la page ;
  *  - « Ajouter des pages » : une page de texte créée sur place, ou un PDF / une image de la bibliothèque ou de la tablette.
  * Rien n'est modifié tant qu'on n'a pas appuyé sur « Enregistrer ».
  */
 class PageEditorActivity : Activity() {
-    /** Une page : page [page] du PDF [file], ou une image entière si [isImage]. [from] : son document dans la bibliothèque. */
-    private class PageItem(val file: File, val page: Int, val isImage: Boolean, val from: Song? = null) {
-        val key = "${file.path}#$page"
+    /** Une page : page [page] du PDF [file], ou une image entière si [isImage]. [from] : son document dans la bibliothèque. [part] : morceau d'une page coupée. */
+    private class PageItem(val file: File, val page: Int, val isImage: Boolean, val from: Song? = null, val part: PageCut.Part? = null) {
+        val key = "${file.path}#$page" + (part?.key ?: "")
     }
 
     private lateinit var song: Song
@@ -98,7 +100,7 @@ class PageEditorActivity : Activity() {
                 actionButton("＋ Ajouter des pages") { addPages() },
                 actionButton("💾 Enregistrer", primary = true) { save(asCopy = false) }
             ))
-            addView(smallHint("✕ : supprimer la page  •  appui long puis glisser : déplacer la page"))
+            addView(smallHint("✂ : couper la page en deux  •  ✕ : supprimer la page  •  appui long puis glisser : déplacer la page"))
             addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         setContentView(root)
@@ -141,28 +143,32 @@ class PageEditorActivity : Activity() {
                     setPadding(0, dp(4), 0, 0)
                 })
             }
-            val close = IconText(this).apply {
-                text = "✕"
+            fun badge(t: String, fill: Int, name: String) = IconText(this).apply {
+                text = t; contentDescription = name
                 setTextColor(Color.WHITE)
                 setTypeface(Typeface.DEFAULT_BOLD)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
                 gravity = Gravity.CENTER
                 background = android.graphics.drawable.GradientDrawable().apply {
                     setShape(android.graphics.drawable.GradientDrawable.OVAL)
-                    setColor(RED); setStroke(dp(2), Color.WHITE)
+                    setColor(fill); setStroke(dp(2), Color.WHITE)
                 }
             }
             FrameLayout(this).apply {
                 addView(col, FrameLayout.LayoutParams(-1, -2))
-                addView(close, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.TOP or Gravity.END).apply {
+                addView(badge("✕", RED, "Supprimer la page"), FrameLayout.LayoutParams(dp(32), dp(32), Gravity.TOP or Gravity.END).apply {
                     topMargin = dp(2); rightMargin = dp(2)
+                })
+                addView(badge("✂", 0xFF1F6FD0.toInt(), "Couper la page en deux"), FrameLayout.LayoutParams(dp(32), dp(32), Gravity.TOP or Gravity.START).apply {
+                    topMargin = dp(2); leftMargin = dp(2)
                 })
             }
         }
         val col = shell.getChildAt(0) as LinearLayout
         val img = col.getChildAt(0) as ImageView
-        (col.getChildAt(1) as TextView).text = "Page ${pos + 1}" + (if (item.from?.let { item.page in AmbiancePages.of(it) } == true) "  💡" else "") + if (item.file != Store.file(song)) "  ＋" else ""
+        (col.getChildAt(1) as TextView).text = "Page ${pos + 1}" + (if (isLight(item)) "  💡" else "") + if (item.file != Store.file(song)) "  ＋" else ""
         shell.getChildAt(1).setOnClickListener { deletePage(pos) }
+        shell.getChildAt(2).apply { visibility = if (isLight(item)) View.GONE else View.VISIBLE; setOnClickListener { cutPage(item) } }
         shell.isActivated = pos == grid.dragPosition
         img.tag = item.key
         val bmp = thumbs.get(item.key)
@@ -170,21 +176,13 @@ class PageEditorActivity : Activity() {
         return shell
     }
 
+    private fun isLight(item: PageItem) = item.from?.let { item.page in AmbiancePages.of(it) } == true
+
     private fun loadThumb(item: PageItem) {
         if (!loading.add(item.key)) return
         worker.execute {
             val bmp = try {
-                if (item.isImage) Docs.decodeImage(item.file, thumbW, thumbH)
-                else renderer(item.file)?.let { r ->
-                    val page = r.openPage(item.page)
-                    try {
-                        val s = minOf(thumbW.toFloat() / page.width, thumbH.toFloat() / page.height)
-                        val b = Bitmap.createBitmap(maxOf(1, (page.width * s).toInt()), maxOf(1, (page.height * s).toInt()), Bitmap.Config.ARGB_8888)
-                        b.eraseColor(Color.WHITE)
-                        page.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        b
-                    } finally { page.close() }
-                }
+                render(item, thumbW, thumbH)
             } catch (e: Throwable) { null }
             main.post {
                 loading.remove(item.key)
@@ -201,10 +199,46 @@ class PageEditorActivity : Activity() {
         }
     }
 
+    /** La page telle qu'elle sera, coupe comprise (thread worker uniquement). */
+    private fun render(item: PageItem, maxW: Int, maxH: Int): Bitmap? {
+        if (!item.isImage) return renderer(item.file)?.openPage(item.page)?.let { p -> try { PageCut.render(p, item.part, maxW, maxH) } finally { p.close() } }
+        val part = item.part ?: return Docs.decodeImage(item.file, maxW, maxH)
+        return Docs.decodeImage(item.file, (maxW / part.view.width()).toInt(), (maxH / part.view.height()).toInt())?.let { b -> PageCut.draw(b, part, maxW, maxH).also { b.recycle() } }
+    }
+
     /** Un PdfRenderer par fichier source (thread worker uniquement). */
     private fun renderer(f: File): PdfRenderer? = renderers[f.path] ?: try {
         PdfRenderer(ParcelFileDescriptor.open(f, ParcelFileDescriptor.MODE_READ_ONLY)).also { renderers[f.path] = it }
     } catch (e: Exception) { null }
+
+    // ---------- Couper en deux ----------
+
+    private var cutting = false
+
+    private fun cutPage(item: PageItem) {
+        if (cutting) return
+        cutting = true
+        worker.execute {
+            val page = try { render(item, 1000, 1400)?.let { it to PageCut.Ink(it) } } catch (e: Throwable) { null }
+            main.post {
+                cutting = false
+                val pos = items.indexOf(item)
+                if (isFinishing || pos < 0) return@post
+                if (page == null) { toast("Impossible de lire cette page."); return@post }
+                PageCut.ask(this, "Couper la page ${pos + 1}", page.first, page.second) { top, bottom -> split(item, top, bottom) }
+            }
+        }
+    }
+
+    private fun split(item: PageItem, top: PageCut.Part, bottom: PageCut.Part) {
+        val at = items.indexOf(item)
+        if (at < 0) return
+        fun piece(p: PageCut.Part) = PageItem(item.file, item.page, item.isImage, item.from, item.part?.nest(p) ?: p)
+        items[at] = piece(top); items.add(at + 1, piece(bottom))
+        modified = true
+        adapter.notifyDataSetChanged(); refreshTitle()
+        toast("Page coupée en deux. N'oubliez pas d'enregistrer.")
+    }
 
     // ---------- Supprimer ----------
 
@@ -368,7 +402,7 @@ class PageEditorActivity : Activity() {
         try {
             for (item in pages) {
                 if (item.isImage) {
-                    val bmp = Docs.decodeImage(item.file, 2000, 2000) ?: continue
+                    val bmp = render(item, 2000, 2000) ?: continue
                     val w = 595f
                     val h = w * bmp.height / bmp.width
                     val page = PDPage(PDRectangle(w, h))
@@ -378,7 +412,11 @@ class PageEditorActivity : Activity() {
                     bmp.recycle()
                 } else {
                     val src = sources.getOrPut(item.file.path) { PDDocument.load(item.file) }
-                    doc.importPage(src.getPage(item.page))
+                    val from = src.getPage(item.page)
+                    val page = doc.importPage(from)
+                    // polices et images héritées du document : la copie ne les prend pas d'elle-même
+                    if (!from.cosObject.containsKey(COSName.RESOURCES)) from.resources?.let { page.resources = it }
+                    item.part?.let { PageCut.apply(doc, page, it) }
                 }
             }
             doc.save(out)

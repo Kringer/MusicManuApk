@@ -37,6 +37,9 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
    « Ajouter des pages » : depuis la tablette (PDF ou image), depuis la bibliothèque (v11.2, `DocPicker.kt` : groupes à
    déplier, par type ou par tag, avec recherche), ou « Créer une page de texte » (ex : « Fin du titre »), placée où l'on
    veut et propre à ce document : elle n'entre pas dans la bibliothèque.
+   ✂ sur une page la **coupe en deux** (`PageCut.kt`) : on place la ligne au doigt, elle s'arrête entre deux lignes de texte ; le haut
+   reste, le bas va sur une nouvelle page juste après. Chaque moitié est recentrée et agrandie (1,6 fois au plus). Le texte reste du
+   texte ; lumières, tempo et textes du public des pages suivantes se décalent. Un morceau peut être recoupé.
    « Enregistrer » remplace le PDF (le texte des pages est conservé) ; le menu propose aussi
    « Enregistrer une copie ».
 5. **Exporter PDF** : crée un vrai fichier PDF fusionné, enregistré où vous voulez.
@@ -87,6 +90,10 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
   page à part avant le titre, ou une page avant et une page après pour tout remettre. Ces pages sont calculées pendant la lecture, selon l'ordre de la
   setlist : les PDF ne changent pas. Clés `tune_alert_mode`, `tune_alert_s`, `tune_alert_blink`. Même accordage : simple rappel. « Garder l'accordage
   d'avant » pour une pause ou un titre sans guitare (d'office pour les pages d'ambiance). Clé `tuning_<titre>`, sauvegardée avec la bibliothèque.
+- **🔊 Pédale de sons** (`SoundCue.kt`) : numéro de la piste à lancer (intro, son envoyé en façade) au début d'un titre et/ou en arrivant sur une page
+  précise. C'est un rappel : l'app ne commande pas la pédale. Réglage : menu du lecteur, ⋮ de la bibliothèque ou appui long dans une setlist. Mêmes
+  bulles que l'accordage, en premier et en cyan ; la miniature, plus grande, **clignote** jusqu'à ce qu'on la touche (piste lancée) ou qu'on tourne la page.
+  Annoncée sur la page d'avant. Clé `cue_song_<titre>` (`{"start": 13, "pages": {"1": 12}}`, pages comptées depuis 0), sauvegardée avec la bibliothèque.
 - **Mode concert** (Réglages › Scène) : luminosité au maximum et/ou « Ne pas déranger » pendant la lecture
   (autorisation Android demandée une fois ; le mode d'avant est rétabli en sortant).
 - **Accueil** : bouton « ▶ Ce soir / date : setlist » qui lance la setlist du prochain concert ; rappel de sauvegarde
@@ -334,6 +341,9 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   « 🤖 Auto » dans le lecteur (toutes les barres, ou une par une), effet « 🤖 Auto » par LED dans l'atelier,
   case dans une ambiance ; couleurs à 0 et canal auto à sa valeur. ⬛ Noir reprend toujours la main.
 - (v8.9) Profil **Stairville CLB2.4 Compact LED PAR, mode 14 canaux** (intensité + 4 × RVB + strobo).
+- **🌘 Fondu au noir** (`Lights.FADE_OUTS`, ids `off_1` / `off_2`) : tout baisse en 1 ou 2 s. Bouton « 🌘 Fondu » à côté de
+  ⬛ Noir (appui long : durée, clé `dmx_fade_out`, 2 s au départ), et dans les listes de lumières d'un titre, d'une page ou
+  d'une étape d'enchaînement. Une barre en mode musique prend la couleur des autres pour baisser avec elles.
 - (v8.8) **Fondu entre ambiances** (`dmx_fade_ms`, réglage dans DMX ; boutons d'effet et Noir instantanés),
   **vitesse par LED** (`ledSpeed`, « ⏩ Vitesse » sur la sélection) et **📋 Modèles** de l'atelier (`WorkshopTemplates`,
   38 modèles : ballades, rock, solos, musique, finals, ambiances), dessinés sur tout le montage.

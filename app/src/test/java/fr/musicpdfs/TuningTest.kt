@@ -187,7 +187,7 @@ class TuningTest {
         image("a"); image("b"); val a = reader(0, "a", "b")
         ViewerActivity::class.java.getDeclaredMethod("openNav").apply { isAccessible = true }.invoke(a); ShadowLooper.idleMainLooper()
         shot(a.window.decorView, "accord-menu")
-        tap(a.window.decorView, "Accordage et pédale"); tap(dialogView(), "Drop D"); tap(dialogView(), "3")
+        tap(a.window.decorView, "Accordage…"); tap(dialogView(), "Drop D"); tap(dialogView(), "3")
         shot(dialogView(), "accord-reglage")
         tap(dialogView(), "Enregistrer")
         assertEquals(dropD.copy(drop = 3), Tuning.of(Store.song("a")!!))
@@ -199,6 +199,69 @@ class TuningTest {
         assertTrue(all(act.window.decorView).filterIsInstance<TextView>().any { it.text.contains("Mi grave en Ré") })
         val lib = Robolectric.buildActivity(LibraryActivity::class.java).setup().get()
         ShadowLooper.idleMainLooper(); shot(lib.window.decorView, "accord-biblio")
+    }
+
+    private fun field(a: ViewerActivity, n: String) = ViewerActivity::class.java.getDeclaredField(n).apply { isAccessible = true }
+    private fun blinks(a: ViewerActivity, i: Int = 0): Boolean {
+        val p = (view(a, "tunePill") as ViewGroup).getChildAt(i); return (1..20).map { later(100); p.alpha }.toSet().size > 1
+    }
+
+    @Test fun soundTrackComesFirstAndKeepsBlinking() {
+        setup(); SoundCue.save(Store.song("b")!!, SoundCue.Cues(13))
+        val a = reader(0, "a", "b", "c"); assertTrue(bubbles(a, "nextTodo")[0].contains("piste 13"))
+        key(a, down)
+        val b = bubbles(a, "tuneCard"); assertEquals(3, b.size); assertTrue(b[0].contains("1 / 3") && b[0].contains("JOUER la piste 13"))
+        shot(a.window.decorView, "piste-alerte")
+        later(5_300); assertNull(seen(a, "tuneCard")); assertEquals(listOf("🔊 JOUER la piste 13", "🎸 Mi grave en Ré", "🎛 Pédale Drop −2 demi-tons"), bubbles(a, "tunePill"))
+        later(60_000); assertTrue(blinks(a)); assertFalse(blinks(a, 1)); assertFalse(blinks(a, 2))
+        while ((view(a, "tunePill") as ViewGroup).getChildAt(0).alpha < 1f) later(50)
+        shot(a.window.decorView, "piste-rappel")
+        // un appui : la piste est lancée, elle ne clignote plus ; un autre rouvre les bulles
+        tap(view(a, "tunePill"), "piste 13"); assertFalse(blinks(a)); assertNull(seen(a, "tuneCard")); shot(a.window.decorView, "piste-lancee")
+        tap(view(a, "tunePill"), "piste 13"); assertEquals(3, bubbles(a, "tuneCard").size)
+        // page tournée : plus rien à lancer, ni à annuler
+        key(a, down); assertEquals(2, bubbles(a, "tunePill").size); assertFalse(blinks(a)); assertNull(seen(a, "tuneCard"))
+    }
+
+    @Test fun soundTrackWithoutTuning() {
+        listOf("a", "b").forEach { image(it) }; Tuning.save(Store.song("a")!!, null); SoundCue.save(Store.song("a")!!, SoundCue.Cues(12))
+        Tuning.setMode(Tuning.AROUND)
+        val a = reader(0, "a", "b") // première page de la setlist, titre « garder l'accordage », page à part
+        assertTrue(seen(a, "tuneSheet")!!.contains("JOUER la piste 12")); later(3000); shot(a.window.decorView, "piste-page")
+        key(a, down); assertNull(seen(a, "tuneSheet")); assertTrue(blinks(a)); key(a, down)
+        assertNull(seen(a, "tuneSheet")); assertNull(seen(a, "tunePill")); assertEquals(1, field(a, "current").getInt(a))
+    }
+
+    @Test fun soundTrackOnAPreciseSide() {
+        listOf("a", "b").forEach { image(it) }; SoundCue.save(Store.song("a")!!, SoundCue.Cues(0, mapOf(1 to 7)))
+        val a = reader(0, "a", "b"); assertNull(seen(a, "tuneCard")); assertNull(seen(a, "tunePill"))
+        // un titre de deux pages (pas de PDF lisible dans ces tests)
+        val ref = Class.forName("fr.musicpdfs.ViewerActivity\$PageRef").declaredConstructors[0].apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST") val old = field(a, "pages").get(a) as List<Any>
+        field(a, "pages").set(a, arrayListOf(old[0], ref.newInstance(0, 1), old[1]))
+        ViewerActivity::class.java.getDeclaredMethod("refreshNext").apply { isAccessible = true }.invoke(a); assertTrue(seen(a, "nextTodo")!!.contains("piste 7"))
+        key(a, down); assertTrue(seen(a, "tuneCard")!!.contains("JOUER la piste 7")); assertNull(seen(a, "nextTodo"))
+        tap(view(a, "tuneCard"), "piste 7"); assertNull(seen(a, "tuneCard")); assertFalse(blinks(a)) // bulle touchée : lancée
+        key(a, KeyEvent.KEYCODE_PAGE_UP); assertNull(seen(a, "tunePill"))
+    }
+
+    @Test fun soundTrackSettings() {
+        image("a"); image("b"); val s = Store.song("a")!!; val v = image("v", "a"); val a = reader(0, "a", "b")
+        ViewerActivity::class.java.getDeclaredMethod("openNav").apply { isAccessible = true }.invoke(a); ShadowLooper.idleMainLooper(); shot(a.window.decorView, "piste-menu")
+        tap(a.window.decorView, "Sons (piste)")
+        all(dialogView()).filterIsInstance<android.widget.EditText>().first().setText("13"); tap(dialogView(), "Enregistrer")
+        assertEquals(SoundCue.Cues(13), SoundCue.of(s)); assertTrue(seen(a, "tuneCard")!!.contains("piste 13"))
+        // page précise, numéros refusés
+        SoundCue.save(s, SoundCue.Cues(13, mapOf(0 to 5))); SoundCue.edit(a, s) {}; ShadowLooper.idleMainLooper(); shot(dialogView(), "piste-reglage")
+        val e = all(dialogView()).filterIsInstance<android.widget.EditText>(); assertEquals(listOf("13", "1", "5"), e.map { it.text.toString() })
+        e[1].setText("4"); tap(dialogView(), "Enregistrer"); assertEquals(mapOf(0 to 5), SoundCue.of(s).pages)
+        e[1].setText("1"); e[2].setText(""); tap(dialogView(), "Enregistrer"); assertEquals(SoundCue.Cues(13), SoundCue.of(s))
+        // une version de setlist suit l'original, puis le sien
+        assertEquals(SoundCue.Cues(13), SoundCue.of(v)); SoundCue.save(v, SoundCue.Cues()); assertTrue(SoundCue.of(v).isEmpty)
+        val w = image("w", "a"); Store.deleteSong("a"); assertEquals(SoundCue.Cues(13), SoundCue.of(w))
+        val sl = Store.createSetlist("s", listOf("w", "b"))
+        val act = Robolectric.buildActivity(SetlistActivity::class.java, Intent().putExtra(SetlistActivity.EXTRA_ID, sl.id)).setup().get(); ShadowLooper.idleMainLooper()
+        assertTrue(all(act.window.decorView).filterIsInstance<TextView>().any { it.text.contains("Piste 13") }); shot(act.window.decorView, "piste-setlist")
     }
 
     @Test fun followsCopies() {

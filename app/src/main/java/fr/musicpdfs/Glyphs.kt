@@ -30,7 +30,7 @@ object Glyphs {
 
     /** Symbole : icône et couleur (0 = celle du texte). */
     private val MAP: Map<String, Pair<Int, Int>> = mapOf(
-        "＋" to (R.drawable.ic_plus to 0), "✕" to (R.drawable.ic_close to 0), "✓" to (R.drawable.ic_check to 0),
+        "＋" to (R.drawable.ic_plus to 0), "✕" to (R.drawable.ic_close to 0), "✓" to (R.drawable.ic_check to 0), "✂" to (R.drawable.ic_cut to 0),
         "▶" to (R.drawable.ic_play to 0), "≡" to (R.drawable.ic_drag to 0), "⋮" to (R.drawable.ic_kebab to 0),
         "▾" to (R.drawable.ic_down to 0), "⚙" to (R.drawable.ic_cog to 0),
         "▦" to (R.drawable.ic_grid to 0), "☰" to (R.drawable.ic_rows to 0), "▤" to (R.drawable.ic_groups to 0),
@@ -40,7 +40,7 @@ object Glyphs {
         "🔍" to (R.drawable.ic_search to 0), "🔎" to (R.drawable.ic_search to 0), "❓" to (R.drawable.ic_help to 0),
         "✎" to (R.drawable.ic_pencil to AMBER), "✏" to (R.drawable.ic_pencil to AMBER), "📝" to (R.drawable.ic_pencil to AMBER),
         "🗑" to (R.drawable.ic_trash to CORAL), "🔗" to (R.drawable.ic_share to SKY), "👁" to (R.drawable.ic_eye to SKY),
-        "📚" to (R.drawable.ic_library to SKY), "🎵" to (R.drawable.ic_music to CORAL), "🎸" to (R.drawable.ic_guitar to SKY),
+        "📚" to (R.drawable.ic_library to SKY), "🎵" to (R.drawable.ic_music to CORAL), "🎸" to (R.drawable.ic_guitar to SKY), "🔊" to (R.drawable.ic_speaker to TEAL),
         "🎤" to (R.drawable.ic_mic to VIOLET), "📅" to (R.drawable.ic_calendar_line to ORANGE), "🗓" to (R.drawable.ic_calendar_line to ORANGE),
         "🕗" to (R.drawable.ic_clock to ORANGE), "⏱" to (R.drawable.ic_timer to ORANGE), "🔔" to (R.drawable.ic_bell to AMBER),
         "💶" to (R.drawable.ic_euro to AMBER), "💳" to (R.drawable.ic_card to TEAL), "👤" to (R.drawable.ic_person to SKY),
