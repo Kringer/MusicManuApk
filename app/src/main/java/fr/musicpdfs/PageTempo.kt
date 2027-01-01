@@ -43,7 +43,7 @@ object PageTempo {
         e.apply()
     }
 
-    fun titleBpm(ctx: Context, s: Song): Int = Lights.bpm(ctx, s.id).takeIf { it > 0 } ?: s.origin?.let { Lights.bpm(ctx, it) } ?: 0
+    fun titleBpm(ctx: Context, s: Song): Int = Lights.bpm(ctx, s.id)
 
     /** BPM à montrer pour [m] (0 : le tempo du titre a été enlevé, il n'y a plus rien à montrer). */
     fun bpm(ctx: Context, s: Song, m: Mark): Int = if (m.bpm > 0) m.bpm else titleBpm(ctx, s)

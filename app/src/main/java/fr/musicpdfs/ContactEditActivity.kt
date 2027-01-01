@@ -108,9 +108,12 @@ class ContactEditActivity : Activity() {
         super.onCreate(savedInstanceState)
         Store.init(this)
         setupActionBar(true)
-        val existing = Store.contact(intent.getStringExtra(EXTRA_ID))
+        // écran recréé par Android : on retrouve la fiche commencée, sans en ouvrir une deuxième
+        val id = savedInstanceState?.getString(EXTRA_ID) ?: intent.getStringExtra(EXTRA_ID)
+        savedInstanceState?.getString("kind")?.let { pendingKind = it }
+        val existing = Store.contact(id)
         isNew = existing == null
-        contact = existing ?: Contact(Store.newId(), "")
+        contact = existing ?: Contact(id ?: Store.newId(), "")
         rating = contact.rating
         title = if (isNew) "Nouveau contact" else ContactsActivity.headline(contact)
 
@@ -249,6 +252,8 @@ class ContactEditActivity : Activity() {
         super.onResume()
         applyBackground(R.drawable.logo_poultries_rooster)
     }
+
+    override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); o.putString(EXTRA_ID, contact.id); o.putString("kind", pendingKind) }
 
     override fun onPause() {
         super.onPause()

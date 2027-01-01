@@ -461,7 +461,7 @@ object Store {
     }
 
     fun deleteSong(id: String) {
-        song(id)?.let { s -> localCopiesOf(id).forEach { Tuning.inherit(s, it); SoundCue.inherit(s, it) } } // avant de perdre l'original
+        song(id)?.let { s -> localCopiesOf(id).forEach { freeze(s, it, SONG_KEYS) } } // avant de perdre l'original
         file(id)?.delete()
         songs.removeAll { it.id == id }
         clearText(id)
@@ -473,7 +473,28 @@ object Store {
         val p = appCtx?.getSharedPreferences("settings", Context.MODE_PRIVATE)
         val time = p?.getString("time_song_$id", null) // leur durée était celle de l'original
         for (c in songs.filter { it.origin == id }) { c.origin = null; saveSong(c); if (time != null) p.edit().putString("time_song_${c.id}", time).apply() }
+        // ses réglages partent avec lui, y compris ceux propres à une setlist
+        p?.edit()?.apply {
+            SONG_KEYS.forEach { remove(it + id) }
+            p.all.keys.filter { it.startsWith("dmx_sl_") && it.endsWith("_$id") }.forEach { remove(it) }
+        }?.apply()
     }
+
+    /** Réglages d'un titre, chacun sous sa clé « début + identifiant ». */
+    private val SONG_KEYS = listOf("dmx_song_", "dmx_bpm_", "dmx_style_", "dmx_amb_", "proj_song_", "tempo_pages_", "time_song_", "tuning_", "cue_song_")
+    /** Ceux qui sont rangés par page. */
+    private val PAGE_KEYS = listOf("dmx_song_", "dmx_amb_", "proj_song_", "tempo_pages_", "cue_song_")
+
+    /** La version de setlist [to] suivait [from] : elle garde ce qu'il a maintenant, sauf là où elle a déjà son propre réglage. */
+    private fun freeze(from: Song, to: Song, keys: List<String>) {
+        val p = settings() ?: return
+        val e = p.edit()
+        for (k in keys) if (!p.contains(k + to.id)) p.getString(k + from.id, null)?.let { e.putString(k + to.id, it) }
+        e.apply()
+    }
+
+    /** Les pages de [s] vont changer : ses versions de setlist, dont les pages ne bougent pas, gardent leurs réglages d'avant. */
+    fun freezeCopies(s: Song) = localCopiesOf(s.id).forEach { freeze(s, it, PAGE_KEYS) }
 
     // ---------- Contacts ----------
 
@@ -575,6 +596,8 @@ object Store {
         val s = song(sl.songIds.getOrNull(pos) ?: return null) ?: return null
         if (s.owner == sl.id) return s
         val c = makeCopy(s, sl.id, if (s.isLocal) s.origin else s.id)
+        // les lumières de ce titre dans cette setlist suivent ; celles de l'original restent, pour « Revenir à la bibliothèque »
+        appCtx?.let { Lights.copySetlistConfig(it, sl.id, s.id, c.id) }
         sl.songIds[pos] = c.id
         saveSetlist(sl)
         return c
@@ -706,7 +729,7 @@ object Store {
     private fun copySongSettings(from: String, to: String) {
         val p = appCtx?.getSharedPreferences("settings", Context.MODE_PRIVATE) ?: return
         val e = p.edit()
-        for (k in listOf("dmx_song_", "dmx_bpm_", "dmx_style_", "dmx_amb_", "proj_song_", "tempo_pages_", "time_song_", "tuning_", "cue_song_")) p.getString(k + from, null)?.let { e.putString(k + to, it) }
+        for (k in SONG_KEYS) p.getString(k + from, null)?.let { e.putString(k + to, it) }
         e.apply()
     }
 
@@ -745,5 +768,6 @@ object Store {
         for (c in songs.filter { it.owner == id }) deleteSong(c.id)
         db.delete("setlist_items", "setlist_id = ?", arrayOf(id))
         db.delete("setlists", "id = ?", arrayOf(id))
+        settings()?.let { p -> p.edit().apply { p.all.keys.filter { it == "dmx_fx_$id" || it.startsWith("dmx_sl_${id}_") }.forEach { remove(it) } }.apply() }
     }
 }

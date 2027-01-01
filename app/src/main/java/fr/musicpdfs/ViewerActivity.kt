@@ -373,7 +373,7 @@ class ViewerActivity : Activity() {
                 for (i in titles.indices) songFirst.add(pages.indexOfFirst { it.song == i })
                 songsShown.forEachIndexed { i, s -> AmbiancePages.of(s).let { if (it.isNotEmpty()) ambiances[i] = it } }
                 songsShown.forEachIndexed { i, s -> if (AmbiancePages.isAmbiance(s)) onlyAmbiance.add(i) }
-                spreads = AmbiancePages.spreadStarts(pages.mapIndexed { i, r -> i == 0 || pages[i - 1].song != r.song }, pages.map { isAmbiance(it) })
+                arrangeSpreads()
                 if (pages.isEmpty()) { toast("Aucune page à afficher."); finish(); return@post }
                 if (setlistId != null && resumeKey == "setlist_$setlistId" && Stage.showTime(this))
                     setClock = SetClock(songsShown.mapIndexed { i, s -> if (i in onlyAmbiance) -1 else SetTime.secs(this, s) }).takeIf { it.useful }
@@ -431,6 +431,18 @@ class ViewerActivity : Activity() {
 
     /** Page de gauche de chaque double page, et pages d'ambiance de chaque titre. */
     private var spreads = IntArray(0)
+
+    /** Une page qui change la lumière passe toujours à gauche : à droite, sa lumière ne partirait qu'à la double page suivante. Vrai si quelque chose a bougé. */
+    private fun arrangeSpreads(): Boolean {
+        val lit = Lights.active(this)
+        fun changes(i: Int): Boolean {
+            val c = if (lit) lightConfig(pages[i].song) else null
+            return c != null && pages[i].page in c.pages && Lights.sceneIdFor(this, c, pages[i].page) != Lights.sceneIdFor(this, c, pages[i].page - 1)
+        }
+        val now = AmbiancePages.spreadStarts(pages.mapIndexed { i, r -> i == 0 || pages[i - 1].song != r.song || changes(i) }, pages.map { isAmbiance(it) })
+        return !now.contentEquals(spreads).also { spreads = now }
+    }
+    private fun rearrange() { if (pages.isNotEmpty() && arrangeSpreads() && spread()) redraw() }
     private val ambiances = HashMap<Int, Set<Int>>()
     /** Éléments de la setlist qui ne sont qu'une page d'ambiance : pas des titres à annoncer. */
     private val onlyAmbiance = HashSet<Int>()
@@ -1343,6 +1355,7 @@ class ViewerActivity : Activity() {
         projConfigs.clear()
         refreshProjection()
         lightConfigs.clear()
+        rearrange()
         refreshLights()
         // une ambiance essayée dans un autre écran ne rallume pas pendant le noir (ni ne remplace l'effet en cours)
         fxActive?.let { Lights.play(this, it, instant = true) }
@@ -1578,6 +1591,7 @@ class ViewerActivity : Activity() {
         StageDemo.on = on
         refreshDemoButton()
         if (on) startDemo() else stopDemo(hold = false)
+        rearrange()
         buildDots()
     }
 
@@ -1801,6 +1815,9 @@ class ViewerActivity : Activity() {
     private fun saveLights(song: Song, cfg: Lights.Config) {
         Lights.saveFor(this, song, setlistId, cfg)
         if (setlistId != null) lightChanged.add(song.id)
+        // le même titre ailleurs dans la setlist a les mêmes lumières
+        lightConfigs.entries.removeAll { it.value !== cfg && songsShown.getOrNull(it.key)?.id == song.id }
+        rearrange()
     }
 
     override fun finish() {
@@ -1978,6 +1995,7 @@ class ViewerActivity : Activity() {
     private fun tempoDialog(song: Song) = askTempo(song) { saved ->
         val bpm = Lights.bpm(this, song.id)
         if (bpm != Lights.Output.bpm) Lights.Output.setTempo(bpm)
+        if (saved != null) Lights.Output.reconfigure(this) // étapes comptées en tours de l'effet
         if (saved != null) refreshTempo()
         if (saved != null) flashInfo(if (bpm > 0) "🥁 $bpm BPM" else "🥁 Sans tempo")
         immersive()

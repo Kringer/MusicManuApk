@@ -59,14 +59,14 @@
         <!-- Module Agenda -->
         <activity
             android:name=".AgendaActivity"
-            android:configChanges="keyboard|keyboardHidden|navigation" />
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />
         <activity
             android:name=".ContactsActivity"
             android:configChanges="keyboard|keyboardHidden|navigation" />
         <activity
             android:name=".ContactEditActivity"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="keyboard|keyboardHidden|navigation" />
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />
 
         <!-- Module Statistiques -->
         <activity
@@ -79,7 +79,7 @@
         <activity
             android:name=".BandEditActivity"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="keyboard|keyboardHidden|navigation" />
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />
 
         <activity
             android:name=".LibraryActivity"

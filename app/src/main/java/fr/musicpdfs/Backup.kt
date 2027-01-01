@@ -78,7 +78,8 @@ object Backup {
         if (!e.commit()) throw java.io.IOException("les réglages n'ont pas pu être enregistrés")
     }
 
-    class ExportResult(val bytes: Long, val problems: List<String>)
+    /** [lost] : titres dont le document manque sur cet appareil ; tout le reste est bien dans la sauvegarde. */
+    class ExportResult(val bytes: Long, val problems: List<String>, val lost: List<String> = emptyList())
 
     /**
      * Écrit la sauvegarde (thread d'arrière-plan). progress(fait, total).
@@ -124,12 +125,17 @@ object Backup {
             }
         }
         if (dest.length() <= 0) throw java.io.IOException("la sauvegarde construite est vide")
-        val local = dest.inputStream().use { verify(it, data, sizes) }
+        // un document perdu sur la tablette ne doit pas empêcher de sauvegarder tous les autres
+        val songs = data.optJSONArray("songs") ?: org.json.JSONArray()
+        val lost = (0 until songs.length()).map { songs.getJSONObject(it) }
+            .associate { "pdfs/${it.getString("id")}.${it.optString("kind", "pdf")}" to it.optString("title") }.filterKeys { it !in sizes }
+        val local = dest.inputStream().use { verify(it, data, sizes, lost.keys) }
         if (local.isNotEmpty()) throw java.io.IOException("sauvegarde incorrecte : " + local.joinToString(", "))
-        return Built(data, sizes, files.size + 1)
+        return Built(data, sizes, files.size + 1, lost)
     }
 
-    class Built(val data: JSONObject, val sizes: Map<String, Long>, val steps: Int)
+    /** [lost] : documents sans fichier sur cet appareil (nom dans la sauvegarde → titre). */
+    class Built(val data: JSONObject, val sizes: Map<String, Long>, val steps: Int, val lost: Map<String, String>)
 
     fun export(ctx: Context, out: Uri, parts: Set<String> = ALL, progress: (Int, Int) -> Unit): ExportResult {
         val tmp = File(ctx.cacheDir, "export.zip")
@@ -152,8 +158,8 @@ object Backup {
                 deleteQuietly(ctx, out)
                 throw java.io.IOException("le fichier enregistré fait $written octets au lieu de $size")
             }
-            val problems = ctx.contentResolver.openInputStream(out)!!.use { verify(it, data, sizes) }
-            return ExportResult(size, problems)
+            val problems = ctx.contentResolver.openInputStream(out)!!.use { verify(it, data, sizes, b.lost.keys) }
+            return ExportResult(size, problems, b.lost.values.toList())
         } catch (e: Throwable) {
             if (e !is java.io.IOException || e.message?.startsWith("le fichier enregistré") != true) deleteQuietly(ctx, out)
             throw e
@@ -189,8 +195,9 @@ object Backup {
      * Relit la sauvegarde qui vient d'être écrite et la compare à l'application :
      * mêmes données (titres, setlists et ordre, tags et leurs attributions, réglages)
      * et tous les fichiers présents avec la bonne taille. Renvoie la liste des problèmes (vide = OK).
+     * [lost] : documents dont le fichier manquait déjà dans l'application.
      */
-    fun verify(input: java.io.InputStream, expected: JSONObject, files: Map<String, Long>): List<String> {
+    fun verify(input: java.io.InputStream, expected: JSONObject, files: Map<String, Long>, lost: Set<String> = emptySet()): List<String> {
         val problems = ArrayList<String>()
         val seen = HashMap<String, Long>()
         var json: JSONObject? = null
@@ -222,7 +229,7 @@ object Backup {
         for (i in 0 until songs.length()) {
             val j = songs.getJSONObject(i)
             val name = "pdfs/${j.getString("id")}.${j.optString("kind", "pdf")}"
-            if (!seen.containsKey(name)) problems.add("fichier absent pour « ${j.optString("title")} »")
+            if (!seen.containsKey(name) && name !in lost) problems.add("fichier absent pour « ${j.optString("title")} »")
         }
         return problems
     }

@@ -355,6 +355,10 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   jouent seuls. Les autres continuent ce qui jouait (`Lights.AutoLook`) ; l'effet « 🤖 Auto » d'une LED sans mode musique respire. Si rien ne
   jouait et qu'aucun appareil n'a de mode musique : arc-en-ciel. Profil **CLB5 en 8 canaux** (canal 6 = mode musique de 228 à 255). Dans un
   fondu, le canal auto change d'un coup : une valeur entre deux lancerait un autre programme.
+- (v11.7) **Versions propres à une setlist** : lumières, projection, tempo, style et pistes viennent de l'original tant que la version n'a rien
+  à elle ; un réglage vidé s'écrit vide (et ne reprend pas l'original). `Store.freeze` les recopie avant de supprimer l'original ou d'en
+  modifier les pages. Flashs : 40 images/s et `Lights.flashPart`, pour n'en perdre aucun. Deux pages côte à côte : une page qui change la
+  lumière commence une nouvelle double page. Une sauvegarde signale les documents perdus sans échouer.
 - (v8.9) Profil **Stairville CLB2.4 Compact LED PAR, mode 14 canaux** (intensité + 4 × RVB + strobo).
 - **🌘 Fondu au noir** (`Lights.FADE_OUTS`, ids `off_1` / `off_2`) : tout baisse en 1 ou 2 s. Bouton « 🌘 Fondu » à côté de
   ⬛ Noir (appui long : durée, clé `dmx_fade_out`, 2 s au départ), et dans les listes de lumières d'un titre, d'une page ou

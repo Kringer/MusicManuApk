@@ -316,6 +316,8 @@ object Lights {
         fun signature(): String
         /** True si un effet « Suit la musique » est dedans (il faut écouter le micro). */
         val listens: Boolean get() = false
+        /** True s'il y a un flash dedans : plus d'images par seconde, pour n'en manquer aucun. */
+        val flashes: Boolean get() = false
     }
 
     /** Réglages de l'effet musique : [gate] = seuil (0 = tous les sons … 9 = les plus gros coups), [fall] = retombée (1 sèche … 10 longue). */
@@ -379,6 +381,7 @@ object Lights {
         val color get() = android.graphics.Color.rgb(r, g, b)
         override val animated get() = effect != FX_FIXED || ledFx.values.any { it != FX_FIXED }
         override val listens get() = effect == FX_MUSIC || FX_MUSIC in ledFx.values
+        override val flashes get() = effect == FX_STROBE || FX_STROBE in ledFx.values
         override fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray> {
             val out = rig.blank()
             for (p in rig.patches) render(this, t, p, out[p.universe]!!, p.first, rig.units, master)
@@ -473,6 +476,7 @@ object Lights {
         fun scenes(): Collection<Scene> = parts.values.filterIsInstance<Scene>() + listOfNotNull(base)
         override val animated get() = parts.values.any { it.animated } || base?.animated == true
         override val listens get() = parts.values.any { it.listens } || base?.listens == true
+        override val flashes get() = parts.values.any { it.flashes } || base?.flashes == true
         override fun signature() = id + name + parts.entries.sortedBy { it.key }.joinToString { it.key + it.value.signature() } + base?.signature().orEmpty()
         /** Joue [l] sur l'appareil [p] seulement, ou sur sa LED [only]. */
         private fun put(l: Look, t: Double, p: Patch, out: ByteArray, master: Int, only: Int, done: HashMap<Look, ByteArray>) {
@@ -551,6 +555,7 @@ object Lights {
         override val name get() = q.name
         override val animated get() = true
         override val listens get() = scenes.any { it.listens }
+        override val flashes get() = scenes.any { it.flashes }
         override fun signature() = q.toJson().toString() + scenes.joinToString { it.signature() }
         override fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray> {
             if (scenes.isEmpty()) return rig.blank()
@@ -625,6 +630,7 @@ object Lights {
     /**
      * Durée d'un « tour » de l'effet : un clignotement (allumé + éteint), une respiration, un tour d'arc-en-ciel,
      * un passage du chenillard sur toutes ses LED. Effet fixe ou musique : 1 s.
+     * Quand le titre a un tempo, l'effet le suit ([ledState]) : ses tours aussi.
      */
     fun lapSeconds(l: Look, units: Int): Double = when (l) {
         is Scene -> lapOf(l, units)
@@ -634,18 +640,24 @@ object Lights {
 
     private fun lapOf(s: Scene, units: Int): Double {
         val e = if (s.effect != FX_FIXED) s.effect else s.ledFx.values.firstOrNull { it != FX_FIXED } ?: FX_FIXED
-        return when (e) {
+        val beat = Output.bpm.let { if (it > 0) 60.0 / it else 0.0 }
+        return when {
+            beat > 0 && !s.timed && (e == FX_BLINK || e == FX_PULSE) -> beat
+            beat > 0 && !s.timed && e == FX_STROBE -> beat / 4
+            beat > 0 && e == FX_CHASE -> beat * chaseSteps(s, units)
+            else -> when (e) {
             FX_BLINK -> if (s.timed) (s.onMs + s.offMs) / 1000.0 else 1.0 / hz(s.speed, 0.5f, 6f)
             FX_STROBE -> if (s.timed) (s.onMs + s.offMs) / 1000.0 else 1.0 / hz(s.speed, 2f, 16f)
             FX_PULSE -> 1.0 / hz(s.speed, 0.1f, 1.5f)
             FX_RAINBOW -> 1.0 / hz(s.speed, 0.02f, 0.5f)
-            FX_CHASE -> {
-                val n = if (s.ledFx.isNotEmpty() || (s.pattern.isNotEmpty() && s.still.isNotEmpty())) s.chaseGroup().size else units
-                maxOf(n, 2) / hz(s.speed, 0.5f, 10f).toDouble()
-            }
+            FX_CHASE -> chaseSteps(s, units) / hz(s.speed, 0.5f, 10f).toDouble()
             else -> 1.0
+            }
         }
     }
+    /** Nombre de pas d'un tour de chenillard. */
+    private fun chaseSteps(s: Scene, units: Int) =
+        maxOf(2, if (s.ledFx.isNotEmpty() || (s.pattern.isNotEmpty() && s.still.isNotEmpty())) s.chaseGroup().size else units)
 
     /** Ce qui correspond à [id] : ambiance, enchaînement, « Éteint » ; null pour « ne rien changer » ou supprimé. */
     fun look(ctx: Context, id: String?, seen: Set<String> = emptySet()): Look? = when (id) {
@@ -781,6 +793,7 @@ object Lights {
         override val name get() = autoScene.name
         override val animated get() = base?.animated ?: true
         override val listens get() = base?.listens == true
+        override val flashes get() = base?.flashes == true
         override fun signature() = AUTO_ID + offset + base?.signature().orEmpty()
         override fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray> {
             val b = base ?: autoFallback.takeIf { rig.patches.none { it.device.hasAuto } }
@@ -908,16 +921,14 @@ object Lights {
 
     fun save(ctx: Context, songId: String, c: Config) {
         val key = "dmx_song_$songId"
-        if (c.isEmpty()) { prefs(ctx).edit().remove(key).apply(); return }
+        // vide mais écrit : une version de setlist ne doit pas reprendre les lumières de l'original
+        if (c.isEmpty() && Store.song(songId)?.origin == null) { prefs(ctx).edit().remove(key).apply(); return }
         prefs(ctx).edit().putString(key, configJson(c)).apply()
     }
 
     /** Réglages à utiliser pour [s] : ceux du titre, sinon ceux du document d'origine (version de setlist). */
-    fun configFor(ctx: Context, s: Song): Config {
-        val own = config(ctx, s.id)
-        if (!own.isEmpty() || s.origin == null) return own
-        return config(ctx, s.origin!!)
-    }
+    fun configFor(ctx: Context, s: Song): Config =
+        config(ctx, s.origin?.takeIf { !prefs(ctx).contains("dmx_song_${s.id}") } ?: s.id)
 
     // ---------- Barre des pastilles et boutons d'effet du lecteur ----------
 
@@ -966,6 +977,11 @@ object Lights {
     /** Oublie les lumières propres à la setlist : le titre reprend celles de la bibliothèque. */
     fun dropSetlistConfig(ctx: Context, setlistId: String, songId: String) =
         prefs(ctx).edit().remove(slKey(setlistId, songId)).apply()
+
+    /** Dans [setlistId], le titre [from] est remplacé par sa copie [to] : elle part des mêmes lumières. */
+    fun copySetlistConfig(ctx: Context, setlistId: String, from: String, to: String) {
+        prefs(ctx).getString(slKey(setlistId, from), null)?.let { prefs(ctx).edit().putString(slKey(setlistId, to), it).apply() }
+    }
 
     /** Duplication d'une setlist : ses lumières propres passent au double ([ids] : ancien id du titre → id dans le double). */
     fun copySetlistConfigs(ctx: Context, fromSetlist: String, toSetlist: String, ids: List<Pair<String, String>>) {
@@ -1113,16 +1129,18 @@ object Lights {
     /** Au moins un appareil du montage a un mode musique à lui. */
     fun hasAutoDevice(ctx: Context) = devices(ctx).any { it.hasAuto }
 
-    /** Tempo d'un titre en BPM (0 = aucun). Suit les copies du titre comme ses lumières. */
-    fun bpm(ctx: Context, songId: String): Int = prefs(ctx).getString("dmx_bpm_$songId", null)?.toIntOrNull() ?: 0
+    /** Tempo d'un titre en BPM (0 = aucun) ; une version de setlist sans tempo à elle a celui du document d'origine. */
+    fun bpm(ctx: Context, songId: String): Int = prefs(ctx).let { p ->
+        p.getString("dmx_bpm_$songId", null) ?: Store.song(songId)?.origin?.let { p.getString("dmx_bpm_$it", null) } }?.toIntOrNull() ?: 0
     fun setBpm(ctx: Context, songId: String, bpm: Int) {
-        prefs(ctx).edit().apply { if (bpm > 0) putString("dmx_bpm_$songId", bpm.toString()) else remove("dmx_bpm_$songId") }.apply()
+        // « sans tempo » s'écrit pour une version de setlist : elle ne doit pas reprendre celui de l'original
+        prefs(ctx).edit().apply { if (bpm > 0 || Store.song(songId)?.origin != null) putString("dmx_bpm_$songId", bpm.toString()) else remove("dmx_bpm_$songId") }.apply()
     }
 
     /** Durées (allumé, éteint) en ms du clignotement ou du flash : choisies à la main, sinon d'après la vitesse. */
     fun blinkMs(s: Scene): Pair<Int, Int> = when {
         s.timed -> s.onMs to s.offMs
-        s.effect == FX_STROBE -> hz(s.speed, 2f, 16f).let { Math.round(250 / it) to Math.round(750 / it) }
+        s.effect == FX_STROBE -> hz(s.speed, 2f, 16f).let { val on = flashPart(it.toDouble()).toFloat(); Math.round(1000 * on / it) to Math.round(1000 * (1 - on) / it) }
         else -> hz(s.speed, 0.5f, 6f).let { Math.round(500 / it) to Math.round(500 / it) }
     }
 
@@ -1131,6 +1149,14 @@ object Lights {
         val t = (speed.coerceIn(1, 10) - 1) / 9f
         return (slow * Math.pow((fast / slow).toDouble(), t.toDouble())).toFloat()
     }
+
+    /** Envoi pendant un flash (ms) : 40 images par seconde, ce qu'accepte encore un boîtier DMX. */
+    private const val FLASH_TICK = 25L
+    /**
+     * Part allumée d'un flash répété [hz] fois par seconde : [part], mais jamais plus court que l'écart entre deux envois,
+     * sinon des flashs se perdent au hasard. Toujours un peu de noir entre deux.
+     */
+    fun flashPart(hz: Double, part: Double = 0.25): Double = maxOf(part, minOf(0.034 * hz, 0.55))
 
     /** Couleur, blanc et intensité (0–1) d'une LED à l'instant [t] : [k] rang dans le motif, [g] rang dans le montage. */
     class LedState(val rgb: IntArray, val white: Int, val level: Float)
@@ -1155,7 +1181,7 @@ object Lights {
             FX_BLINK, FX_STROBE, FX_PULSE, FX_CHASE, FX_AUTO -> if (bt >= 0 && !s.timed && eff != FX_CHASE) {
                 when (eff) {
                     FX_BLINK -> if (bt % 1.0 >= 0.5) level = 0f
-                    FX_STROBE -> if ((bt * 4) % 1.0 >= 0.25) level = 0f
+                    FX_STROBE -> if ((bt * 4) % 1.0 >= flashPart(Output.bpm / 15.0)) level = 0f
                     else -> level *= (0.5 + 0.5 * Math.cos(2 * Math.PI * bt)).toFloat()
                 }
             } else if (eff == FX_CHASE) {
@@ -1172,9 +1198,10 @@ object Lights {
                 level *= (0.5 - 0.5 * Math.cos(2 * Math.PI * t * hz(sp, 0.1f, 1.5f))).toFloat()
             } else if (s.timed) {
                 // durées choisies : allumé onMs, puis éteint offMs
-                if ((t * 1000.0) % (s.onMs + s.offMs) >= s.onMs) level = 0f
+                val all = s.onMs + s.offMs
+                if ((t * 1000.0) % all >= if (eff == FX_STROBE) flashPart(1000.0 / all, s.onMs.toDouble() / all) * all else s.onMs.toDouble()) level = 0f
             } else if (eff == FX_BLINK) { if ((t * hz(sp, 0.5f, 6f)) % 1.0 >= 0.5) level = 0f }
-            else if ((t * hz(sp, 2f, 16f)) % 1.0 >= 0.25) level = 0f
+            else if ((t * hz(sp, 2f, 16f)) % 1.0 >= flashPart(hz(sp, 2f, 16f).toDouble())) level = 0f
             FX_RAINBOW -> { rgb = hsv((t * hz(sp, 0.02f, 0.5f)).toFloat() + g.toFloat() / maxOf(total, 1) * 0.25f); white = 0 }
             // micro pas autorisé / indisponible : reste allumé fixe
             FX_MUSIC -> if (Sound.available) level *= music(sp, s.micAt(k))
@@ -1453,7 +1480,7 @@ object Lights {
                 val h = handler ?: return
                 if (s.listens) appCtx?.let { Sound.start(it) } else Sound.stop()
                 send(s)
-                h.postDelayed(this, if (s.animated || prev != null) 33L else 1000L)
+                h.postDelayed(this, if (s.flashes || prev?.flashes == true) FLASH_TICK else if (s.animated || prev != null) 33L else 1000L)
             }
         }
 
