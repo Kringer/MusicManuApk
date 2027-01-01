@@ -1645,7 +1645,7 @@ class ViewerActivity : Activity() {
             fxBar.addView(it, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4); rightMargin = dp(4) })
         }
         // « 🤖 Auto » : laisser la main aux barres qui ont leur mode musique (toutes, ou une par une)
-        if (Lights.hasAutoDevice(this)) add(AUTO_TAG, "🤖 Auto") { chooseAuto() }
+        add(AUTO_TAG, "🤖 Auto") { chooseAuto() }
         for (id in Lights.fxButtons(this, setlistId).filter { !Lights.isDark(it) })
             add(id, "⚡ " + Lights.sceneLabel(this, id).removePrefix("🔁 ").removePrefix("🎛 ")) { toggleFx(id) }
                 .setOnLongClickListener { chooseFxButtons(); true }
@@ -1695,6 +1695,12 @@ class ViewerActivity : Activity() {
     private fun chooseAuto() {
         if (isBlack) { flashInfo("⬛ Noir en cours : touchez « 💡 Rallumer » d'abord."); return }
         val devs = Lights.devices(this).filter { it.hasAuto }
+        if (devs.isEmpty()) {
+            // rien ne change : les lumières continuent
+            AlertDialog.Builder(this).setTitle("🤖 Auto").setMessage(Lights.autoHelp(this) + "\n\n" + Lights.AUTO_HOW)
+                .setPositiveButton("Fermer", null).setOnDismissListener { immersive() }.show()
+            return
+        }
         if (devs.size <= 1) {
             val on = !(Lights.autoAll || Lights.autoDevices.isNotEmpty())
             Lights.setAuto(this, on)

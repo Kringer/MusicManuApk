@@ -734,7 +734,7 @@ class LightsActivity : Activity() {
         if (f == Lights.FX_AUTO) {
             val noAuto = ws.selected.filter { g -> ws.rig.patches.none { p -> g in p.first until p.first + p.device.count && p.device.hasAuto } }
             if (noAuto.isNotEmpty()) toast("LED " + noAuto.sorted().joinToString(", ") { (it + 1).toString() } +
-                " : cet appareil n'a pas de mode musique déclaré (canal « auto »), il restera fixe dans cette couleur.")
+                " : cet appareil n'a pas de mode musique déclaré (canal « auto »), sa couleur va respirer à la place.")
         }
         if (f == Lights.FX_CHASE && ws.selected.size == 1)
             toast("Chenillard : il passe d'une LED « chenillard » à la suivante. Seule, elle clignote : choisissez-en plusieurs.")
@@ -1261,6 +1261,7 @@ class LightsActivity : Activity() {
         // une seule colonne sur un téléphone droit : les cases à cocher tombent l'une sous l'autre
         val perRow = maxOf(1, resources.configuration.screenWidthDp / 270)
         val groups = Lights.byColor(Lights.scenes(this))
+        sceneList.addView(autoTile(), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         if (groups.isNotEmpty()) dotHead(sceneList, 0)
         for ((title, scenes) in groups) {
             if (groups.size > 1) sceneList.addView(subText().apply { text = "$title (${scenes.size})"; setPadding(dp(4), dp(10), 0, 0) })
@@ -1273,6 +1274,16 @@ class LightsActivity : Activity() {
         if (groups.isEmpty()) empty(sceneList, "Aucune ambiance. Créez-en une : une couleur, une intensité, un effet.")
         shownState = null
         showStatus()
+    }
+
+    /** « 🤖 Auto », toujours en haut des ambiances : toucher la couleur l'essaie, toucher le nom dit quels appareils jouent seuls. */
+    private fun autoTile(): View {
+        val n = Lights.devices(this).count { it.hasAuto }
+        fun explain() { AlertDialog.Builder(this).setTitle("🤖 Auto").setMessage(Lights.autoHelp(this) + "\n\n" + Lights.AUTO_HOW +
+            "\n\nÀ choisir comme une ambiance : sur un titre, une page ou une étape d'enchaînement. En lecture, le bouton « 🤖 Auto » est en bas.")
+            .setPositiveButton("Fermer", null).show() }
+        return lookTile(Lights.AUTO_ID, "🤖 Auto, au rythme", if (n == 0) "Toucher : comment l'activer" else "$n appareil" + (if (n > 1) "s jouent seuls" else " joue seul"),
+            CheckBox(this).apply { visibility = View.INVISIBLE }, { explain() }) { explain() }
     }
 
     private fun sceneSub(s: Lights.Scene) = listOfNotNull(

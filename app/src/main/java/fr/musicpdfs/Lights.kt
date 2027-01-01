@@ -61,12 +61,12 @@ object Lights {
     const val FX_CHASE = "chase"
     /** Suit la musique captée par le micro de la tablette (plus fort = plus lumineux). */
     const val FX_MUSIC = "music"
-    /** L'appareil se débrouille avec son propre mode musique (canal « auto »), s'il en a un ; sinon reste fixe. */
+    /** L'appareil se débrouille avec son propre mode musique (canal « auto »), s'il en a un ; sinon il respire (au tempo du titre s'il en a un), jamais fixe. */
     const val FX_AUTO = "auto"
     val EFFECTS = listOf(FX_FIXED, FX_BLINK, FX_STROBE, FX_PULSE, FX_RAINBOW, FX_CHASE, FX_MUSIC, FX_AUTO)
     val EFFECT_LABELS = listOf("Fixe", "Clignotement", "Flash (stroboscope)", "Respiration (monte et descend)",
         "Arc-en-ciel (couleurs qui défilent)", "Chenillard (un projecteur après l'autre)", "🎵 Suit la musique (micro de la tablette)",
-        "🤖 Auto : l'appareil se débrouille avec son mode musique (barres qui l'ont)")
+        "🤖 Auto : l'appareil joue seul au rythme (sans mode musique : respiration)")
 
     // ---------- Canaux d'un projecteur ----------
     val ROLES = listOf("r", "g", "b", "w", "a", "dim", "strobe", "auto", "0", "255")
@@ -185,6 +185,8 @@ object Lights {
     class DeviceProfile(val label: String, val head: String, val seg: String, val count: Int, val tail: String)
     val DEVICE_PROFILES = listOf(
         DeviceProfile("Stairville CLB5 6P RGB WW — mode 26 canaux (intensité, 6 × RVB+Blanc, strobo)", "dim", "r,g,b,w", 6, "strobe"),
+        // notice 460583 v5 : canal 6 de 228 à 255 = mode musique, canal 7 = choix du spectacle, canal 8 = strobo
+        DeviceProfile("Stairville CLB5 6P RGB WW — mode 8 canaux (une couleur pour la barre, mode musique « 🤖 Auto »)", "dim", "r,g,b,w", 1, "auto,0,strobe"),
         DeviceProfile("Stairville CLB2.4 Compact LED PAR — mode 14 canaux (intensité, 4 × RVB, strobo)", "dim", "r,g,b", 4, "strobe"),
         DeviceProfile("Stairville CLB2.4 Compact LED PAR — mode 7 canaux (une couleur pour la barre, mode musique « 🎵 Auto »)", "dim", "r,g,b", 1, "auto,0,strobe"),
         DeviceProfile("Barre 6 × RVB avec intensité et strobo (20 canaux)", "dim", "r,g,b", 6, "strobe"),
@@ -222,6 +224,20 @@ object Lights {
     /** Le montage complet : appareils placés, nombre total de projecteurs / segments, univers utilisés. */
     class Rig(val patches: List<Patch>, val units: Int, val universes: Set<Int>) {
         fun blank(): HashMap<Int, ByteArray> = HashMap<Int, ByteArray>().apply { universes.forEach { put(it, ByteArray(512)) } }
+        /** Canaux « auto » (univers à canal) : une valeur entre deux y lancerait un autre programme de l'appareil. */
+        private val autoChannels: Set<Pair<Int, Int>> by lazy {
+            patches.flatMap { p -> val d = p.device
+                val roles = d.head + List(d.count) { d.layout }.flatten() + d.tail
+                roles.indices.filter { roles[it] == "auto" }.map { p.universe to p.address - 1 + it } }.toSet()
+        }
+        /** Fondu : [out] arrive ([m] de 0 à 1) pendant que [from] s'efface. Les canaux « auto » changent d'un coup. */
+        fun fade(from: Map<Int, ByteArray>, out: Map<Int, ByteArray>, m: Double) {
+            for ((u, f) in out) {
+                val o = from[u] ?: continue
+                for (k in f.indices) if (autoChannels.isEmpty() || (u to k) !in autoChannels)
+                    f[k] = Math.round((o[k].toInt() and 0xFF) * (1 - m) + (f[k].toInt() and 0xFF) * m).toInt().toByte()
+            }
+        }
     }
 
     fun buildRig(devices: List<Device>, defaultUniverse: Int): Rig {
@@ -361,7 +377,7 @@ object Lights {
         /** La LED de rang [k] (dans le motif) suit-elle l'effet ? */
         fun moves(k: Int) = pattern.isEmpty() || (k % pattern.size) !in still
         val color get() = android.graphics.Color.rgb(r, g, b)
-        override val animated get() = (effect != FX_FIXED && effect != FX_AUTO) || ledFx.values.any { it != FX_FIXED && it != FX_AUTO }
+        override val animated get() = effect != FX_FIXED || ledFx.values.any { it != FX_FIXED }
         override val listens get() = effect == FX_MUSIC || FX_MUSIC in ledFx.values
         override fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray> {
             val out = rig.blank()
@@ -500,7 +516,12 @@ object Lights {
         val looks = HashMap<String, Look?>()
         for (sid in sc.parts.values.toSet()) if (sid != sc.id && sid !in seen) looks[sid] = look(ctx, sid, seen + sc.id)
         val m = HashMap<String, Look>()
-        for ((d, sid) in sc.parts) looks[sid]?.let { m[d] = it }
+        val noAuto = devices(ctx).filter { !it.hasAuto }.map { it.id }.toSet()
+        for ((d, sid) in sc.parts) {
+            // « Auto » sur un appareil sans mode musique : le dessin du scénario continue, s'il y en a un
+            if (sid == AUTO_ID && sc.base != null && d.substringBefore('#') in noAuto) continue
+            looks[sid]?.let { m[d] = it }
+        }
         return ScenarioLook(sc.id, sc.name, m, sc.base)
     }
 
@@ -550,10 +571,7 @@ object Lights {
                 val p = if (i > 0) i - 1 else n - 1
                 val prev = scenes[p].frame(durs[p] + local, rig, master)
                 val m = local / fade
-                for ((u, f) in out) {
-                    val pf = prev[u] ?: continue
-                    for (k in f.indices) f[k] = Math.round((pf[k].toInt() and 0xFF) * (1 - m) + (f[k].toInt() and 0xFF) * m).toInt().toByte()
-                }
+                rig.fade(prev, out, m)
             }
             return out
         }
@@ -588,7 +606,7 @@ object Lights {
         val fades = ArrayList<Double>()
         var endAt = false
         for (st in q.steps) {
-            val l: Look = (if (isDark(st.scene)) darkScene(st.scene) else if (st.scene == AUTO_ID) autoScene else all.firstOrNull { it.id == st.scene } ?: tabs.firstOrNull { it.id == st.scene && it.id !in seen }?.let { resolve(ctx, it, seen + q.id) })
+            val l: Look = (if (isDark(st.scene)) darkScene(st.scene) else if (st.scene == AUTO_ID) AutoLook.over(ok.lastOrNull()?.first, ok.lastOrNull()?.second ?: 0.0) else all.firstOrNull { it.id == st.scene } ?: tabs.firstOrNull { it.id == st.scene && it.id !in seen }?.let { resolve(ctx, it, seen + q.id) })
                 ?: continue
             val dur = stepSeconds(st, l, units)
             ok.add(l to dur)
@@ -633,7 +651,7 @@ object Lights {
     fun look(ctx: Context, id: String?, seen: Set<String> = emptySet()): Look? = when (id) {
         null, KEEP -> null
         OFF, in FADE_OUTS -> darkScene(id)
-        AUTO_ID -> autoScene
+        AUTO_ID -> AutoLook(null)
         else -> scenes(ctx).firstOrNull { it.id == id } ?: sequences(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it, seen) }
             ?: scenarios(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it, seen) }
     }
@@ -748,9 +766,48 @@ object Lights {
     private val offScene = Scene(OFF, "Éteint (noir)", 0, 0, 0, dim = 0)
     private val fadeScenes = FADE_OUTS.map { (id, ms) -> Scene(id, "🌘 Fondu au noir (${ms / 1000} s)", 0, 0, 0, dim = 0) }
     private fun darkScene(id: String) = fadeScenes.firstOrNull { it.id == id } ?: offScene
-    /** Lumière toute prête : les barres à mode musique se débrouillent, les autres appareils s'éteignent. */
+    /** Lumière toute prête : les appareils à mode musique jouent seuls, les autres continuent ce qu'ils jouaient (voir [AutoLook]). */
     const val AUTO_ID = "auto_bars"
-    private val autoScene = Scene(AUTO_ID, "🤖 Auto : les barres jouent avec la musique", 0, 0, 0, dim = 0, auto = true)
+    private val autoScene = Scene(AUTO_ID, "🤖 Auto : les appareils jouent seuls au rythme", 0, 0, 0, dim = 0, auto = true)
+    /** « Auto » alors que rien ne jouait et qu'aucun appareil n'a de mode musique : des couleurs qui défilent, plutôt que rien. */
+    private val autoFallback = Scene("auto_none", "Arc-en-ciel", 255, 0, 0, effect = FX_RAINBOW, speed = 5)
+
+    /**
+     * « 🤖 Auto » prêt à jouer : chaque appareil à mode musique se débrouille, les autres continuent [base], ce qui jouait avant,
+     * commencé [offset] secondes plus tôt. Sans [base] : éteints, sauf si aucun appareil n'a de mode musique ([autoFallback]).
+     */
+    class AutoLook(val base: Look?, val offset: Double = 0.0) : Look {
+        override val id get() = AUTO_ID
+        override val name get() = autoScene.name
+        override val animated get() = base?.animated ?: true
+        override val listens get() = base?.listens == true
+        override fun signature() = AUTO_ID + offset + base?.signature().orEmpty()
+        override fun frame(t: Double, rig: Rig, master: Int): HashMap<Int, ByteArray> {
+            val b = base ?: autoFallback.takeIf { rig.patches.none { it.device.hasAuto } }
+            val out = b?.frame(t + offset, rig, master) ?: rig.blank()
+            // un fondu au noir est en cours : l'appareil suit les autres et baisse avec eux
+            if (!noAuto) for (p in rig.patches) if (p.device.hasAuto) render(autoScene, t, p, out[p.universe]!!, p.first, rig.units, master)
+            return out
+        }
+        companion object {
+            /** « Auto » après [before], qui a joué [sec] secondes. */
+            fun over(before: Look?, sec: Double) = when {
+                before is AutoLook -> AutoLook(before.base, before.offset + sec)
+                before == null || isDark(before.id) -> AutoLook(null)
+                else -> AutoLook(before, sec)
+            }
+        }
+    }
+
+    const val AUTO_HOW = "Pour qu'un appareil joue seul, il doit avoir un mode musique commandé par DMX : réglez-le sur ce mode (CLB5 : 8 canaux, CLB2.4 : 7 canaux), puis Éclairage › Appareils › votre appareil › « Canaux », et choisissez le même. En échange, la barre n'a plus qu'une couleur à la fois."
+
+    /** Ce que fait « 🤖 Auto » avec les appareils de ce montage, en clair. */
+    fun autoHelp(ctx: Context): String {
+        val (can, not) = devices(ctx).partition { it.hasAuto }
+        fun names(l: List<Device>) = l.joinToString(", ") { it.name.ifEmpty { "appareil sans nom" } }
+        return if (can.isEmpty()) "Aucun appareil n'est déclaré avec un mode musique : vos lumières continuent ce qu'elles jouent."
+            else "Jouent seuls au rythme : ${names(can)}." + if (not.isEmpty()) "" else "\nContinuent ce qu'ils jouent : ${names(not)}."
+    }
 
     /** Les ambiances modifiables (sans « Éteint », toujours disponible). */
     fun scenes(ctx: Context): MutableList<Scene> {
@@ -993,7 +1050,7 @@ object Lights {
         if (!scenesOnly && !step) row(list, KEEP, "Ne rien changer (garder l'ambiance précédente)")
         row(list, OFF, offScene.name)
         if (!scenesOnly) for (f in fadeScenes) row(list, f.id, f.name)
-        if (hasAutoDevice(a)) row(list, AUTO_ID, autoScene.name, autoScene)
+        row(list, AUTO_ID, autoScene.name)
 
         // puis rangé comme l'écran des lumières : couleurs fixes, avec effets ; scénarios ; enchaînements
         val looks = column()
@@ -1094,7 +1151,8 @@ object Lights {
         val sp = s.speedAt(k)
         when (eff) {
             // tempo du titre : clignotement sur chaque temps, flash en doubles-croches, respiration et chenillard au temps
-            FX_BLINK, FX_STROBE, FX_PULSE, FX_CHASE -> if (bt >= 0 && !s.timed && eff != FX_CHASE) {
+            // « Auto » sur un appareil sans mode musique : il respire, il ne reste pas fixe
+            FX_BLINK, FX_STROBE, FX_PULSE, FX_CHASE, FX_AUTO -> if (bt >= 0 && !s.timed && eff != FX_CHASE) {
                 when (eff) {
                     FX_BLINK -> if (bt % 1.0 >= 0.5) level = 0f
                     FX_STROBE -> if ((bt * 4) % 1.0 >= 0.25) level = 0f
@@ -1110,7 +1168,7 @@ object Lights {
                     val n = maxOf(total, 2)
                     if (total <= 1) { if (step % 2 == 1L) level = 0f } else if ((step % n).toInt() != g) level = 0f
                 }
-            } else if (eff == FX_PULSE) {
+            } else if (eff == FX_PULSE || eff == FX_AUTO) {
                 level *= (0.5 - 0.5 * Math.cos(2 * Math.PI * t * hz(sp, 0.1f, 1.5f))).toFloat()
             } else if (s.timed) {
                 // durées choisies : allumé onMs, puis éteint offMs
@@ -1311,8 +1369,16 @@ object Lights {
         /** Durée du fondu en cours : celle du réglage, ou celle du fondu au noir demandé. */
         @Volatile private var fadeLen = 0
 
-        @Synchronized fun play(ctx: Context, s: Look, instant: Boolean = false, since: Long? = null) {
+        /** Dernière lumière choisie (ni « Auto », ni bouton Noir ou ⚡, qui passent par-dessus), et son début : « Auto » la continue. */
+        private var under: Look? = null
+        private var underStart = 0L
+
+        @Synchronized fun play(ctx: Context, look: Look, instant: Boolean = false, since: Long? = null) {
             readSettings(ctx)
+            if (scene == null && since == null) under = null // l'envoi était arrêté : rien à continuer
+            val auto = look.id == AUTO_ID
+            val s = if (auto) AutoLook.over(under, 0.0) else look
+            val from = if (auto && under != null) underStart else since
             val sig = s.signature()
             val old = scene
             val changed = sceneSig != sig
@@ -1327,8 +1393,9 @@ object Lights {
             } else if ((instant && out == null) || (changed && old?.id != s.id)) prev = null // même si l'ambiance est déjà la bonne : un fondu en cours s'arrête net
             // copie : l'ambiance en cours de modification peut encore changer
             scene = if (s is Scene) s.copy() else s
-            if (changed) start = since ?: SystemClock.elapsedRealtime()
+            if (changed) start = from ?: SystemClock.elapsedRealtime()
             sceneSig = sig
+            if (!auto && !instant) { under = scene; underStart = start }
             ensureThread()
             handler?.removeCallbacks(tick)
             handler?.post(tick)
@@ -1338,6 +1405,7 @@ object Lights {
         @Synchronized fun restart() {
             if (scene == null) return
             start = SystemClock.elapsedRealtime(); prev = null
+            if (scene === under) underStart = start
             handler?.removeCallbacks(tick); handler?.post(tick)
         }
 
@@ -1346,7 +1414,10 @@ object Lights {
             readSettings(ctx)
             val cur = scene ?: return
             if (!Lights.active(ctx)) { stop(); return }
-            scene = Lights.look(ctx, cur.id) ?: cur
+            val was = under
+            if (was != null) under = if (was === cur) null else Lights.look(ctx, was.id) ?: was
+            scene = if (cur is AutoLook) AutoLook.over(under, 0.0) else Lights.look(ctx, cur.id) ?: cur
+            if (was === cur) under = scene
             handler?.removeCallbacks(tick)
             handler?.post(tick)
         }
@@ -1401,10 +1472,7 @@ object Lights {
                     else {
                         noAuto = isDark(s.id)
                         val pf = try { pl.frame((now - prevStart) / 1000.0, rig, master) } finally { noAuto = false }
-                        for ((u, f) in frames) {
-                            val o = pf[u] ?: continue
-                            for (k in f.indices) f[k] = Math.round((o[k].toInt() and 0xFF) * (1 - m) + (f[k].toInt() and 0xFF) * m).toInt().toByte()
-                        }
+                        rig.fade(pf, frames, m)
                     }
                 }
                 // la démo ne doit jamais gêner l'envoi
