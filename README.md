@@ -313,6 +313,10 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   son style (clé `dmx_style_<titre>` : ballade, rock, blues, pop, solo, final ; choix dans `LightsPack.BY_STYLE`), jamais deux fois la même à la
   suite. Rien que pour la setlist ; en sortant, « Appliquer à la bibliothèque » au choix. Atelier › Réglages › « Utiliser sur un titre » : pose la
   création sur un titre (setlist ou bibliothèque) ou à partir d'une page.
+- (v11.0) **Réglages de l'effet musique** dans l'atelier (onglet Effets, visibles avec « Musique »), LED par LED : **Sensibilité** (l'ancienne
+  « Vitesse » : plus ou moins de lumière pour un même son), **Seuil** (les sons en dessous ne comptent pas), **Retombée** (temps pour s'éteindre
+  après un coup) et niveau du micro en direct, même sans lumières. Enregistrés avec l'ambiance (`mic`, `ledmic` = [seuil, retombée]) ;
+  absents, l'effet est celui d'avant.
 - (v10.4) **Atelier : ↶ ↷ et onglet « Outils »** (`WorkshopTools`) : copier / coller des LED d'un appareil à l'autre, miroir gauche-droite,
   dégradé entre deux couleurs (LED choisies, sinon tout le montage), variantes (autre couleur, plus doux, plus vif, plus lent, plus rapide) qui
   font une nouvelle création sans toucher à l'originale. L'historique (60 étapes) est oublié en fermant l'écran.

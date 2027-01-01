@@ -120,6 +120,45 @@ class WorkshopToolsTest {
         a.tap("Outils"); a.tap("Variantes"); inDialog("Plus rapide"); assertEquals("alterne", ws.looks[0]); assertNull(ws.looks[5]); assertEquals(0x00FF00, ws.colors[5]); assertEquals(7, ws.speed[5])
         button(AlertDialog.BUTTON_POSITIVE); a.undo(); assertEquals("vert", ws.looks[5]); assertFalse(a.isFinishing)
     }
+    @Test fun musicSettingsAreSaved() {
+        // réglages gardés, et absents du fichier quand ils sont ceux d'origine
+        val s = Lights.Scene("m", "M", 1, 2, 3, effect = Lights.FX_MUSIC, pattern = listOf(1, 2), mic = Lights.Mic(4, 7), ledMic = mapOf(1 to Lights.Mic(0, 10)))
+        val r = Lights.Scene.from(org.json.JSONObject(s.signature()))
+        assertEquals(Lights.Mic(4, 7), r.micAt(0)); assertEquals(Lights.Mic(0, 10), r.micAt(3)); assertEquals(s.signature(), r.copy().signature())
+        assertFalse("mic" in Lights.Scene("m", "M", 1, 2, 3).signature())
+    }
+
+    /** Effet musique : ses réglages n'apparaissent qu'avec lui, valent pour les LED choisies, s'annulent et s'enregistrent. */
+    private fun music(name: String) {
+        Lights.saveScenes(app, listOf(Lights.Scene("son", "Au son", 0, 255, 0, effect = Lights.FX_MUSIC, speed = 8, mic = Lights.Mic(2, 5))))
+        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        var n = 0 // un micro qui entend des coups forts entre des silences
+        org.robolectric.shadows.ShadowAudioRecord.setSource(object : org.robolectric.shadows.ShadowAudioRecord.AudioRecordSource {
+            override fun readInShortArray(a: ShortArray, off: Int, size: Int, blocking: Boolean): Int { Thread.sleep(5); a.fill(if (n++ % 4 == 3) 20000 else 50, off, off + size); return size }
+        })
+        val a = Robolectric.buildActivity(LightsActivity::class.java).setup().get(); a.tap("Atelier")
+        val ws = all(a.window.decorView).filterIsInstance<WorkshopView>().single()
+        fun sel(vararg g: Int) { ws.selected.clear(); ws.selected.addAll(g.toList()); ws.onSelection() }
+        fun bar(l: String) = all(a.window.decorView).filterIsInstance<SeekBar>().singleOrNull { it.isShown && it.contentDescription == l }
+        fun slide(l: String, p: Int) { val b = bar(l)!!; Shadows.shadowOf(b).onSeekBarChangeListener.onProgressChanged(b, p, true); settle() }
+        val gate = "Seuil (ignorer les petits sons)"; val fall = "Retombée après un coup"
+        sel(1, 2); a.tap("Rouge"); a.tap("Effets"); a.tap("Clignote"); assertNull(bar(gate)); assertTrue(bar("Vitesse") != null)
+        a.tap("Musique"); assertTrue(bar("Sensibilité à la musique") != null)
+        slide(gate, 3); slide(gate, 6); slide(fall, 7)
+        assertEquals(Lights.Mic(6, 8), ws.mic[1]); assertEquals(Lights.Mic(), ws.mic[3])
+        a.undo(); assertEquals(Lights.Mic(6), ws.mic[2]); a.undo(); assertEquals(Lights.Mic(), ws.mic[2]); a.redo(); a.redo()
+        sel(3); a.tap("Arc-en-ciel"); assertNull(bar(gate)); a.tap("Musique"); slide(fall, 0) // une autre LED, d'autres réglages
+        // le micro est écouté dès que son niveau est à l'écran, même sans lumières ; plus du tout dans un autre onglet
+        sel(1, 2); settle(); Thread.sleep(300); assertTrue(Sound.available); assertTrue(Sound.level > 0.5f); shot(a.window.decorView, "musique-$name")
+        a.tap("Couleurs"); Thread.sleep(200); assertFalse(Sound.available)
+        sel(3); a.tap("Réglages"); a.tap("Enregistrer"); all(dialog().window!!.decorView).filterIsInstance<EditText>().single().setText("Batterie"); button(AlertDialog.BUTTON_POSITIVE)
+        val s = Lights.scenes(app).single { it.name == "Batterie" }; assertEquals(Lights.Mic(6, 8), s.micAt(1)); assertEquals(Lights.Mic(0, 1), s.micAt(3))
+        // une LED qui joue une ambiance au son : ses réglages s'affichent, et se retouchent
+        sel(5); a.tap("Ambiances"); a.tap("Ambiance"); inDialog("Au son"); a.tap("Effets"); assertEquals(2, bar(gate)!!.progress); slide(gate, 4)
+        assertNull(ws.looks[5]); assertEquals(Lights.Mic(4, 5), ws.mic[5]); assertEquals(8, ws.speed[5])
+    }
+    @Test fun musicPhone() = music("tel")
+    @Test @Config(qualifiers = "w800dp-h1280dp-port-mdpi") fun musicTablet() = music("tablette")
     @Test fun phone() = story("tel")
     @Test @Config(qualifiers = "w800dp-h1280dp-port-mdpi") fun tablet() = story("tablette")
 }

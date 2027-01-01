@@ -29,6 +29,8 @@ class WorkshopView(ctx: Context) : View(ctx) {
     var fx = Array(0) { Lights.FX_FIXED }
     /** Vitesse de chaque LED (1 lent … 10 rapide). */
     var speed = IntArray(0)
+    /** Effet musique de chaque LED : seuil et retombée. */
+    var mic = Array(0) { Lights.Mic() }
     /** Ambiance, scénario ou enchaînement joué par chaque LED à la place de son dessin (id ; null = dessin). */
     var looks = arrayOfNulls<String>(0)
     /** Nom et couleur (selon la sorte) d'une lumière enregistrée, et ce qui joue quand il y en a dans le dessin. */
@@ -74,6 +76,7 @@ class WorkshopView(ctx: Context) : View(ctx) {
             colors = IntArray(r.units) { colors.getOrElse(it) { 0 } }
             fx = Array(r.units) { fx.getOrElse(it) { Lights.FX_FIXED } }
             speed = IntArray(r.units) { speed.getOrElse(it) { 5 } }
+            mic = Array(r.units) { mic.getOrElse(it) { Lights.Mic() } }
             looks = Array(r.units) { looks.getOrNull(it) }
             selected.retainAll { it < r.units }
         }
@@ -138,6 +141,9 @@ class WorkshopView(ctx: Context) : View(ctx) {
         if (flowed) { blocks.clear(); flow(width, blocks) }
     }
     private fun blockRect(d: Lights.Device): RectF { place(); return blocks[d] ?: RectF() }
+
+    /** Haut du cadre de l'appareil qui porte la LED [g]. */
+    fun topOf(g: Int): Int = rig.patches.firstOrNull { g in it.first until it.first + it.device.count }?.let { blockRect(it.device).top.toInt() } ?: 0
 
     /** Place enregistrée (entre 0 et 1) d'après le cadre à l'écran. */
     private fun store(d: Lights.Device) {
@@ -458,5 +464,26 @@ object WorkshopTools {
         val f = (top * by).coerceIn(minOf(30, top).toFloat(), 255f) / top
         fun ch(sh: Int) = Math.round((c shr sh and 255) * f).coerceAtMost(255) shl sh
         return ch(16) or ch(8) or ch(0)
+    }
+}
+
+/** Niveau du micro en direct, avec le repère du seuil : ce qui dépasse le repère fait réagir les lumières. */
+class MicMeter(ctx: Context) : View(ctx) {
+    var gate = 0
+        set(v) { field = v; invalidate() }
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = SUB_COLOR; textSize = ctx.dpf(12f) }
+
+    override fun onDraw(c: Canvas) {
+        if (!Sound.available) {
+            c.drawText(if (Sound.allowed(context)) "Micro indisponible" else "Micro non autorisé : touchez ici", 0f, height / 2f + context.dpf(4f), txt)
+            return
+        }
+        val w = width.toFloat(); val mid = height / 2f; val h = context.dpf(4f); val r = h
+        val min = gate / 10f; val lv = Sound.level
+        p.color = 0xFF2B303A.toInt(); c.drawRoundRect(0f, mid - h, w, mid + h, r, r, p)
+        p.color = if (lv > min) 0xFF34D97B.toInt() else 0xFF7A8494.toInt()
+        if (lv > 0.01f) c.drawRoundRect(0f, mid - h, w * lv.coerceAtMost(1f), mid + h, r, r, p)
+        if (gate > 0) { p.color = 0xFFFFC107.toInt(); val x = w * min; c.drawRect(x - context.dpf(1.5f), 0f, x + context.dpf(1.5f), height.toFloat(), p) }
     }
 }
