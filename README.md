@@ -56,7 +56,8 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
 - **Verrou du tactile** (appui long › « 🔒 Verrouiller le tactile ») : seule la pédale (et les boutons de volume)
   tourne les pages. Possible seulement si une pédale est connectée. Déverrouillage : doigt appuyé 2 s sur la page,
   ou automatiquement si la pédale se déconnecte (piles vides…). Retour reste utilisable.
-- **Titre suivant** : bandeau « ▶ Suivant : … » en haut à droite sur la dernière page d'un morceau.
+- **Titre suivant** : « Suivant : … » en haut à droite, discret sur toutes les pages d'un morceau, mis en avant (« ▶ », bord rouge) sur la dernière.
+  Les pages d'ambiance sont sautées : c'est toujours le prochain vrai titre. À masquer dans Réglages › Scène.
 - **🎵 Titres…** dans le menu du lecteur : aller directement au début d'un morceau.
 - **Rogner les marges** : les marges blanches des pages sont coupées, le texte est plus gros (zone utile détectée
   sur une petite image d'essai de chaque page).
