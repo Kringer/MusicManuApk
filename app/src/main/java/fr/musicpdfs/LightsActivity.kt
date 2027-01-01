@@ -200,7 +200,7 @@ class LightsActivity : Activity() {
             "Enchaînement : des ambiances l'une après l'autre, chacune pendant sa durée, avec un fondu ou non, en boucle ou non.",
             "Scénarios et enchaînements se choisissent comme une ambiance.",
             "« Remettre les modèles » rajoute les scénarios et enchaînements tout prêts que vous avez supprimés, et adapte ces scénarios si vous avez changé d'appareils. Les vôtres ne changent pas.",
-            "Fondu : la lumière passe en douceur d'une ambiance à l'autre. Les boutons d'effet et ⬛ Noir restent instantanés.",
+            "Fondu : la lumière passe en douceur d'une ambiance à l'autre. Les boutons d'effet et ⬛ Noir restent instantanés. « 🌘 Fondu au noir » baisse tout en 1 ou 2 s, quel que soit ce réglage.",
             "Pastilles : ronds de couleur dans le lecteur, un appui lance l'ambiance jusqu'à la prochaine page qui en change. Cochez la case devant chaque ambiance, scénario ou enchaînement à y montrer ; la case du haut les coche ou décoche tous.",
             "Ambiance par défaut : « Ne rien changer » garde celle du titre précédent."))
     }

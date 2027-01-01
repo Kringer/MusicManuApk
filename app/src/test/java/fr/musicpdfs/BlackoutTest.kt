@@ -120,4 +120,59 @@ class BlackoutTest {
         ViewerActivity::class.java.getDeclaredMethod("onResume").apply { isAccessible = true }.invoke(a); ShadowLooper.idleMainLooper()
         assertEquals(Lights.OFF, id()); tap(a.window.decorView, "💡 Rallumer"); assertEquals(page1, id())
     }
+
+    @Test fun fadesToBlackFromTheReader() {
+        val a = lit(); val w = a.window.decorView; val name = "⚡ " + Lights.sceneLabel(app, fx)
+        tap(w, "🌘 Fondu"); assertEquals("off_2", id()); assertNotNull(text(a, "⬛ Noir")); shot(w, "fondu")
+        tap(w, "💡 Rallumer"); assertEquals(page1, id())
+        // Noir pendant le fondu, par-dessus un effet : on retrouve l'effet
+        tap(w, name); tap(w, "🌘 Fondu"); tap(w, "⬛ Noir"); assertEquals(Lights.OFF, id())
+        tap(w, "💡 Rallumer"); assertEquals(fx, id()); tap(w, name); assertEquals(page1, id())
+        all(w).filterIsInstance<TextView>().first { it.text.toString() == "🌘 Fondu" }.performLongClick(); ShadowLooper.idleMainLooper()
+        (ShadowDialog.getLatestDialog() as AlertDialog).listView.let { it.performItemClick(null, 0, 0) }; ShadowLooper.idleMainLooper()
+        tap(w, "🌘 Fondu"); assertEquals("off_1", id())
+    }
+
+    /** Ce que reçoit vraiment le boîtier : tout baisse ensemble, barre en mode musique comprise, puis plus rien. */
+    @Test fun dimsEverythingOnTheWire() {
+        // la recherche du boîtier (testée ailleurs, peut-être en même temps) occupe ce port pendant 2 s
+        fun listen(): java.net.DatagramSocket {
+            for (i in 1..50) try { return java.net.DatagramSocket(Lights.PORT, java.net.InetAddress.getByName("127.0.0.1")) } catch (e: java.net.BindException) { Thread.sleep(100) }
+            throw AssertionError("port ${Lights.PORT} occupé")
+        }
+        listen().use { box ->
+            box.soTimeout = 300
+            app.getSharedPreferences("settings", 0).edit().putString("dmx_ip", "127.0.0.1").commit()
+            Lights.saveDevices(app, listOf(Lights.Device("p", "Par", Lights.KIND_PAR, listOf("r", "g", "b"), 1, address = 1, auto = false),
+                Lights.Device("b", "Barre", Lights.KIND_BAR, listOf("r", "g", "b"), 1, address = 4, auto = false, tail = listOf("auto"))))
+            Lights.setEnabled(app, true); Lights.setAuto(app, true)
+            /** Dernier envoi après [ms] : bleu du PAR, bleu de la barre, canal auto. */
+            fun after(ms: Long): List<Int> {
+                later(ms); Thread.sleep(60); var d: ByteArray? = null
+                val p = java.net.DatagramPacket(ByteArray(600), 600)
+                try { box.soTimeout = 300; while (true) { box.receive(p); d = p.data.copyOf(); box.soTimeout = 20 } } catch (e: java.net.SocketTimeoutException) {}
+                return listOf(20, 23, 24).map { d!![it].toInt() and 0xFF }
+            }
+            Lights.play(app, "blue"); assertEquals(listOf(255, 0, 255), after(50))
+            Lights.play(app, "off_2")
+            val seen = (1..5).map { after(400) }
+            seen.zip(listOf(204, 153, 102, 51, 0)).forEach { (v, want) ->
+                assertEquals("$seen", want.toDouble(), v[0].toDouble(), 12.0); assertEquals("$seen", v[0], v[1]); assertEquals("$seen", 0, v[2])
+            }
+            later(200); assertEquals(listOf(0, 0, 0), after(1100))
+            // rejouer le même fondu ne le relance pas ; Noir coupe net, une ambiance choisie pendant le fondu ne garde rien de l'ancienne
+            Lights.setAuto(app, false); Lights.play(app, "blue"); after(50); Lights.play(app, "off_2"); after(1000)
+            Lights.play(app, "off_2", instant = true); assertEquals(102.0, after(200)[0].toDouble(), 12.0)
+            Lights.play(app, "red"); assertEquals(0, after(50)[0])
+            Lights.play(app, "blue"); after(50); Lights.play(app, "off_1"); after(300); Lights.play(app, Lights.OFF, instant = true); assertEquals(0, after(50)[0])
+        }
+    }
+
+    @Test fun fadesInASequence() {
+        val q = Lights.Sequence("q", "Fin", loop = false, steps = mutableListOf(Lights.Step("blue", 2f), Lights.Step("off_2", 3f)))
+        Lights.saveDevices(app, listOf(Lights.Device("p", "Par", Lights.KIND_PAR, listOf("r", "g", "b"), 1, address = 1, auto = false)))
+        Lights.saveSequences(app, listOf(q)); val l = Lights.look(app, "q")!!
+        fun blue(t: Double) = l.frame(t, Lights.rig(app), 100)[0]!![2].toInt() and 0xFF
+        assertEquals(255, blue(1.0)); assertTrue("${blue(3.0)}", blue(3.0) in 100..155); assertEquals(0, blue(4.5))
+    }
 }

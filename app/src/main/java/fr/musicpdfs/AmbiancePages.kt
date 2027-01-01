@@ -51,7 +51,7 @@ object AmbiancePages {
     /** Couleur qui représente la lumière [id] : la première allumée d'un scénario ou d'un enchaînement. */
     fun colorOf(ctx: Context, id: String?, depth: Int = 0): Int? {
         if (id == null || id == Lights.KEEP || depth > 4) return null
-        if (id == Lights.OFF) return Color.BLACK
+        if (Lights.isDark(id)) return Color.BLACK
         if (id == Lights.AUTO_ID) return 0xFF8C00FF.toInt()
         Lights.scene(ctx, id)?.let { s -> return s.pattern.firstOrNull { it and 0xFFFFFF != 0 }?.let { it or 0xFF000000.toInt() } ?: s.color }
         val parts = Lights.sequences(ctx).firstOrNull { it.id == id }?.steps?.map { it.scene }
