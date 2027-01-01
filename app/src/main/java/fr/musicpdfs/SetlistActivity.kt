@@ -172,6 +172,7 @@ class SetlistActivity : Activity() {
         (row.getChildAt(0) as TextView).text = "${pos + 1}."
         (row.getChildAt(1) as ImageView).setImageDrawable(song?.let { docIcon(it) })
         (row.getChildAt(2) as TextView).text = (song?.title ?: "(document supprimé)") + if (song?.owner == setlist.id) "  ✎" else ""
+        withTuning(row.getChildAt(2) as TextView, pos, "   ")
         row.getChildAt(3).setOnClickListener {
             if (pos < setlist.songIds.size) { Store.removeFromSetlist(setlist, pos); changed(); refreshTitle() }
         }
@@ -293,6 +294,7 @@ class SetlistActivity : Activity() {
             }
             else -> titleWithSize(song.title, song)
         }
+        withTuning(card.getChildAt(2) as TextView, pos, "\n")
         fillThumbStrip(card.getChildAt(3) as LinearLayout, song, song)
         card.getChildAt(4).setOnClickListener {
             if (pos < setlist.songIds.size) {
@@ -307,6 +309,17 @@ class SetlistActivity : Activity() {
         }
         shell.isActivated = pos == list.dragPosition
         return shell
+    }
+
+    /** Ajoute au nom du titre son accordage (ou le retour au standard), s'il y a quelque chose à savoir. */
+    private fun withTuning(v: TextView, pos: Int, sep: String) {
+        val note = Tuning.setlistNote(setlist.songIds, pos) ?: return
+        v.text = android.text.SpannableStringBuilder(v.text).apply {
+            val st = length
+            append(sep).append(note)
+            setSpan(android.text.style.RelativeSizeSpan(0.75f), st, length, 0)
+            setSpan(android.text.style.ForegroundColorSpan(Tuning.ORANGE), st, length, 0)
+        }
     }
 
     /** Appui long sur un titre : aperçu, modifier les pages, retirer. */
@@ -338,6 +351,8 @@ class SetlistActivity : Activity() {
         labels.add(PROJ)
         val LIGHTS = "💡  Lumières (ambiances DMX) de ce titre…"
         labels.add(LIGHTS)
+        val TUNING = "🎸  Accordage et pédale Drop…"
+        labels.add(TUNING)
         labels.add("✕  Retirer de la setlist")
         AlertDialog.Builder(this)
             .setTitle(song.title)
@@ -352,6 +367,7 @@ class SetlistActivity : Activity() {
                     SHARE -> Sharing.shareSongs(this, listOf(song))
                     PROJ -> Projection.openEditor(this, song)
                     LIGHTS -> Lights.openEditor(this, song, setlist.id)
+                    TUNING -> Tuning.edit(this, song) { changed() }
                     FIRST -> moveTo(pos, 0)
                     LAST -> moveTo(pos, setlist.songIds.size - 1)
                     MOVE -> {

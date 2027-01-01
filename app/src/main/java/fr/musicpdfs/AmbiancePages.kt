@@ -144,6 +144,7 @@ object AmbiancePages {
             pageBg.putAll(remap(proj.pageBg, order, true, mine)); pageText.putAll(remap(proj.pageText, order, false)); pageSecs.putAll(remap(proj.pageSecs, order, false))
         })
         PageTempo.save(target, tempo)
+        if (target.id != song.id) Tuning.inherit(song, target)
         mark(target, marks)
     }
 

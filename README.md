@@ -69,6 +69,11 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
   **Style** (v10.7, `TempoStyle.kt`, Réglages › « Tempo sur les pages » avec aperçu animé, ou « 🎨 Style » dans la fenêtre du tempo) : rond, carré,
   métronome, 4 points ou contour de l'écran ; flash, moitié-moitié, longtemps allumé, fondu ou un temps sur deux ; trois tailles.
   Clés `tempo_shape`, `tempo_blink`, `tempo_size`.
+- **🎸 Accordage et pédale Drop** (`Tuning.kt`) : pour chaque titre, l'accordage de la guitare (tout prêt ou corde par corde) et les demi-tons de la
+  pédale Drop. Réglage : appui long dans le lecteur, ⋮ de la bibliothèque ou appui long dans une setlist. Sans réglage : accordage standard, pédale éteinte.
+  À l'arrivée sur un titre, une grande alerte orange dit ce qu'il faut changer par rapport au titre quitté (retour au standard et pédale à éteindre compris) ;
+  elle se réduit au bout de 20 s ou d'un appui. La dernière page du titre d'avant l'annonce déjà. Même accordage : simple rappel. « Garder l'accordage
+  d'avant » pour une pause ou un titre sans guitare (d'office pour les pages d'ambiance). Clé `tuning_<titre>`, sauvegardée avec la bibliothèque.
 - **Mode concert** (Réglages › Scène) : luminosité au maximum et/ou « Ne pas déranger » pendant la lecture
   (autorisation Android demandée une fois ; le mode d'avant est rétabli en sortant).
 - **Accueil** : bouton « ▶ Ce soir / date : setlist » qui lance la setlist du prochain concert ; rappel de sauvegarde

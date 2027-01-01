@@ -383,6 +383,7 @@ fun Context.docRow(convert: View?, song: Song, onMenu: ((Song) -> Unit)?, thumbs
                 orientation = LinearLayout.VERTICAL
                 addView(titleText(17f).apply { setPadding(0, dp(6), 0, dp(2)) })
                 addView(tagLine())
+                addView(subText().apply { setTextColor(Tuning.ORANGE); setPadding(0, 0, 0, dp(4)) }) // accordage particulier
             }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(thumbStrip()) // miniatures (cachées si non demandées)
             addView(IconText(context).apply {
@@ -408,6 +409,8 @@ fun Context.docRow(convert: View?, song: Song, onMenu: ((Song) -> Unit)?, thumbs
         }
     }
     fillTagLine(texts.getChildAt(1) as LinearLayout, Store.tagsOf(song.id))
+    val tuning = Tuning.of(song)?.takeIf { !it.isDefault }
+    (texts.getChildAt(2) as TextView).apply { visibility = if (tuning == null) View.GONE else View.VISIBLE; text = tuning?.let { "🎸 " + Tuning.label(it) } }
     val strip = card.getChildAt(2) as LinearLayout
     if (thumbs) fillThumbStrip(strip, song, song) else strip.visibility = View.GONE
     val menu = card.getChildAt(3)
