@@ -61,7 +61,7 @@ object Tuning {
     fun label(s: State): String = if (s.isDefault) "Accordage standard, pédale éteinte" else
         listOfNotNull(if (s.standard) null else guitarLabel(s), if (s.drop == 0) null else pedalLabel(s)).joinToString("  •  ")
 
-    enum class Gear(val title: String, val color: Int) { GUITAR("🎸 GUITARE", ORANGE), PEDAL("🎛 PÉDALE DROP", 0xFFFFEE58.toInt()) }
+    enum class Gear(val title: String, val color: Int) { SOUND("🔊 PÉDALE DE SONS", 0xFF4DD0E1.toInt()), GUITAR("🎸 GUITARE", ORANGE), PEDAL("🎛 PÉDALE DROP", 0xFFFFEE58.toInt()) }
     /** Une chose à faire : chacune a sa propre bulle, pour n'en oublier aucune. */
     data class Action(val gear: Gear, val text: String)
 

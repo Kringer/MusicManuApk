@@ -49,6 +49,7 @@ class TogetherTest {
             SetTime.setSecs(app, s, 200); Lights.setBpm(app, n, 120); PageTempo.save(s, mapOf(0 to PageTempo.Mark(0, PageTempo.ALWAYS)))
         }
         Tuning.save(Store.song(names[1])!!, Tuning.State(listOf(-2, 0, 0, 0, 0, 0), 2))
+        SoundCue.save(Store.song(names[1])!!, SoundCue.Cues(13))
         Lights.saveDevices(app, listOf(Lights.Device("p", "Par", Lights.KIND_PAR, listOf("r", "g", "b"), 1))); Lights.setEnabled(app, true)
         return Store.createSetlist("Set", names)
     }
@@ -87,16 +88,16 @@ class TogetherTest {
 
     @Test @Config(sdk = [34], qualifiers = "w360dp-h740dp-port-xhdpi") fun eachMenuLineOpensItsWindow() {
         val sl = seed(); val s = Store.song(names[0])!!
-        for (pdf in listOf(false, true)) for ((line, title) in listOf("Tempo" to "Tempo de", "Durée" to "pas de durée", "Accordage" to "Accordage")) {
+        for (pdf in listOf(false, true)) for ((line, title) in listOf("Tempo" to "Tempo de", "Durée" to "pas de durée", "Accordage" to "Accordage", "Pédale de sons" to "Au début du titre")) {
             val song = if (pdf) Song("p", "Titre PDF", "pdf").also { Store.file(it).writeBytes(ByteArray(10)); Store.saveSong(it) } else s
             val lib = Robolectric.buildActivity(LibraryActivity::class.java).setup().get()
             LibraryActivity::class.java.getDeclaredMethod("actions", Song::class.java).apply { isAccessible = true }.invoke(lib, song); pick(line, title)
         }
-        for ((line, title) in listOf("Tempo" to "Tempo de", "Durée" to "pas de durée", "Accordage" to "Accordage")) {
+        for ((line, title) in listOf("Tempo" to "Tempo de", "Durée" to "pas de durée", "Accordage" to "Accordage", "Pédale de sons" to "Au début du titre")) {
             val set = Robolectric.buildActivity(SetlistActivity::class.java, Intent().putExtra(SetlistActivity.EXTRA_ID, sl.id)).setup().get()
             SetlistActivity::class.java.getDeclaredMethod("rowMenu", Int::class.java).apply { isAccessible = true }.invoke(set, 0); pick(line, title)
         }
-        for (k in listOf("tempo_pages_x", "time_song_x", "tuning_x")) assertTrue(k, SettingsMerge.isSongKey(k))
+        for (k in listOf("tempo_pages_x", "time_song_x", "tuning_x", "cue_song_x")) assertTrue(k, SettingsMerge.isSongKey(k))
         val copy = Store.duplicateSetlist(sl, "Copie"); assertEquals(3, copy.songIds.size)
     }
 

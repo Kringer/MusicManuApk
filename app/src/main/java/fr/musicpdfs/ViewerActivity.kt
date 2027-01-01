@@ -124,6 +124,19 @@ class ViewerActivity : Activity() {
     private var tunePage = -1
     private var tuneFrom = Tuning.State()                      // état de la guitare avant ce titre, puis pendant
     private var tuneNow = Tuning.State()
+    /** Ce que demande la page en cours : pistes à lancer, puis accordage et pédale Drop. */
+    private var alerts: List<Tuning.Action> = emptyList()
+    /** Miniatures des pistes pas encore lancées : elles clignotent jusqu'à un appui ou à la page suivante. */
+    private val cuePills = ArrayList<TextView>()
+    private val cueBlink = object : Runnable {
+        private var on = true
+        override fun run() {
+            if (cuePills.isEmpty()) return
+            on = !on
+            cuePills.forEach { it.alpha = if (on) 1f else 0.15f }
+            main.postDelayed(this, 400)
+        }
+    }
     private val foldTuning = Runnable { foldTuning() }
     private lateinit var info: TextView
     private val hideInfo = Runnable { info.animate().alpha(0f).setDuration(400) }
@@ -462,7 +475,7 @@ class ViewerActivity : Activity() {
         val last = nextSong != null
         // une page d'ambiance ou une pause ne demande rien : on regarde le prochain titre à jouer ;
         // une page « après » va déjà dire ce qu'il faut remettre
-        val todo = if (nextSong == null || undoActions().isNotEmpty()) emptyList()
+        val todo = cuesOn(e + 1) + if (nextSong == null || undoActions().isNotEmpty()) emptyList()
             else nextTuning(nextSong)?.let { Tuning.actions(tuneNow, it) } ?: emptyList()
         nextInfo.text = announced?.let { (if (last) "▶ " else "") + "Suivant : ${it + 1}. ${titles[it]}" } ?: ""
         nextInfo.setTextColor(if (last) Color.WHITE else 0xFFCCCCCC.toInt())
@@ -505,22 +518,32 @@ class ViewerActivity : Activity() {
         main.removeCallbacks(foldTuning)
         stopBlink()
         tuneCard.visibility = View.GONE; tunePill.visibility = View.GONE
-        if (wanted == null || (current != tuneEntry && current != songFirst[i])) return
-        val todo = Tuning.actions(tuneFrom, tuneNow)
-        if (todo.isEmpty() && tuneNow.isDefault) return
-        tunePill.removeAllViews()
-        for (g in Tuning.Gear.values()) {
+        tunePill.removeAllViews(); stopCues()
+        // l'accordage se dit en abordant le titre ; une piste peut se lancer sur n'importe quelle page
+        val tuned = wanted != null && (current == tuneEntry || current == songFirst[i])
+        val cues = (current..spreadEnd(current)).flatMap { cuesOn(it) }
+        val todo = cues + if (tuned) Tuning.actions(tuneFrom, tuneNow) else emptyList()
+        alerts = todo
+        if (todo.isEmpty() && (!tuned || tuneNow.isDefault)) return
+        fun pill(t: String, color: Int, changed: Boolean) = TextView(this).apply {
+            text = Glyphs.of(context, t, mono = true)
+            textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setTextColor(if (changed) Color.BLACK else color)
+            background = if (changed) roundRect(color, Color.WHITE, 14, 1) else roundRect(0xD0000000.toInt(), color, 14, 1)
+            tunePill.addView(this, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+        }
+        for (c in cues) pill("🔊 " + c.text, c.gear.color, true).apply {
+            tag = c; textSize = 18f
+            setOnClickListener { if (this in cuePills) cueDone(c) else openTuning() }
+            cuePills.add(this)
+        }
+        if (tuned) for (g in listOf(Tuning.Gear.GUITAR, Tuning.Gear.PEDAL)) {
             val changed = todo.any { it.gear == g }
             if (!changed && (if (g == Tuning.Gear.GUITAR) tuneNow.standard else tuneNow.drop == 0)) continue
-            tunePill.addView(TextView(this).apply {
-                text = Glyphs.of(context, Tuning.label(tuneNow, g), mono = true)
-                textSize = 14f; typeface = Typeface.DEFAULT_BOLD
-                setPadding(dp(12), dp(6), dp(12), dp(6))
-                setTextColor(if (changed) Color.BLACK else g.color)
-                background = if (changed) roundRect(g.color, Color.WHITE, 14, 1) else roundRect(0xD0000000.toInt(), g.color, 14, 1)
-                setOnClickListener { openTuning() }
-            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(6) })
+            pill(Tuning.label(tuneNow, g), g.color, changed).setOnClickListener { openTuning() }
         }
+        if (cuePills.isNotEmpty()) main.postDelayed(cueBlink, 400)
         when {
             todo.isEmpty() -> tunePill.visibility = View.VISIBLE
             hasSheetBefore() -> if (arrived) openSheet(BEFORE_SHEET) else tunePill.visibility = View.VISIBLE
@@ -528,12 +551,26 @@ class ViewerActivity : Activity() {
         }
     }
 
+    /** Pistes à lancer en arrivant sur la page [index] de la lecture. */
+    private fun cuesOn(index: Int): List<Tuning.Action> = pages.getOrNull(index)?.let { r ->
+        SoundCue.at(songsShown[r.song], r.page).map { SoundCue.action(it) } } ?: emptyList()
+
+    /** La piste est lancée : sa miniature reste, sans clignoter. */
+    private fun cueDone(c: Tuning.Action) {
+        cuePills.filter { it.tag == c }.forEach {
+            cuePills.remove(it); it.alpha = 1f
+            it.setTextColor(c.gear.color); it.background = roundRect(0xD0000000.toInt(), c.gear.color, 14, 1)
+        }
+    }
+
+    private fun stopCues() { main.removeCallbacks(cueBlink); cuePills.clear() }
+
     /** Accordage demandé par le premier titre à jouer à partir de [song] (null : plus aucun). */
     private fun nextTuning(song: Int) = (song until songsShown.size).firstNotNullOfOrNull { Tuning.of(songsShown[it]) }
 
     /** Ce titre a-t-il une page à part avant lui ? (le retour au standard, lui, se dit sur la page du titre) */
-    private fun hasSheetBefore() = Tuning.mode() != Tuning.ON_PAGE && tuneSong >= 0 && current == songFirst[tuneSong] && !tuneNow.isDefault &&
-        Tuning.of(songsShown[tuneSong]) != null && Tuning.actions(tuneFrom, tuneNow).isNotEmpty()
+    private fun hasSheetBefore() = Tuning.mode() != Tuning.ON_PAGE && tuneSong >= 0 && current == songFirst[tuneSong] &&
+        alerts.isNotEmpty() && (!tuneNow.isDefault || alerts.any { it.gear == Tuning.Gear.SOUND })
 
     /** À remettre sur une page à part après le titre, si on en est à sa dernière page et que le titre d'après ne demande rien de spécial. */
     private fun undoActions(): List<Tuning.Action> {
@@ -558,7 +595,7 @@ class ViewerActivity : Activity() {
     }
 
     private fun openSheet(which: Int, blink: Boolean = true) {
-        val todo = if (which == BEFORE_SHEET) Tuning.actions(tuneFrom, tuneNow) else undoActions()
+        val todo = if (which == BEFORE_SHEET) alerts else undoActions()
         if (todo.isEmpty()) return
         sheet = which
         main.removeCallbacks(foldTuning); stopBlink()
@@ -606,13 +643,13 @@ class ViewerActivity : Activity() {
     private fun stopBlink() { main.removeCallbacks(blinkStep); blinking?.alpha = 1f; blinking = null }
 
     private fun openTuning() {
-        val todo = Tuning.actions(tuneFrom, tuneNow)
+        val todo = alerts
         if (todo.isEmpty()) return // rien à changer : le rappel dit tout
         tuneCard.removeAllViews()
         // un appui sur une bulle : c'est fait, elle s'en va ; après la dernière, il ne reste que le rappel
         todo.forEachIndexed { i, x ->
             tuneCard.addView(bubble(x, i + 1, todo.size, big = false).apply {
-                setOnClickListener { tuneCard.removeView(this); if (tuneCard.childCount == 0) foldTuning() }
+                setOnClickListener { tuneCard.removeView(this); if (x.gear == Tuning.Gear.SOUND) cueDone(x); if (tuneCard.childCount == 0) foldTuning() }
             }, LinearLayout.LayoutParams(-1, -2).apply { if (i > 0) topMargin = dp(12) })
         }
         startBlink(tuneCard)
@@ -623,6 +660,13 @@ class ViewerActivity : Activity() {
     private fun foldTuning() {
         main.removeCallbacks(foldTuning); stopBlink()
         tuneCard.visibility = View.GONE; tunePill.visibility = View.VISIBLE
+    }
+
+    private fun cueDialog() {
+        val ref = pages.getOrNull(current) ?: return
+        val song = songsShown.getOrNull(ref.song) ?: return
+        closeNav()
+        SoundCue.edit(this, song, ref.page) { refreshTuning(edited = true); refreshNext() }
     }
 
     private fun tuningDialog() {
@@ -1110,9 +1154,13 @@ class ViewerActivity : Activity() {
         // Lumières (ambiances DMX / Art-Net)
         panel.addView(actionButton("💡  Lumières (ambiance de cette page)…") { lightsDialog() }.apply { minHeight = dp(44) },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        // Accordage de la guitare et pédale Drop du titre
-        panel.addView(actionButton("🎸  Accordage et pédale Drop de ce titre…") { tuningDialog() }.apply { minHeight = dp(44) },
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        // Accordage et pédale Drop du titre / piste à lancer à la pédale de sons
+        panel.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(actionButton("🎸 Accordage…") { tuningDialog() }.apply { minHeight = dp(44) }, LinearLayout.LayoutParams(0, -1, 1f))
+            addView(actionButton("🔊 Sons (piste)…") { cueDialog() }.apply { minHeight = dp(44) },
+                LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = dp(8) })
+        }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Tempo affiché sur la page / répétition à blanc
         panel.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

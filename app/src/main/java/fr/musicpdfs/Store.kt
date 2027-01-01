@@ -461,7 +461,7 @@ object Store {
     }
 
     fun deleteSong(id: String) {
-        song(id)?.let { s -> localCopiesOf(id).forEach { Tuning.inherit(s, it) } } // avant de perdre l'original
+        song(id)?.let { s -> localCopiesOf(id).forEach { Tuning.inherit(s, it); SoundCue.inherit(s, it) } } // avant de perdre l'original
         file(id)?.delete()
         songs.removeAll { it.id == id }
         clearText(id)
@@ -694,7 +694,7 @@ object Store {
     private fun copySongSettings(from: String, to: String) {
         val p = appCtx?.getSharedPreferences("settings", Context.MODE_PRIVATE) ?: return
         val e = p.edit()
-        for (k in listOf("dmx_song_", "dmx_bpm_", "dmx_style_", "dmx_amb_", "proj_song_", "tempo_pages_", "time_song_", "tuning_")) p.getString(k + from, null)?.let { e.putString(k + to, it) }
+        for (k in listOf("dmx_song_", "dmx_bpm_", "dmx_style_", "dmx_amb_", "proj_song_", "tempo_pages_", "time_song_", "tuning_", "cue_song_")) p.getString(k + from, null)?.let { e.putString(k + to, it) }
         e.apply()
     }
 
