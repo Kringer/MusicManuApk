@@ -141,6 +141,7 @@ class SetLightsActivity : Activity() {
                     maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
                     if (!some) setTextColor(0xFFFFC46B.toInt())
                 })
+                if (Lights.hasSetlistConfig(context, setlist.id, id)) addView(subText().apply { text = "✎ propres à ce set"; setTextColor(0xFFE0503C.toInt()) })
                 if (isPhone && picked == null) addView(pills, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(7) })
             }, LinearLayout.LayoutParams(0, -2, 1f))
             if (!isPhone) addView(pills)
@@ -252,7 +253,7 @@ class SetLightsActivity : Activity() {
                 "« Plusieurs titres », ou un appui long : cochez des titres, puis donnez-leur la même lumière ou le même style.",
                 "« Préremplir » : donnez un style aux titres, l'application choisit une lumière pour chacun, à retoucher ensuite.",
                 "⋮ › « Page par page… » : changer de lumière au milieu d'un titre. Changer la lumière du titre garde ces changements.",
-                "Les lumières choisies ici ne valent que pour cette setlist ; en sortant, vous pouvez les appliquer aussi à la bibliothèque. Le style et le tempo d'un titre sont les mêmes partout.",
+                "Les lumières choisies ici ne valent que pour cette setlist ; en sortant, vous pouvez les appliquer aussi à la bibliothèque. « ✎ propres à ce set » : ce titre ne suit plus la bibliothèque ; ⋮ › « Reprendre celles de la bibliothèque » pour y revenir. Le style et le tempo d'un titre sont les mêmes partout.",
                 "↶ en haut annule la dernière modification."))
             else -> return super.onOptionsItemSelected(item)
         }

@@ -313,6 +313,10 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   gauche signale les pages qui changent la lumière (appui long dessus : enlever ce changement).
   (v7.5) La rangée est **repliable** : poignée ≡ (glisser vers le bas pour l'ouvrir, vers le haut pour la fermer ;
   clé `dmx_bar_open`). Repère des pages en haut à gauche.
+- **Lumières propres à une setlist** (clé `dmx_sl_<setlist>_<titre>`) : changées depuis une setlist, elles ne valent que pour elle et ne suivent
+  plus la bibliothèque. (v11.5) Retirer le titre les oublie : remis dans la setlist, il reprend celles de la bibliothèque (`Store.addToSetlist`,
+  `removeFromSetlist`). « Lumières du set » les signale par « ✎ propres à ce set » ; appui long sur le titre dans la setlist ›
+  « ↺ Reprendre les lumières de la bibliothèque » pour y revenir sans le retirer.
 - **👁 Démo lumières** (v11.4, `StageDemo.kt`) : appui long dans le lecteur › « 👁 Démo lumières ». Les projecteurs du montage (rangés de gauche à
   droite comme dans « Appareils ») s'affichent et jouent en temps réel ce que le boîtier reçoit ou recevrait : couleurs, effets, scénarios,
   enchaînements, fondus, Noir, intensité générale. Marche sans boîtier, et avec l'envoi désactivé (rien ne part, pastilles et boutons restent

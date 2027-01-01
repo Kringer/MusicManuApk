@@ -373,6 +373,8 @@ class SetlistActivity : Activity() {
         labels.add(PROJ)
         val LIGHTS = "💡  Lumières (ambiances DMX) de ce titre…"
         labels.add(LIGHTS)
+        val LIGHTS_LIB = "↺  Reprendre les lumières de la bibliothèque"
+        if (Lights.hasSetlistConfig(this, setlist.id, song.id)) labels.add(LIGHTS_LIB)
         val TEMPO = tempoMenuLabel(song)
         labels.add(TEMPO)
         val TIME = "⏱  Durée de ce titre…"
@@ -395,6 +397,9 @@ class SetlistActivity : Activity() {
                     SHARE -> Sharing.shareSongs(this, listOf(song))
                     PROJ -> Projection.openEditor(this, song)
                     LIGHTS -> Lights.openEditor(this, song, setlist.id)
+                    LIGHTS_LIB -> confirm("Ce titre a ses propres lumières dans cette setlist. Les oublier et reprendre celles de la bibliothèque ?", "Reprendre") {
+                        Lights.dropSetlistConfig(this, setlist.id, song.id); toast("« ${song.title} » suit les lumières de la bibliothèque.")
+                    }
                     TEMPO -> tempoFromMenu(song)
                     TIME -> SetTime.ask(this, song) { changed(); refreshTitle() }
                     TUNING -> Tuning.edit(this, song) { changed() }
@@ -441,8 +446,7 @@ class SetlistActivity : Activity() {
 
     private fun insertAmbiance(s: Song) {
         val at = ambianceAt.coerceIn(0, setlist.songIds.size)
-        setlist.songIds.add(at, s.id)
-        Store.saveSetlist(setlist); changed(); refreshTitle()
+        Store.addToSetlist(setlist, listOf(s.id), at); changed(); refreshTitle()
         toast("« ${s.title} » ajoutée en position ${at + 1}.")
     }
 
@@ -492,8 +496,7 @@ class SetlistActivity : Activity() {
             .setView(content)
             .setPositiveButton("Ajouter") { _, _ ->
                 // Dans l'ordre alphabétique de la bibliothèque
-                available.filter { it.id in chosen }.forEach { setlist.songIds.add(it.id) }
-                Store.saveSetlist(setlist)
+                Store.addToSetlist(setlist, available.map { it.id }.filter { it in chosen })
                 changed()
                 refreshTitle()
             }
