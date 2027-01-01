@@ -91,7 +91,7 @@ class SetTimeTest {
         shot(dialog().window!!.decorView, "$name-liste"); press(AlertDialog.BUTTON_POSITIVE)
         for (m in 0..2) { app.getSharedPreferences("settings", 0).edit().putInt("setlist_view", m).commit()
             shot(Robolectric.buildActivity(SetlistActivity::class.java, Intent().putExtra(SetlistActivity.EXTRA_ID, sl.id)).setup().get().window.decorView, "$name-setlist$m") }
-        assertTrue(all(a.window.decorView).filterIsInstance<TextView>().any { it.text.toString() == "1:03:44 + 2 titres" })
+        assertTrue(all(a.window.decorView).filterIsInstance<TextView>().any { it.text.toString() == if (app.isPhone) "1:03:44 +2" else "1:03:44 + 2 titres" })
     }
     @Test fun entryPhone() = entry("tel")
     @Test @Config(qualifiers = "w800dp-h1280dp-port-mdpi") fun entryTablet() = entry("tablette")

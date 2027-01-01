@@ -104,7 +104,7 @@ class SetlistActivity : Activity() {
             addView(padded(evenRow(listOf(
                 iconButton(if (isPhone) "Lumières" else "Lumières du set", R.drawable.ic_bulb_line, 0xFFFFC46B.toInt()) {
                     startActivity(Intent(context, SetLightsActivity::class.java).putExtra(SetLightsActivity.EXTRA_ID, setlist.id))
-                },
+                }.apply { contentDescription = "Lumières du set" },
                 iconButton("Contrôle", R.drawable.ic_checkup, 0xFF4ADE80.toInt()) { CheckActivity.open(this@SetlistActivity, setlist.id) },
                 timeButton
             ), 44), top = 0))
@@ -181,6 +181,7 @@ class SetlistActivity : Activity() {
         (row.getChildAt(1) as ImageView).setImageDrawable(song?.let { docIcon(it) })
         (row.getChildAt(2) as TextView).text = (song?.title ?: "(document supprimé)") + if (song?.owner == setlist.id) "  ✎" else ""
         (row.getChildAt(3) as TextView).text = song?.let { SetTime.secs(this, it) }?.takeIf { it > 0 }?.let { SetTime.clock(it) } ?: ""
+        withTuning(row.getChildAt(2) as TextView, pos, "   ")
         row.getChildAt(4).setOnClickListener {
             if (pos < setlist.songIds.size) { Store.removeFromSetlist(setlist, pos); changed(); refreshTitle() }
         }
@@ -251,7 +252,9 @@ class SetlistActivity : Activity() {
 
     private fun refreshTitle() {
         title = setlist.name
-        timeButton.text.text = SetTime.total(this, setlist.songIds) ?: "Durées"
+        val total = SetTime.total(this, setlist.songIds)
+        // trois boutons côte à côte : au téléphone, « 42:10 +3 » au lieu de « 42:10 + 3 titres »
+        timeButton.text.text = (if (isPhone) total?.replace(Regex(" \\+ (\\d+) titres?"), " +$1") else total) ?: "Durées"
         actionBar?.subtitle = titlesLabel(setlist.songIds) + "  •  " + kindsSummary(setlist.songIds) + "  •  " + setlistSize(setlist.songIds)
     }
 
@@ -314,6 +317,7 @@ class SetlistActivity : Activity() {
             }
             else -> withTime(titleWithSize(song.title, song), song)
         }
+        withTuning(card.getChildAt(2) as TextView, pos, "\n")
         fillThumbStrip(card.getChildAt(3) as LinearLayout, song, song)
         card.getChildAt(4).setOnClickListener {
             if (pos < setlist.songIds.size) {
@@ -328,6 +332,17 @@ class SetlistActivity : Activity() {
         }
         shell.isActivated = pos == list.dragPosition
         return shell
+    }
+
+    /** Ajoute au nom du titre son accordage (ou le retour au standard), s'il y a quelque chose à savoir. */
+    private fun withTuning(v: TextView, pos: Int, sep: String) {
+        val note = Tuning.setlistNote(setlist.songIds, pos) ?: return
+        v.text = android.text.SpannableStringBuilder(v.text).apply {
+            val st = length
+            append(sep).append(note)
+            setSpan(android.text.style.RelativeSizeSpan(0.75f), st, length, 0)
+            setSpan(android.text.style.ForegroundColorSpan(Tuning.ORANGE), st, length, 0)
+        }
     }
 
     /** Appui long sur un titre : aperçu, modifier les pages, retirer. */
@@ -363,6 +378,8 @@ class SetlistActivity : Activity() {
         labels.add(TEMPO)
         val TIME = "⏱  Durée de ce titre…"
         if (!AmbiancePages.isAmbiance(song)) labels.add(TIME)
+        val TUNING = "🎸  Accordage et pédale Drop…"
+        labels.add(TUNING)
         labels.add("✕  Retirer de la setlist")
         AlertDialog.Builder(this)
             .setTitle(song.title)
@@ -379,6 +396,7 @@ class SetlistActivity : Activity() {
                     LIGHTS -> Lights.openEditor(this, song, setlist.id)
                     TEMPO -> tempoFromMenu(song)
                     TIME -> SetTime.ask(this, song) { changed(); refreshTitle() }
+                    TUNING -> Tuning.edit(this, song) { changed() }
                     FIRST -> moveTo(pos, 0)
                     LAST -> moveTo(pos, setlist.songIds.size - 1)
                     MOVE -> {

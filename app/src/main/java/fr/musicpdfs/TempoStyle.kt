@@ -135,6 +135,10 @@ class TempoBadge(c: Context) : View(c) {
         return Color.rgb(ch(0x4A, 0xFF), ch(0x1A, 0x3B), ch(0x17, 0x30))
     }
 
+    /** Hauteur de la pastille (au plus), pour ce qui doit se placer au-dessus ; 0 si rien n'est affiché. */
+    fun boxHeight(): Float = if (bpm <= 0) 0f else context.dpf(if (context.isPhone) 10f else 14f) *
+        if (TempoStyle.shape(context) == TempoStyle.Shape.BORDER) 2.6f else SCALES[TempoStyle.size(context)] * if (TempoStyle.shape(context) == TempoStyle.Shape.METRONOME) 4.6f else 3.2f
+
     /** Largeur de la forme, en unités. */
     private fun shapeWidth() = when (shape) {
         TempoStyle.Shape.DOT, TempoStyle.Shape.SQUARE -> 2f
@@ -158,7 +162,7 @@ class TempoBadge(c: Context) : View(c) {
         }
         // tout est proportionnel à l'unité u : si c'est trop large pour l'écran, on réduit u
         val margin = context.dpf(12f) + if (border) base * 0.8f else 0f
-        var u = base * if (border) 1f else floatArrayOf(1f, 1.5f, 2.2f)[size]
+        var u = base * if (border) 1f else SCALES[size]
         val num = shown.toString(); val sw = shapeWidth()
         fun textWidth(): Float { label.textSize = u * 1.8f; val n = label.measureText(num); label.textSize = u * 0.9f; return n + u * 0.35f + label.measureText("BPM") }
         fun total() = textWidth() + u * (if (sw > 0) sw + 2.8f else 2f)
@@ -220,6 +224,7 @@ class TempoBadge(c: Context) : View(c) {
     }
 
     companion object {
+        private val SCALES = floatArrayOf(1f, 1.5f, 2.2f)
         private fun period(bpm: Int) = 60000.0 / bpm
         /** Durée d'un cycle, et de sa partie allumée (au début), en ms. */
         private fun cycle(bpm: Int, b: TempoStyle.Blink): Pair<Double, Double> = period(bpm).let { p ->

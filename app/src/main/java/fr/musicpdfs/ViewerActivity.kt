@@ -101,6 +101,15 @@ class ViewerActivity : Activity() {
     private lateinit var tempoBadge: TempoBadge
     private var tempoPage = -1
     private val hideTempo = Runnable { tempoBadge.close() }
+    /** Accordage et pédale Drop : grande alerte en abordant un titre, puis petit rappel en bas à droite. */
+    private lateinit var tuneCard: TextView
+    private lateinit var tunePill: TextView
+    private var tuneSong = -1                                  // titre abordé, et la page par laquelle on y est entré
+    private var tuneEntry = -1
+    private var tunePage = -1
+    private var tuneFrom = Tuning.State()                      // état de la guitare avant ce titre, puis pendant
+    private var tuneNow = Tuning.State()
+    private val foldTuning = Runnable { foldTuning() }
     private lateinit var info: TextView
     private val hideInfo = Runnable { info.animate().alpha(0f).setDuration(400) }
     /** Bandeau « Suivant : … » sur la dernière page d'un titre. */
@@ -204,6 +213,20 @@ class ViewerActivity : Activity() {
             })
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post { placeTopRight() } }
         }
+        tuneCard = TextView(this).apply {
+            setTextColor(Color.BLACK); textSize = if (isPhone) 20f else 26f; typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = roundRect(Tuning.ORANGE, Color.WHITE, 16, 3)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            visibility = View.GONE
+            setOnClickListener { foldTuning() }
+        }
+        tunePill = TextView(this).apply {
+            textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            visibility = View.GONE
+            setOnClickListener { openTuning() }
+        }
         tempoBadge = TempoBadge(this)
         root.addView(tempoBadge, FrameLayout.LayoutParams(-1, -1))
         // Pastilles de couleur des lumières (visibles seulement si les lumières sont activées)
@@ -250,6 +273,8 @@ class ViewerActivity : Activity() {
             setOnLongClickListener { removePageLight(); true }
         }
         root.addView(lightMark, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { leftMargin = dp(10); topMargin = dp(10) })
+        root.addView(tunePill, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { rightMargin = dp(8); leftMargin = dp(8); bottomMargin = dp(52) })
+        root.addView(tuneCard, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(64); leftMargin = dp(12); rightMargin = dp(12) })
         nav = buildNavPanel()
         root.addView(nav, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
@@ -407,13 +432,77 @@ class ViewerActivity : Activity() {
             else -> "  •  page ${ref.page + 1}/$songPages"
         }
         flashInfo("${ref.song + 1}/${titles.size}  •  ${titles[ref.song]}$pageInfo")
-        // Dernière page d'un titre : on annonce le suivant
-        val nextSong = pages.getOrNull(e + 1)?.song
-        if (Stage.showNext(this) && nextSong != null && nextSong != pages[e].song) {
-            nextInfo.text = "▶ Suivant : ${nextSong + 1}. ${titles[nextSong]}"
-            nextInfo.visibility = View.VISIBLE
-        } else nextInfo.visibility = View.GONE
+        refreshTuning()
+        refreshNext()
         Stage.saveResume(this, resumeKey, songsShown[ref.song].id, ref.page, ref.song)
+    }
+
+    /** Dernière page d'un titre : on annonce le suivant, et ce qu'il faudra changer sur la guitare et la pédale. */
+    private fun refreshNext() {
+        val e = spreadEnd(current)
+        val nextSong = pages.getOrNull(e + 1)?.song?.takeIf { it != pages[e].song }
+        val title = if (nextSong != null && Stage.showNext(this)) "▶ Suivant : ${nextSong + 1}. ${titles[nextSong]}" else null
+        // une page d'ambiance ou une pause ne demande rien : on regarde le prochain titre à jouer
+        val todo = if (nextSong == null) emptyList() else
+            (nextSong until songsShown.size).firstNotNullOfOrNull { Tuning.of(songsShown[it]) }?.let { Tuning.changes(tuneNow, it) } ?: emptyList()
+        nextInfo.maxLines = if (todo.isEmpty()) 1 else 10
+        nextInfo.maxWidth = resources.displayMetrics.widthPixels * (if (todo.isEmpty()) 5 else 7) / 10
+        nextInfo.background = if (todo.isEmpty()) roundRect(0xC0000000.toInt(), 0x99E53935.toInt(), 10, 1) else roundRect(0xF0000000.toInt(), Tuning.ORANGE, 10, 2)
+        nextInfo.text = android.text.SpannableStringBuilder(title ?: "").apply {
+            if (todo.isEmpty()) return@apply
+            if (isNotEmpty()) append("\n")
+            val st = length
+            append("⚠ Avant le prochain titre :\n").append(todo.joinToString("\n"))
+            setSpan(android.text.style.ForegroundColorSpan(Tuning.ORANGE), st, length, 0)
+            setSpan(android.text.style.StyleSpan(Typeface.BOLD), st, length, 0)
+        }
+        nextInfo.visibility = if (nextInfo.text.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    // ---------- Accordage et pédale Drop ----------
+
+    /**
+     * Alerte en abordant un titre qui demande un autre accordage que celui d'où l'on vient (titre quitté, même après un saut ;
+     * au lancement, les titres d'avant dans la setlist). Elle reste 20 s, puis se réduit ; tourner la page l'enlève.
+     * [edited] : l'accordage vient d'être changé, l'alerte est recalculée.
+     */
+    private fun refreshTuning(edited: Boolean = false) {
+        if (current == tunePage && !edited) return // page redessinée
+        tunePage = current
+        val i = pages[current].song
+        if (i != tuneSong) {
+            tuneFrom = if (tuneSong < 0) Tuning.after(songsShown.take(i)) else tuneNow
+            tuneSong = i; tuneEntry = current
+        }
+        val wanted = Tuning.of(songsShown[i])
+        tuneNow = wanted ?: tuneFrom
+        main.removeCallbacks(foldTuning)
+        tuneCard.visibility = View.GONE; tunePill.visibility = View.GONE
+        if (wanted == null || (current != tuneEntry && current != songFirst[i])) return
+        val todo = Tuning.changes(tuneFrom, tuneNow)
+        if (todo.isEmpty() && tuneNow.isDefault) return
+        tuneCard.text = Glyphs.of(this, "⚠ AVANT DE JOUER\n" + todo.joinToString("\n"), mono = true)
+        tunePill.text = Glyphs.of(this, "🎸 " + Tuning.label(tuneNow), mono = true)
+        tunePill.setTextColor(if (todo.isEmpty()) Tuning.ORANGE else Color.BLACK)
+        tunePill.background = if (todo.isEmpty()) roundRect(0xD0000000.toInt(), Tuning.ORANGE, 14, 1) else roundRect(Tuning.ORANGE, Color.WHITE, 14, 1)
+        if (todo.isEmpty()) tunePill.visibility = View.VISIBLE else openTuning()
+    }
+
+    private fun openTuning() {
+        if (Tuning.changes(tuneFrom, tuneNow).isEmpty()) return // rien à changer : le rappel dit tout
+        tunePill.visibility = View.GONE; tuneCard.visibility = View.VISIBLE
+        main.removeCallbacks(foldTuning); main.postDelayed(foldTuning, 20_000)
+    }
+
+    private fun foldTuning() {
+        main.removeCallbacks(foldTuning)
+        tuneCard.visibility = View.GONE; tunePill.visibility = View.VISIBLE
+    }
+
+    private fun tuningDialog() {
+        val song = pages.getOrNull(current)?.let { songsShown.getOrNull(it.song) } ?: return
+        closeNav()
+        Tuning.edit(this, song) { refreshTuning(edited = true); refreshNext() }
     }
 
     private val pending = HashSet<Int>()
@@ -663,10 +752,11 @@ class ViewerActivity : Activity() {
         val song = ref?.let { songsShown.getOrNull(it.song) }
         val mark = song?.let { PageTempo.of(it)[ref.page] }
         val bpm = if (mark == null) 0 else PageTempo.bpm(this, song, mark)
-        if (mark == null || bpm <= 0) { tempoBadge.close(); return }
+        if (mark == null || bpm <= 0) { tempoBadge.close(); placeTempo(); return }
         // au même tempo que les lumières : elles et la pastille tombent ensemble
         tempoBadge.open(bpm, if (origin >= 0) origin else if (Lights.enabled(this) && Lights.Output.bpm == bpm) Lights.Output.beatOrigin
             else android.os.SystemClock.elapsedRealtime())
+        placeTempo()
         if (mark.secs != PageTempo.ALWAYS) main.postDelayed(hideTempo, mark.secs * 1000L)
     }
 
@@ -677,7 +767,11 @@ class ViewerActivity : Activity() {
         // le nom du titre et les messages passent au-dessus des boutons d'effet, qui les cachaient
         val infoAt = if (!fx) 12 else if (handle) 108 else 58
         info.layoutParams = (info.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = dp(infoAt) }
-        tempoBadge.bottomInset = dp(if (fx) infoAt + 40 else if (handle) 96 else 52).toFloat()
+        val inset = dp(if (fx) infoAt + 40 else if (handle) 96 else 52)
+        tempoBadge.bottomInset = inset.toFloat()
+        tunePill.layoutParams = (tunePill.layoutParams as FrameLayout.LayoutParams).apply {
+            bottomMargin = inset + tempoBadge.boxHeight().let { if (it > 0) it.toInt() + dp(8) else 0 } // au-dessus du tempo
+        }
     }
 
     private fun pageTempoDialog() {
@@ -725,6 +819,10 @@ class ViewerActivity : Activity() {
         val top = if (open) dotsBox.top + dotsPanel.bottom + dp(4) else dp(8)
         val lp = topRight.layoutParams as FrameLayout.LayoutParams
         if (lp.topMargin != top) { lp.topMargin = top; topRight.layoutParams = lp }
+        // l'alerte d'accordage passe sous le chrono et l'annonce du titre suivant
+        val under = if (timeView.visibility == View.VISIBLE || nextInfo.visibility == View.VISIBLE) top + topRight.height + dp(8) else 0
+        val card = tuneCard.layoutParams as FrameLayout.LayoutParams
+        maxOf(dp(64), under).let { if (card.topMargin != it) { card.topMargin = it; tuneCard.layoutParams = card } }
     }
 
     // ---------- Reprise ----------
@@ -741,7 +839,7 @@ class ViewerActivity : Activity() {
         val ago = when { mins < 1 -> "à l'instant"; mins < 60 -> "il y a $mins min"; else -> "il y a ${mins / 60} h" }
         val dlg = AlertDialog.Builder(this).setTitle("Reprendre la lecture ?")
             .setMessage("Arrêtée $ago à « ${titles[songIndex]} », page ${pages[target].page + 1}.")
-            .setPositiveButton("Reprendre") { _, _ -> show(target) }
+            .setPositiveButton("Reprendre") { _, _ -> tuneSong = -1; show(target) } // accordage : comme après les titres d'avant
             .setNegativeButton("Depuis le début", null)
             .create()
         // La pédale ferme la question (on reste au début) sans cliquer un bouton par erreur
@@ -873,6 +971,9 @@ class ViewerActivity : Activity() {
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Lumières (ambiances DMX / Art-Net)
         panel.addView(actionButton("💡  Lumières (ambiance de cette page)…") { lightsDialog() }.apply { minHeight = dp(44) },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        // Accordage de la guitare et pédale Drop du titre
+        panel.addView(actionButton("🎸  Accordage et pédale Drop de ce titre…") { tuningDialog() }.apply { minHeight = dp(44) },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Tempo affiché sur la page / répétition à blanc
         panel.addView(LinearLayout(this).apply {

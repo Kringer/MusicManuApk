@@ -98,7 +98,11 @@ class CheckTest {
         val host = "127.0.0.1:${server.localPort}"
         val client = TvClient({ h, p, t -> Socket().apply { connect(InetSocketAddress(h, p), t) } }, { DatagramSocket() }, { host })
         PreCheck.screen(client, host) {}.let { assertEquals(it.text, State.OK, it.state); assertTrue(it.text, "« Salon » répond bien" in it.text) }
+        val port = server.localPort
         server.stop()
+        // sur une machine chargée, le port accepte encore un court instant après la fermeture
+        val end = System.nanoTime() + 5_000_000_000
+        while (System.nanoTime() < end && try { Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 500) }; true } catch (e: java.net.ConnectException) { false }) Thread.sleep(20)
         PreCheck.screen(client, host) {}.let { assertEquals(State.BAD, it.state); assertTrue(it.text, "n'y est pas ouvert" in it.text) }
     }
 
