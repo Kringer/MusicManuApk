@@ -267,7 +267,8 @@ class SettingsActivity : Activity() {
                     else -> ""
                 } } + "\nTaille du fichier : $mo"
                 if (problems.isEmpty() && parts.containsAll(Backup.ALL)) Stage.markBackupDone(this)
-                if (problems.isEmpty()) "✅ Sauvegarde créée et vérifiée (relue et comparée à l'application) :\n$counts"
+                if (problems.isEmpty()) "✅ Sauvegarde créée et vérifiée (relue et comparée à l'application) :\n$counts" +
+                    (if (r.lost.isEmpty()) "" else "\n\n⚠️ Sans leur document, qui n'est plus sur cette tablette :\n• " + r.lost.take(10).joinToString("\n• ") + "\nSupprimez ces titres, ou importez à nouveau leur fichier.")
                 else "⚠️ Sauvegarde créée mais la vérification a trouvé des problèmes :\n• " + problems.take(10).joinToString("\n• ")
             } catch (e: Throwable) { "❌ Échec de l'export : ${e.message ?: e.javaClass.simpleName}\n\nAucune sauvegarde valide n'a été créée. Essayez un autre dossier (par ex. Téléchargements, sur la mémoire de la tablette)." }
             runOnUiThread {

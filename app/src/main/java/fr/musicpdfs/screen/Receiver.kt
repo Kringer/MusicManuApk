@@ -55,6 +55,10 @@ object Receiver {
 
     private val close = Runnable {
         server?.stop(); server = null; current = null
+        release()
+    }
+
+    private fun release() {
         locks.forEach { try { it() } catch (e: Exception) {} }
         locks = emptyList()
     }
@@ -69,7 +73,7 @@ object Receiver {
             val start = SystemClock.elapsedRealtime() - elapsed
             main.post { current = show to start; onShow(show, start) }
         }
-        try { s.start(); server = s; error = null } catch (e: Exception) { s.stop(); error = e.message ?: "réseau indisponible" }
+        try { s.start(); server = s; error = null } catch (e: Exception) { s.stop(); error = e.message ?: "réseau indisponible"; release() }
     }
 
     // ---------- Réseau ----------

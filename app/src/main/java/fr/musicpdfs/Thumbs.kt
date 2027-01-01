@@ -26,7 +26,8 @@ object Thumbs {
     private val memory = object : LruCache<String, Bitmap>(12 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
-    private val pending = HashSet<String>()
+    /** Miniatures en préparation, et les images qui les attendent (une ligne recyclée, ou le même titre à deux endroits). */
+    private val pending = HashMap<String, MutableSet<ImageView>>()
 
     private fun key(s: Song, which: Int): String {
         val f = Store.file(s)
@@ -40,7 +41,8 @@ object Thumbs {
         val cached = memory.get(k)
         if (cached != null) { view.setImageBitmap(cached); return }
         view.setImageDrawable(null)
-        if (!pending.add(k)) return
+        pending[k]?.let { it.add(view); return }
+        pending[k] = hashSetOf(view)
         val dir = File(ctx.cacheDir, "thumbs").apply { mkdirs() }
         val size = ctx.dp(72)
         val file = Store.file(s)
@@ -53,10 +55,10 @@ object Thumbs {
                 if (bmp != null) try { disk.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } } catch (e: Exception) { }
             }
             main.post {
-                pending.remove(k)
+                val waiting = pending.remove(k).orEmpty()
                 if (bmp != null) {
                     memory.put(k, bmp)
-                    if (view.tag == k) view.setImageBitmap(bmp)
+                    waiting.forEach { if (it.tag == k) it.setImageBitmap(bmp) }
                 }
             }
         }

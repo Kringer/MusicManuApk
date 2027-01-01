@@ -24,9 +24,9 @@ object SetLights {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private fun styleKey(songId: String) = "dmx_style_$songId"
-    fun style(ctx: Context, songId: String): Style? = prefs(ctx).getString(styleKey(songId), null)?.let { k -> STYLES.firstOrNull { it.key == k } }
+    fun style(ctx: Context, songId: String): Style? = (prefs(ctx).getString(styleKey(songId), null) ?: Store.song(songId)?.origin?.let { prefs(ctx).getString(styleKey(it), null) })?.let { k -> STYLES.firstOrNull { it.key == k } }
     fun setStyle(ctx: Context, songId: String, s: Style?) =
-        prefs(ctx).edit().apply { if (s == null) remove(styleKey(songId)) else putString(styleKey(songId), s.key) }.apply()
+        prefs(ctx).edit().apply { if (s == null && Store.song(songId)?.origin == null) remove(styleKey(songId)) else putString(styleKey(songId), s?.key.orEmpty()) }.apply()
 
     /** Une lumière a été choisie pour ce titre (tout le titre ou au moins une page). */
     fun hasLight(c: Lights.Config) = !c.isEmpty()

@@ -121,6 +121,9 @@ class LibraryActivity : Activity() {
     private fun refresh() {
         actionMode?.finish()
         empty.text = if (filter == KindFilter.LIGHT && query.isBlank() && tagFilter.isEmpty()) "Aucune page d'ambiance.\n\n« Créer une page » › « Toutes mes lumières » en fait une pour chaque ambiance, scénario et enchaînement." else NOTHING
+        // tags supprimés entre-temps dans les Réglages
+        val groups = Store.tags.map { it.id } + NO_TAG
+        tagFilter = tagFilter.intersect(groups.toSet()); collapsed.retainAll(groups.toSet())
         val all = Store.sortedSongs()
         shown = all.filter { s ->
             val tags = Store.tagIdsOf(s.id)

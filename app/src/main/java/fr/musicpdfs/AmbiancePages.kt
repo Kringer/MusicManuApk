@@ -140,6 +140,7 @@ object AmbiancePages {
         val cues = SoundCue.of(song).let { it.copy(pages = remap(it.pages, starts, false)) }
         val sets = if (target.id != song.id) emptyList() else Store.setlists.filter { Lights.hasSetlistConfig(ctx, it.id, song.id) }
             .map { it.id to lights(Lights.configFor(ctx, song, it.id)) }
+        if (target.id == song.id) Store.freezeCopies(song)
         if (lib.isEmpty() && !base.isEmpty() && target.origin != null) lib.song = Lights.defaultScene(ctx)
         Lights.save(ctx, target.id, lib)
         for ((sl, c) in sets) Lights.saveFor(ctx, target, sl, c)
@@ -148,7 +149,11 @@ object AmbiancePages {
         })
         PageTempo.save(target, tempo)
         SoundCue.save(target, cues)
-        if (target.id != song.id) Tuning.inherit(song, target)
+        if (target.id != song.id) {
+            Tuning.inherit(song, target)
+            Lights.bpm(ctx, song.id).let { if (it > 0) Lights.setBpm(ctx, target.id, it) }
+            SetLights.style(ctx, song.id)?.let { SetLights.setStyle(ctx, target.id, it) }
+        }
         mark(target, marks)
     }
 

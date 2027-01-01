@@ -68,7 +68,9 @@ object PdfExport {
                     progress(n, total)
                 }
             }
-            ctx.contentResolver.openOutputStream(out)!!.use { doc.writeTo(it) }
+            // « wt » : un fichier plus long déjà à cette place est vidé d'abord (sinon sa fin resterait après la nôtre)
+            ((try { ctx.contentResolver.openOutputStream(out, "wt") } catch (e: Exception) { null }) ?: ctx.contentResolver.openOutputStream(out))!!
+                .use { doc.writeTo(it) }
         } finally {
             doc.close()
             renderers.forEach { it.close() }

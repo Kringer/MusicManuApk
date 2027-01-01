@@ -170,14 +170,14 @@ class StatsActivity : Activity() {
 
         // ---- Titres les plus joués ----
         val played = HashMap<String, Int>()
-        for (e in ev) Store.setlist(e.setlistId)?.songIds?.mapNotNull { Store.song(it) }?.filter { !AmbiancePages.isAmbiance(it) }?.map { it.title }?.distinct()?.forEach { played[it] = (played[it] ?: 0) + 1 }
+        for (e in past) Store.setlist(e.setlistId)?.songIds?.mapNotNull { Store.song(it) }?.filter { !AmbiancePages.isAmbiance(it) }?.map { it.title }?.distinct()?.forEach { played[it] = (played[it] ?: 0) + 1 }
         section("Titres les plus joués")
         if (played.isEmpty()) line("Choisissez la setlist jouée dans chaque concert pour voir ici les titres les plus joués.")
         else {
             val top = played.toList().sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first.lowercase() }).take(20)
             val mx = top.first().second
             top.forEachIndexed { i, (title, n) -> bar("${i + 1}. $title", n, mx, "$n fois") }
-            val sl = ev.mapNotNull { Store.setlist(it.setlistId) }.groupBy { it.id }.values.maxByOrNull { it.size }
+            val sl = past.mapNotNull { Store.setlist(it.setlistId) }.groupBy { it.id }.values.maxByOrNull { it.size }
             if (sl != null) line("Setlist la plus utilisée : « ${sl.first().name} » (${sl.size} concert${if (sl.size > 1) "s" else ""})")
         }
 
@@ -214,12 +214,13 @@ class StatsActivity : Activity() {
 
     /** Une ligne par groupe : libellé, barre, « N concerts • total • moyenne ». */
     private fun groupBars(rows: List<Pair<String, List<ContactEvent>>>, icon: String, showLast: Boolean = false) {
-        val max = rows.maxOfOrNull { it.second.size } ?: 1
+        val max = rows.maxOfOrNull { it.second.size } ?: 1; val today = Concerts.today()
         for ((label, l) in rows) {
             val f = l.mapNotNull { it.fee }
             val value = "${l.size} concert" + (if (l.size > 1) "s" else "") +
                 (if (f.isNotEmpty()) "  •  💶 ${Concerts.money(f.sum())}  •  moy. ${Concerts.money(f.average())}" else "") +
-                (if (showLast) "  •  dernier : " + ContactsActivity.displayDate(l.maxOf { it.date }) else "")
+                (if (!showLast) "" else l.filter { it.date <= today }.maxOfOrNull { it.date }?.let { "  •  dernier : " + ContactsActivity.displayDate(it) }
+                    ?: ("  •  prochain : " + ContactsActivity.displayDate(l.minOf { it.date })))
             bar(icon + label, l.size, max, value)
         }
     }

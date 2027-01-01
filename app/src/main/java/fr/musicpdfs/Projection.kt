@@ -20,7 +20,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.tom_roush.pdfbox.pdmodel.PDDocument
-import com.tom_roush.pdfbox.text.PDFTextStripper
 import org.json.JSONObject
 import java.io.File
 
@@ -102,7 +101,8 @@ object Projection {
 
     fun save(ctx: Context, songId: String, c: Config) {
         val key = "proj_song_$songId"
-        if (c.isEmpty()) { prefs(ctx).edit().remove(key).apply(); return }
+        // vide mais écrit : une version de setlist ne doit pas reprendre les réglages de l'original
+        if (c.isEmpty() && Store.song(songId)?.origin == null) { prefs(ctx).edit().remove(key).apply(); return }
         val o = JSONObject()
         c.bg?.let { o.put("bg", it) }
         val pages = JSONObject()
@@ -118,11 +118,8 @@ object Projection {
     }
 
     /** Réglages à utiliser pour [s] : ceux du titre, sinon ceux du document d'origine (version de setlist). */
-    fun configFor(ctx: Context, s: Song): Config {
-        val own = config(ctx, s.id)
-        if (!own.isEmpty() || s.origin == null) return own
-        return config(ctx, s.origin!!)
-    }
+    fun configFor(ctx: Context, s: Song): Config =
+        config(ctx, s.origin?.takeIf { !prefs(ctx).contains("proj_song_${s.id}") } ?: s.id)
 
     /** Image de fond de la page [page] : la dernière page ≤ [page] qui en a choisi une, sinon celle du titre. */
     fun bgFor(ctx: Context, c: Config, page: Int): String {
@@ -139,7 +136,7 @@ object Projection {
         TextIndex.ensureInit(ctx)
         val doc = PDDocument.load(f)
         try {
-            val stripper = PDFTextStripper()
+            val stripper = PageCut.Stripper() // page coupée en deux : seulement ce qui en est montré
             (1..doc.numberOfPages).map { p ->
                 stripper.startPage = p; stripper.endPage = p
                 clean(stripper.getText(doc))

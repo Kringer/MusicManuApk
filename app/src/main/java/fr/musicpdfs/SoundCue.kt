@@ -42,12 +42,6 @@ object SoundCue {
         e.apply()
     }
 
-    /** L'original [from] va disparaître : sa version [to] garde ses pistes. */
-    fun inherit(from: Song, to: Song) {
-        val p = Store.settings() ?: return
-        if (!p.contains(KEY + to.id)) raw(from)?.let { p.edit().putString(KEY + to.id, it).apply() }
-    }
-
     /** Pistes à lancer en arrivant sur la page [page] de [s]. */
     fun at(s: Song, page: Int): List<Int> = of(s).let { c -> listOfNotNull(c.start.takeIf { it > 0 && page == 0 }, c.pages[page]).distinct() }
 

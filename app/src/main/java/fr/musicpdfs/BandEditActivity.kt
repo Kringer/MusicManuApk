@@ -99,8 +99,11 @@ class BandEditActivity : Activity() {
         super.onCreate(savedInstanceState)
         Store.init(this)
         setupActionBar(true)
-        val existing = Store.band(intent.getStringExtra(EXTRA_ID))
-        band = existing ?: Band(Store.newId(), "")
+        // écran recréé par Android : on retrouve la fiche commencée, sans en ouvrir une deuxième
+        val id = savedInstanceState?.getString(EXTRA_ID) ?: intent.getStringExtra(EXTRA_ID)
+        savedInstanceState?.getString("kind")?.let { pendingKind = it }
+        val existing = Store.band(id)
+        band = existing ?: Band(id ?: Store.newId(), "")
         title = if (existing == null) "Nouveau groupe" else band.name
 
         name = field("Nom du groupe *", band.name, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
@@ -214,6 +217,8 @@ class BandEditActivity : Activity() {
         applyBackground(R.drawable.logo_poultries_rooster)
         if (::eventsBox.isInitialized) refreshEvents()
     }
+
+    override fun onSaveInstanceState(o: Bundle) { super.onSaveInstanceState(o); o.putString(EXTRA_ID, band.id); o.putString("kind", pendingKind) }
 
     override fun onPause() {
         super.onPause()
