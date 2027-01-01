@@ -12,9 +12,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import fr.musicpdfs.screen.card
-import java.net.Inet4Address
 import java.net.InetAddress
-import java.net.NetworkInterface
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
@@ -180,10 +178,7 @@ class TvActivity : Activity() {
         report.text = "Vérification…"
         background({
             val out = ArrayList<String>()
-            val mine = try {
-                NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback && Regex("(wlan|swlan|ap|eth).*").matches(it.name) }
-                    .flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>().mapNotNull { it.hostAddress }
-            } catch (e: Exception) { emptyList<String>() }
+            val mine = Tv.localAddresses()
             out.add(if (mine.isEmpty()) "❌ Cette tablette n'est pas en Wi-Fi." else "✅ Cette tablette : ${mine.joinToString()}")
             val net = mine.firstOrNull()?.substringBeforeLast('.')
             if (net != null) {
