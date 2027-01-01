@@ -126,7 +126,10 @@ class ViewerActivity : Activity() {
     private var tunePage = -1
     private var tuneFrom = Tuning.State()                      // état de la guitare avant ce titre, puis pendant
     private var tuneNow = Tuning.State()
-    /** Ce que demande la page en cours : pistes à lancer, puis accordage et pédale Drop. */
+    /** Rig de l'ampli avant la page en cours, et pendant (null : pas encore connu). */
+    private var rigFrom: AmpRig.Rig? = null
+    private var rigNow: AmpRig.Rig? = null
+    /** Ce que demande la page en cours : pistes à lancer, rig de l'ampli, puis accordage et pédale Drop. */
     private var alerts: List<Tuning.Action> = emptyList()
     /** Miniatures des pistes pas encore lancées : elles clignotent jusqu'à un appui ou à la page suivante. */
     private val cuePills = ArrayList<TextView>()
@@ -507,7 +510,7 @@ class ViewerActivity : Activity() {
         val last = nextSong != null
         // une page d'ambiance ou une pause ne demande rien : on regarde le prochain titre à jouer ;
         // une page « après » va déjà dire ce qu'il faut remettre
-        val todo = cuesOn(e + 1) + if (nextSong == null || undoActions().isNotEmpty()) emptyList()
+        val todo = cuesOn(e + 1) + rigAfter(e + 1) + if (nextSong == null || undoActions().isNotEmpty()) emptyList()
             else nextTuning(nextSong)?.let { Tuning.actions(tuneNow, it) } ?: emptyList()
         nextInfo.text = announced?.let { (if (last) "▶ " else "") + "Suivant : ${it + 1}. ${titles[it]}" } ?: ""
         nextInfo.setTextColor(if (last) Color.WHITE else 0xFFCCCCCC.toInt())
@@ -541,6 +544,7 @@ class ViewerActivity : Activity() {
         val i = pages[current].song
         val arrived = (i != tuneSong || edited) && !goingBack
         hideSheet()
+        if (!edited) rigFrom = if (tuneSong < 0) AmpRig.after(songsShown.take(i)) else rigNow
         if (i != tuneSong) {
             tuneFrom = if (tuneSong < 0) Tuning.after(songsShown.take(i)) else tuneNow
             tuneSong = i; tuneEntry = current
@@ -554,9 +558,13 @@ class ViewerActivity : Activity() {
         // l'accordage se dit en abordant le titre ; une piste peut se lancer sur n'importe quelle page
         val tuned = wanted != null && (current == tuneEntry || current == songFirst[i])
         val cues = (current..spreadEnd(current)).flatMap { cuesOn(it) }
-        val todo = cues + if (tuned) Tuning.actions(tuneFrom, tuneNow) else emptyList()
+        // le rig : en abordant le titre, puis là où il change
+        val rigs = rigsOn(current..spreadEnd(current), rigFrom)
+        rigNow = pages[spreadEnd(current)].let { AmpRig.at(songsShown[it.song], it.page) } ?: rigFrom
+        val rigShown = rigNow?.takeIf { rigs.isNotEmpty() || ((current == tuneEntry || current == songFirst[i]) && AmpRig.at(songsShown[i], pages[current].page) != null) }
+        val todo = cues + rigs + if (tuned) Tuning.actions(tuneFrom, tuneNow) else emptyList()
         alerts = todo
-        if (todo.isEmpty() && (!tuned || tuneNow.isDefault)) return
+        if (todo.isEmpty() && rigShown == null && (!tuned || tuneNow.isDefault)) return
         fun pill(t: String, color: Int, changed: Boolean) = TextView(this).apply {
             text = Glyphs.of(context, t, mono = true)
             textSize = 14f; typeface = Typeface.DEFAULT_BOLD
@@ -570,6 +578,7 @@ class ViewerActivity : Activity() {
             setOnClickListener { if (this in cuePills) cueDone(c) else openTuning() }
             cuePills.add(this)
         }
+        rigShown?.let { r -> pill("📻 ${r.label}", Tuning.Gear.AMP.color, rigs.isNotEmpty()).setOnClickListener { openTuning() } }
         if (tuned) for (g in listOf(Tuning.Gear.GUITAR, Tuning.Gear.PEDAL)) {
             val changed = todo.any { it.gear == g }
             if (!changed && (if (g == Tuning.Gear.GUITAR) tuneNow.standard else tuneNow.drop == 0)) continue
@@ -587,6 +596,24 @@ class ViewerActivity : Activity() {
     private fun cuesOn(index: Int): List<Tuning.Action> = pages.getOrNull(index)?.let { r ->
         SoundCue.at(songsShown[r.song], r.page).map { SoundCue.action(it) } } ?: emptyList()
 
+    /** Rigs à mettre sur les pages [range], en venant de [from] : seulement quand il change. */
+    private fun rigsOn(range: IntRange, from: AmpRig.Rig?): List<Tuning.Action> {
+        var now = from
+        return range.mapNotNull { k ->
+            val r = pages.getOrNull(k) ?: return@mapNotNull null
+            val want = AmpRig.at(songsShown[r.song], r.page)?.takeIf { it.number != now?.number } ?: return@mapNotNull null
+            now = want
+            // page de droite : le changement vient en cours de lecture
+            AmpRig.action(want).let { if (k == current || k == range.first) it else it.copy(text = it.text + "\nà la page ${r.page + 1}") }
+        }
+    }
+
+    /** Rig à annoncer pour la page [index], qui vient après celles qu'on voit ; une page d'ambiance ne demande rien, on regarde la suivante. */
+    private fun rigAfter(index: Int): List<Tuning.Action> {
+        val k = (index until pages.size).firstOrNull { pages[it].song !in onlyAmbiance } ?: return emptyList()
+        return rigsOn(k..k, rigNow)
+    }
+
     /** La piste est lancée : sa miniature reste, sans clignoter. */
     private fun cueDone(c: Tuning.Action) {
         cuePills.filter { it.tag == c }.forEach {
@@ -602,7 +629,7 @@ class ViewerActivity : Activity() {
 
     /** Ce titre a-t-il une page à part avant lui ? (le retour au standard, lui, se dit sur la page du titre) */
     private fun hasSheetBefore() = Tuning.mode() != Tuning.ON_PAGE && tuneSong >= 0 && current == songFirst[tuneSong] &&
-        alerts.isNotEmpty() && (!tuneNow.isDefault || alerts.any { it.gear == Tuning.Gear.SOUND })
+        alerts.isNotEmpty() && (!tuneNow.isDefault || alerts.any { it.gear == Tuning.Gear.SOUND || it.gear == Tuning.Gear.AMP })
 
     /** À remettre sur une page à part après le titre, si on en est à sa dernière page et que le titre d'après ne demande rien de spécial. */
     private fun undoActions(): List<Tuning.Action> {
@@ -699,6 +726,13 @@ class ViewerActivity : Activity() {
         val song = songsShown.getOrNull(ref.song) ?: return
         closeNav()
         SoundCue.edit(this, song, ref.page) { refreshTuning(edited = true); refreshNext() }
+    }
+
+    private fun rigDialog() {
+        val ref = pages.getOrNull(current) ?: return
+        val song = songsShown.getOrNull(ref.song) ?: return
+        closeNav()
+        AmpRig.edit(this, song, ref.page) { refreshTuning(edited = true); refreshNext() }
     }
 
     private fun tuningDialog() {
@@ -1202,6 +1236,8 @@ class ViewerActivity : Activity() {
             addView(actionButton("🔊 Sons (piste)…") { cueDialog() }.apply { minHeight = dp(44) },
                 LinearLayout.LayoutParams(0, -1, 1f).apply { leftMargin = dp(8) })
         }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        // Son de l'ampli (rig du Kemper)
+        panel.addView(actionButton("📻 Ampli (rig)…") { rigDialog() }.apply { minHeight = dp(44) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Tempo affiché sur la page / répétition à blanc
         panel.addView(LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

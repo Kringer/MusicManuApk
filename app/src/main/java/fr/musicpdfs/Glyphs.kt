@@ -40,7 +40,7 @@ object Glyphs {
         "🔍" to (R.drawable.ic_search to 0), "🔎" to (R.drawable.ic_search to 0), "❓" to (R.drawable.ic_help to 0),
         "✎" to (R.drawable.ic_pencil to AMBER), "✏" to (R.drawable.ic_pencil to AMBER), "📝" to (R.drawable.ic_pencil to AMBER),
         "🗑" to (R.drawable.ic_trash to CORAL), "🔗" to (R.drawable.ic_share to SKY), "👁" to (R.drawable.ic_eye to SKY),
-        "📚" to (R.drawable.ic_library to SKY), "🎵" to (R.drawable.ic_music to CORAL), "🎸" to (R.drawable.ic_guitar to SKY), "🔊" to (R.drawable.ic_speaker to TEAL),
+        "📚" to (R.drawable.ic_library to SKY), "🎵" to (R.drawable.ic_music to CORAL), "🎸" to (R.drawable.ic_guitar to SKY), "🔊" to (R.drawable.ic_speaker to TEAL), "📻" to (R.drawable.ic_amp to GREEN),
         "🎤" to (R.drawable.ic_mic to VIOLET), "📅" to (R.drawable.ic_calendar_line to ORANGE), "🗓" to (R.drawable.ic_calendar_line to ORANGE),
         "🕗" to (R.drawable.ic_clock to ORANGE), "⏱" to (R.drawable.ic_timer to ORANGE), "🔔" to (R.drawable.ic_bell to AMBER),
         "💶" to (R.drawable.ic_euro to AMBER), "💳" to (R.drawable.ic_card to TEAL), "👤" to (R.drawable.ic_person to SKY),

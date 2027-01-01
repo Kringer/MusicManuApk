@@ -138,6 +138,7 @@ object AmbiancePages {
         val proj = Projection.configFor(ctx, song)
         val tempo = remap(PageTempo.of(song), order, false).filter { (i, m) -> m.secs == PageTempo.ALWAYS || starts[i] != null }
         val cues = SoundCue.of(song).let { it.copy(pages = remap(it.pages, starts, false)) }
+        val rigs = AmpRig.of(song).let { it.copy(pages = remap(it.pages, starts, true)) }
         val sets = if (target.id != song.id) emptyList() else Store.setlists.filter { Lights.hasSetlistConfig(ctx, it.id, song.id) }
             .map { it.id to lights(Lights.configFor(ctx, song, it.id)) }
         if (target.id == song.id) Store.freezeCopies(song)
@@ -149,6 +150,7 @@ object AmbiancePages {
         })
         PageTempo.save(target, tempo)
         SoundCue.save(target, cues)
+        AmpRig.save(target, rigs)
         if (target.id != song.id) {
             Tuning.inherit(song, target)
             Lights.bpm(ctx, song.id).let { if (it > 0) Lights.setBpm(ctx, target.id, it) }

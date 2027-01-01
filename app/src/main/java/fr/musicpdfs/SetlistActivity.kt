@@ -332,9 +332,10 @@ class SetlistActivity : Activity() {
         return shell
     }
 
-    /** Ajoute au nom du titre ses pistes et son accordage (ou le retour au standard), s'il y a quelque chose à savoir. */
+    /** Ajoute au nom du titre ses pistes, ses rigs et son accordage (ou le retour au standard), s'il y a quelque chose à savoir. */
     private fun withTuning(v: TextView, pos: Int, sep: String) {
-        val note = listOfNotNull(Store.song(setlist.songIds.getOrNull(pos) ?: return)?.let { SoundCue.label(it) }, Tuning.setlistNote(setlist.songIds, pos))
+        val song = Store.song(setlist.songIds.getOrNull(pos) ?: return)
+        val note = listOfNotNull(song?.let { SoundCue.label(it) }, song?.let { AmpRig.label(it) }, Tuning.setlistNote(setlist.songIds, pos))
             .joinToString("  •  ").ifEmpty { return }
         v.text = android.text.SpannableStringBuilder(v.text).apply {
             val st = length
@@ -383,6 +384,8 @@ class SetlistActivity : Activity() {
         labels.add(TUNING)
         val CUE = "🔊  Pédale de sons (piste à jouer)…"
         labels.add(CUE)
+        val RIG = "📻  Ampli (rig à mettre)…"
+        labels.add(RIG)
         labels.add("✕  Retirer de la setlist")
         AlertDialog.Builder(this)
             .setTitle(song.title)
@@ -404,6 +407,7 @@ class SetlistActivity : Activity() {
                     TIME -> SetTime.ask(this, song) { changed(); refreshTitle() }
                     TUNING -> Tuning.edit(this, song) { changed() }
                     CUE -> SoundCue.edit(this, song) { changed() }
+                    RIG -> AmpRig.edit(this, song) { changed() }
                     FIRST -> moveTo(pos, 0)
                     LAST -> moveTo(pos, setlist.songIds.size - 1)
                     MOVE -> {

@@ -56,7 +56,7 @@ class SettingsActivity : Activity() {
         content.addView(buttonRow(actionButton("📺 Télé : paroles pour le public…") { Tv.open(this) }))
         content.addView(smallHint("Les paroles suivent les pages sur un autre appareil (MusicManu en mode télé), par le Wi-Fi. Elles se préparent dans la bibliothèque : ⋮ › « 📺 Paroles pour la télé ».").apply { gravity = android.view.Gravity.START })
         content.addView(section("Alertes : pédale de sons, accordage, pédale Drop"))
-        content.addView(smallHint("Comment le lecteur vous prévient qu'il faut lancer une piste, s'accorder autrement ou toucher à la pédale Drop. Pour régler un titre : appui long sur la page › « 🎸 Accordage… » ou « 🔊 Sons… ».").apply { gravity = android.view.Gravity.START })
+        content.addView(smallHint("Comment le lecteur vous prévient qu'il faut lancer une piste, changer de rig sur l'ampli, s'accorder autrement ou toucher à la pédale Drop. Pour régler un titre : appui long sur la page › « 🎸 Accordage… », « 🔊 Sons… » ou « 📻 Ampli… ».").apply { gravity = android.view.Gravity.START })
         content.addView(Tuning.alertPanel(this), LinearLayout.LayoutParams(-1, -2).apply { leftMargin = dp(12); rightMargin = dp(12) })
         content.addView(section("Tempo sur les pages"))
         content.addView(smallHint("Comment le tempo s'affiche dans le lecteur. Pour choisir les pages : appui long sur la page › « 🥁 Tempo (page)… ».").apply { gravity = android.view.Gravity.START })

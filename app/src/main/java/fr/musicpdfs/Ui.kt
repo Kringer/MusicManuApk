@@ -418,7 +418,7 @@ fun Context.docRow(convert: View?, song: Song, onMenu: ((Song) -> Unit)?, thumbs
             }
         }
     fillTagLine(texts.getChildAt(1) as LinearLayout, Store.tagsOf(song.id))
-    val notes = listOfNotNull(SoundCue.label(song)?.let { "🔊 $it" }, Tuning.of(song)?.takeIf { !it.isDefault }?.let { "🎸 " + Tuning.label(it) })
+    val notes = listOfNotNull(SoundCue.label(song)?.let { "🔊 $it" }, AmpRig.label(song)?.let { "📻 $it" }, Tuning.of(song)?.takeIf { !it.isDefault }?.let { "🎸 " + Tuning.label(it) })
     (texts.getChildAt(2) as TextView).apply { visibility = if (notes.isEmpty()) View.GONE else View.VISIBLE; text = notes.joinToString("\n") }
     val strip = card.getChildAt(2) as LinearLayout
     if (thumbs) fillThumbStrip(strip, song, song) else strip.visibility = View.GONE

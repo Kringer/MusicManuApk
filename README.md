@@ -94,6 +94,10 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
   précise. C'est un rappel : l'app ne commande pas la pédale. Réglage : menu du lecteur, ⋮ de la bibliothèque ou appui long dans une setlist. Mêmes
   bulles que l'accordage, en premier et en cyan ; la miniature, plus grande, **clignote** jusqu'à ce qu'on la touche (piste lancée) ou qu'on tourne la page.
   Annoncée sur la page d'avant. Clé `cue_song_<titre>` (`{"start": 13, "pages": {"1": 12}}`, pages comptées depuis 0), sauvegardée avec la bibliothèque.
+- (v11.8) **📻 Ampli** (`AmpRig.kt`) : numéro du rig à mettre (Kemper : « 12 », ou « 12-3 » pour performance et emplacement) et son nom facultatif, au début
+  d'un titre et/ou à partir d'une page. Un rig reste en place jusqu'au changement suivant : bulle verte seulement quand il change, comparé à la page
+  quittée, puis miniature ; un titre sans rig garde celui d'avant. Annoncé sur la page d'avant. C'est un rappel : l'app ne commande pas l'ampli.
+  Clé `rig_song_<titre>` (`{"start": {"n": "12", "name": "Crunch"}, "pages": {"1": {"n": "14"}}}`), sauvegardée avec la bibliothèque.
 - **Mode concert** (Réglages › Scène) : luminosité au maximum et/ou « Ne pas déranger » pendant la lecture
   (autorisation Android demandée une fois ; le mode d'avant est rétabli en sortant).
 - **Accueil** : bouton « ▶ Ce soir / date : setlist » qui lance la setlist du prochain concert ; rappel de sauvegarde
