@@ -113,6 +113,10 @@
         <activity
             android:name=".TvActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />
+        <!-- Contrôle avant concert : lumières, télé, pédale, batterie, fichiers -->
+        <activity
+            android:name=".CheckActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation" />
         <!-- Mode télé : accueil, configuration et plein écran du public -->
         <activity
             android:name=".screen.ScreenHomeActivity"

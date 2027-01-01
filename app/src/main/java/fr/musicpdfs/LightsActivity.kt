@@ -143,7 +143,7 @@ class LightsActivity : Activity() {
     }
 
     /** Un réglage à glisser : icône, nom, curseur et valeur à droite. */
-    private fun sliderRow(box: LinearLayout, icon: Int, label: String, max: Int, value: Int, show: (Int) -> String, onChange: (Int) -> Unit): SeekBar {
+    private fun sliderRow(box: LinearLayout, icon: Int, label: String, max: Int, value: Int, show: (Int) -> String, title: TextView = titleText(14f), onChange: (Int) -> Unit): SeekBar {
         val v = TextView(this).apply { setTextColor(TEXT_COLOR); textSize = 14f; gravity = Gravity.END; text = show(value) }
         val bar = SeekBar(this).apply {
             this.max = max; progress = value; contentDescription = label
@@ -158,7 +158,7 @@ class LightsActivity : Activity() {
             addView(ImageView(context).apply { setImageDrawable(icon(icon)) }, LinearLayout.LayoutParams(dp(24), dp(24)))
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(titleText(14f).apply { text = label; setPadding(dp(14), 0, 0, 0) })
+                addView(title.apply { text = label; setPadding(dp(14), 0, 0, 0) })
                 addView(bar, LinearLayout.LayoutParams(-1, dp(28)))
             }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(v, LinearLayout.LayoutParams(dp(58), -2))
@@ -179,6 +179,7 @@ class LightsActivity : Activity() {
     private fun help() = when (tab) {
         2 -> showHelp("Atelier", listOf(
             "Touchez une LED, ou glissez le doigt dessus pour en choisir plusieurs, puis une couleur ou un effet. Les lumières suivent en direct.",
+            "Effet Musique : Sensibilité = plus ou moins de lumière pour un même son. Seuil = les sons sous le repère jaune ne comptent pas. Retombée = temps pour s'éteindre après un coup. Ces réglages sont enregistrés avec la création.",
             "Touchez le nom ⠿ d'un appareil pour choisir toutes ses LED ; glissez-le pour déplacer l'appareil.",
             "Chaque LED peut avoir sa couleur, son effet et sa vitesse. Sans LED choisie, la vitesse s'applique à toutes.",
             "Onglet Ambiances : les LED choisies jouent une ambiance, un scénario ou un enchaînement enregistré, sans toucher aux autres. D'un scénario, chaque appareil prend le rôle qu'il y tient. Une couleur ou « Retirer » les ramène à votre dessin.",
@@ -209,9 +210,9 @@ class LightsActivity : Activity() {
         super.onResume(); main.post(refreshStatus)
         // retour de l'éditeur visuel : appareils et scénarios ont pu changer
         if (started) { LightsPack.installOnce(this); refreshBox(); refreshLooks(); if (tab == 1) bindWifi(); if (tab == 2) workshopReload() }
-        started = true
+        started = true; resumed = true; wsListen()
     }
-    override fun onPause() { super.onPause(); main.removeCallbacks(refreshStatus); unbindWifi(); keepDraft() }
+    override fun onPause() { super.onPause(); resumed = false; wsListen(); main.removeCallbacks(refreshStatus); unbindWifi(); keepDraft() }
 
     // ---------- Onglet « Atelier » : dessiner la lumière LED par LED sur le matériel ----------
 
@@ -221,7 +222,23 @@ class LightsActivity : Activity() {
     private lateinit var wsScroll: ScrollView
     private lateinit var wsPanel: ScrollView
     private lateinit var wsSpeedBar: SeekBar
+    private lateinit var wsSpeedLabel: TextView
     private lateinit var wsMaster: SeekBar
+    /** Réglages de l'effet musique, montrés seulement quand il sert. */
+    private lateinit var wsMicBox: LinearLayout
+    private lateinit var wsMeter: MicMeter
+    private lateinit var wsGateBar: SeekBar
+    private lateinit var wsFallBar: SeekBar
+    private var resumed = false
+    /** Écoute le micro tant que son niveau est à l'écran, même sans lumières qui jouent. */
+    private val wsMicTick = object : Runnable {
+        override fun run() {
+            if (!resumed || !wsMicBox.isShown) { Sound.unwatch(); return }
+            Sound.watch(this@LightsActivity); wsMeter.invalidate()
+            main.postDelayed(this, 50)
+        }
+    }
+    private fun wsListen() { main.removeCallbacks(wsMicTick); wsMicTick.run() }
     private var wsFxTiles = listOf<IconButton>()
     private var wsDevices = mutableListOf<Lights.Device>()
     /** Ambiance ouverte dans l'atelier (null = nouvelle). */
@@ -267,7 +284,7 @@ class LightsActivity : Activity() {
         wsScroll = ScrollView(context).apply { isFillViewport = true; addView(ws) }
         val pages = listOf(workshopColors(), workshopEffects(), workshopLooks(), workshopTools(), workshopSettings())
         // les pages gardent la même hauteur : le dessin au-dessus ne bouge pas en changeant d'onglet
-        fun show(i: Int) = pages.forEachIndexed { k, v -> v.visibility = if (k == i) View.VISIBLE else View.INVISIBLE }
+        fun show(i: Int) = pages.forEachIndexed { k, v -> v.visibility = if (k == i) View.VISIBLE else View.INVISIBLE }.also { wsListen() }
         wsInfo = subText().apply { textSize = if (isPhone) 12f else 14f; maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; minLines = if (isPhone) 2 else 1 }
         wsPanel = ScrollView(context).apply { addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -311,15 +328,15 @@ class LightsActivity : Activity() {
     // ---------- annuler et rétablir ----------
 
     /** Un état du dessin ; [saved] : voir [wsSaved]. */
-    private data class WsState(val colors: List<Int>, val fx: List<String>, val speed: List<Int>, val looks: List<String?>, val id: String?, val name: String, val saved: String?) {
-        fun sameDrawing(o: WsState) = colors == o.colors && fx == o.fx && speed == o.speed && looks == o.looks
+    private data class WsState(val colors: List<Int>, val fx: List<String>, val speed: List<Int>, val mic: List<Lights.Mic>, val looks: List<String?>, val id: String?, val name: String, val saved: String?) {
+        fun sameDrawing(o: WsState) = colors == o.colors && fx == o.fx && speed == o.speed && mic == o.mic && looks == o.looks
     }
     private val wsUndo = ArrayList<WsState>()
     private val wsRedo = ArrayList<WsState>()
     private var wsLast: WsState? = null
     /** Réglage en cours (curseur, fenêtre de couleur) : tous ses changements ne font qu'une étape. */
     private var wsMerge: String? = null
-    private fun wsState() = WsState(ws.colors.toList(), ws.fx.toList(), ws.speed.toList(), ws.looks.toList(), wsSceneId, wsName, wsSaved)
+    private fun wsState() = WsState(ws.colors.toList(), ws.fx.toList(), ws.speed.toList(), ws.mic.toList(), ws.looks.toList(), wsSceneId, wsName, wsSaved)
 
     /** Retient l'état d'avant si le dessin a changé. */
     private fun wsMark(merge: String?) {
@@ -334,7 +351,7 @@ class LightsActivity : Activity() {
     private fun wsStep(from: ArrayList<WsState>, to: ArrayList<WsState>) {
         val s = from.removeLastOrNull() ?: return
         to.add(wsState())
-        for (g in ws.colors.indices) { ws.colors[g] = s.colors[g]; ws.fx[g] = s.fx[g]; ws.speed[g] = s.speed[g]; ws.looks[g] = s.looks[g] }
+        for (g in ws.colors.indices) { ws.colors[g] = s.colors[g]; ws.fx[g] = s.fx[g]; ws.speed[g] = s.speed[g]; ws.mic[g] = s.mic[g]; ws.looks[g] = s.looks[g] }
         wsSceneId = s.id; wsName = s.name; wsSaved = s.saved; wsLast = s; wsMerge = null
         workshopInfo(); workshopLive()
     }
@@ -346,10 +363,10 @@ class LightsActivity : Activity() {
 
     // ---------- outils ----------
 
-    private class Led(val color: Int, val fx: String, val speed: Int, val look: String?)
+    private class Led(val color: Int, val fx: String, val speed: Int, val mic: Lights.Mic, val look: String?)
     private var wsClip = listOf<Led>()
-    private fun led(g: Int) = Led(ws.colors[g], ws.fx[g], ws.speed[g], ws.looks[g])
-    private fun putLed(g: Int, l: Led) { ws.colors[g] = l.color; ws.fx[g] = l.fx; ws.speed[g] = l.speed; ws.looks[g] = l.look?.takeIf { wsCanPlay(it) } }
+    private fun led(g: Int) = Led(ws.colors[g], ws.fx[g], ws.speed[g], ws.mic[g], ws.looks[g])
+    private fun putLed(g: Int, l: Led) { ws.colors[g] = l.color; ws.fx[g] = l.fx; ws.speed[g] = l.speed; ws.mic[g] = l.mic; ws.looks[g] = l.look?.takeIf { wsCanPlay(it) } }
     /** Ce qui contient la création ouverte ne peut pas y entrer. */
     private fun wsCanPlay(id: String) = wsSceneId.let { it == null || !Lights.uses(this, id, it) }
     /** LED concernées par le miroir et le dégradé, rangée par rangée, de gauche à droite : les LED choisies (au moins deux), sinon toutes. */
@@ -497,12 +514,40 @@ class LightsActivity : Activity() {
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(grid(wsFxTiles, if (isPhone) 4 else 8, if (isPhone) 52 else 64))
-            wsSpeedBar = sliderRow(this, R.drawable.ic_forward, "Vitesse", 9, 4, { "${it + 1} / 10" }) { p ->
+            wsSpeedLabel = titleText(14f)
+            wsSpeedBar = sliderRow(this, R.drawable.ic_forward, "Vitesse", 9, 4, { "${it + 1} / 10" }, wsSpeedLabel) { p ->
                 for (g in ws.selected) if (Lights.scene(this@LightsActivity, ws.looks[g]) != null) redraw(g) // une ambiance devient un dessin à retoucher
                 for (g in ws.selected.ifEmpty { ws.speed.indices }) ws.speed[g] = p + 1
                 ws.invalidate(); workshopLive(merge = "speed" + ws.selected)
             }
+            wsMicBox = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+            wsMeter = MicMeter(context).apply { contentDescription = "Niveau du micro"; setOnClickListener { askMic() } }
+            wsMicBox.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(ImageView(context).apply { setImageDrawable(icon(R.drawable.ic_music)) }, LinearLayout.LayoutParams(dp(24), dp(24)))
+                addView(wsMeter, LinearLayout.LayoutParams(0, dp(24), 1f).apply { leftMargin = dp(14); rightMargin = dp(14) })
+                addView(subText().apply { text = "Micro"; gravity = Gravity.END }, LinearLayout.LayoutParams(dp(58), -2))
+            })
+            wsGateBar = sliderRow(wsMicBox, R.drawable.ic_tune, "Seuil (ignorer les petits sons)", Sound.MAX_GATE, 0, { if (it == 0) "aucun" else "${it * 10} %" }) { p -> workshopSetMic("gate") { it.copy(gate = p) } }
+            wsFallBar = sliderRow(wsMicBox, R.drawable.ic_fade, "Retombée après un coup", Sound.MAX_FALL - 1, Sound.FALL - 1,
+                { String.format(java.util.Locale.FRENCH, "%.1f s", Sound.fallSeconds(it + 1)) }) { p -> workshopSetMic("fall") { it.copy(fall = p + 1) } }
+            addView(wsMicBox)
         }
+    }
+
+    /** Effet de la LED [g], qu'il vienne du dessin ou de l'ambiance qu'elle joue (null = scénario ou enchaînement). */
+    private fun fxOf(g: Int): String? {
+        val id = ws.looks[g] ?: return ws.fx[g]
+        return (lookOf(id) as? Lights.Scene)?.effectAt(rankIn(g))
+    }
+    private fun rankIn(g: Int) = g - ws.rig.patches.first { g in it.first until it.first + it.device.count }.first
+    /** LED réglées par les curseurs de l'effet musique : parmi les LED choisies, sinon dans tout le dessin. */
+    private fun musicLeds() = ws.selected.ifEmpty { ws.fx.indices.filter { ws.looks[it] == null } }.filter { fxOf(it) == Lights.FX_MUSIC }
+
+    private fun workshopSetMic(what: String, change: (Lights.Mic) -> Lights.Mic) {
+        val leds = musicLeds()
+        for (g in leds) { redraw(g); ws.mic[g] = change(ws.mic[g]) }
+        workshopInfo(); workshopLive(merge = what + ws.selected)
     }
 
     /** Une lumière enregistrée pour les LED choisies seulement. */
@@ -527,13 +572,12 @@ class LightsActivity : Activity() {
     private fun redraw(g: Int) {
         val id = ws.looks[g] ?: return
         ws.looks[g] = null
-        val p = ws.rig.patches.first { g in it.first until it.first + it.device.count }; val k = g - p.first
         val s = lookOf(id) as? Lights.Scene
-        if (s != null) drawLed(g, s, k) else if (ws.colors[g] == 0) ws.colors[g] = 0xFFFFFF
+        if (s != null) drawLed(g, s, rankIn(g)) else if (ws.colors[g] == 0) ws.colors[g] = 0xFFFFFF
     }
     private fun drawLed(g: Int, s: Lights.Scene, idx: Int) {
         ws.colors[g] = if (s.pattern.isNotEmpty()) s.pattern[idx % s.pattern.size] else (s.r shl 16) or (s.g shl 8) or s.b
-        ws.fx[g] = s.effectAt(idx); ws.speed[g] = s.speedAt(idx)
+        ws.fx[g] = s.effectAt(idx); ws.speed[g] = s.speedAt(idx); ws.mic[g] = s.micAt(idx)
     }
 
     private fun workshopPick(kind: Int) {
@@ -598,7 +642,7 @@ class LightsActivity : Activity() {
     }
 
     private fun workshopClear() {
-        fun clear() { wsSceneId = null; wsName = ""; ws.colors.fill(0); ws.fx.fill(Lights.FX_FIXED); ws.speed.fill(5); ws.looks.fill(null); ws.selected.clear(); workshopInfo(); workshopLive() }
+        fun clear() { wsSceneId = null; wsName = ""; ws.colors.fill(0); ws.fx.fill(Lights.FX_FIXED); ws.speed.fill(5); ws.mic.fill(Lights.Mic()); ws.looks.fill(null); ws.selected.clear(); workshopInfo(); workshopLive() }
         if (ws.colors.any { it != 0 } || ws.looks.any { it != null }) confirm("Repartir d'un dessin vide ? Ce qui n'est pas enregistré sera perdu.", "Repartir de zéro") { clear() } else clear()
     }
 
@@ -625,6 +669,21 @@ class LightsActivity : Activity() {
         val f = sel.map { if (ws.looks[it] != null) null else ws.fx[it] }.distinct().singleOrNull()
         wsFxTiles.forEachIndexed { i, b -> b.primary = Lights.EFFECTS[i] == f }
         (sel.firstOrNull() ?: ws.speed.indices.firstOrNull())?.let { wsSpeedBar.progress = ws.speed[it] - 1 }
+        // avec l'effet musique, la vitesse est une sensibilité, et il a ses propres réglages
+        val music = musicLeds()
+        val moving = (sel.ifEmpty { ws.fx.indices }).mapNotNull { fxOf(it) }.filter { it != Lights.FX_FIXED && it != Lights.FX_AUTO }
+        wsSpeedLabel.text = if (music.isEmpty()) "Vitesse" else if (moving.all { it == Lights.FX_MUSIC }) "Sensibilité à la musique" else "Vitesse (musique : sensibilité)"
+        wsSpeedBar.contentDescription = wsSpeedLabel.text
+        music.firstOrNull()?.let { g ->
+            val m = if (ws.looks[g] == null) ws.mic[g] else (lookOf(ws.looks[g]!!) as Lights.Scene).micAt(rankIn(g))
+            wsGateBar.progress = m.gate; wsFallBar.progress = m.fall - 1; wsMeter.gate = m.gate
+        }
+        val show = if (music.isEmpty()) View.GONE else View.VISIBLE
+        if (wsMicBox.visibility != show) {
+            wsMicBox.visibility = show; wsListen()
+            // les réglages prennent de la place sur le dessin : il montre l'appareil que l'on règle
+            if (show == View.VISIBLE) sel.firstOrNull()?.let { g -> wsScroll.post { wsScroll.scrollTo(0, ws.topOf(g) - dp(6)) } }
+        }
     }
 
     private fun workshopScene(): Lights.Scene {
@@ -633,11 +692,14 @@ class LightsActivity : Activity() {
         val main = ws.fx.filter { it != Lights.FX_FIXED }.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: Lights.FX_FIXED
         // vitesse principale = la plus courante ; les LED qui en ont une autre la gardent
         val wsSpeed = ws.speed.toList().groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: 5
+        val musicLeds = ws.fx.indices.filter { ws.fx[it] == Lights.FX_MUSIC }
+        val wsMic = musicLeds.groupingBy { ws.mic[it] }.eachCount().maxByOrNull { it.value }?.key ?: Lights.Mic()
         return Lights.Scene(wsSceneId ?: "workshop", wsName.ifBlank { "Atelier" }, (first shr 16) and 0xFF, (first shr 8) and 0xFF, first and 0xFF,
             effect = main, speed = wsSpeed, pattern = ws.colors.toList().ifEmpty { listOf(0) }, chain = true,
             still = ws.fx.indices.filter { ws.fx[it] == Lights.FX_FIXED }.toSet(),
             ledFx = ws.fx.indices.filter { ws.fx[it] != Lights.FX_FIXED && ws.fx[it] != main }.associateWith { ws.fx[it] },
-            ledSpeed = ws.speed.indices.filter { ws.speed[it] != wsSpeed }.associateWith { ws.speed[it] })
+            ledSpeed = ws.speed.indices.filter { ws.speed[it] != wsSpeed }.associateWith { ws.speed[it] },
+            mic = wsMic, ledMic = musicLeds.filter { ws.mic[it] != wsMic }.associateWith { ws.mic[it] })
     }
 
     /** La création en cours, dessin et lumières enregistrées ; un appareil dont toutes les LED jouent la même la reçoit en entier. */
@@ -714,7 +776,7 @@ class LightsActivity : Activity() {
         AlertDialog.Builder(this).setTitle("📋 $group")
             .setItems(list.map { it.name }.toTypedArray()) { _, i ->
                 val t = list[i]; val d = t.build(ws.colors.size)
-                d.colors.copyInto(ws.colors); d.fx.copyInto(ws.fx); d.speed.copyInto(ws.speed); ws.looks.fill(null)
+                d.colors.copyInto(ws.colors); d.fx.copyInto(ws.fx); d.speed.copyInto(ws.speed); ws.mic.fill(Lights.Mic()); ws.looks.fill(null)
                 // nouvelle ambiance : on ne remplace pas celle qui était ouverte
                 wsSceneId = null; wsName = t.name.substringBefore(" (")
                 ws.selected.clear(); workshopInfo(); workshopLive()
@@ -745,7 +807,7 @@ class LightsActivity : Activity() {
         ws.selected.clear()
         for (p in ws.rig.patches) for (k in 0 until p.device.count) {
             val g = p.first + k
-            t.base?.let { drawLed(g, it, g) } ?: run { ws.colors[g] = 0; ws.fx[g] = Lights.FX_FIXED; ws.speed[g] = 5 }
+            t.base?.let { drawLed(g, it, g) } ?: run { ws.colors[g] = 0; ws.fx[g] = Lights.FX_FIXED; ws.speed[g] = 5; ws.mic[g] = Lights.Mic() }
             ws.looks[g] = t.partOf(p.device, k)?.takeIf { it != Lights.OFF }
         }
     }
@@ -777,7 +839,7 @@ class LightsActivity : Activity() {
         val name = EditText(this).apply { setText(wsName); hint = "Nom (ex. Solo batterie)"; setSingleLine()
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8))
-            addView(subText().apply { text = "Garde tout ce qui est dessiné : la couleur, l'effet et la vitesse de chaque LED" +
+            addView(subText().apply { text = "Garde tout ce qui est dessiné : la couleur, l'effet et les réglages de chaque LED" +
                 (if (mixed) ", et les lumières qu'elles jouent. Rangé dans les scénarios" else ". Rangé dans les ambiances") +
                 " (onglet DMX), à rouvrir ici avec « Ouvrir », et utilisable partout : pastilles, pages, setlists, enchaînements." })
             addView(name, LinearLayout.LayoutParams(-1, -2)) }
@@ -848,6 +910,7 @@ class LightsActivity : Activity() {
         dmxPage.visibility = if (i == 0) View.VISIBLE else View.GONE
         statusPage.visibility = if (i == 1) View.VISIBLE else View.GONE
         workshopPage.visibility = if (i == 2) View.VISIBLE else View.GONE
+        wsListen()
         if (i == 1) loadStatus(false) else unbindWifi()
         if (i == 2) { workshopReload(); wsMaster.progress = Lights.master(this) }
         if (i == 0) masterBar.progress = Lights.master(this)
@@ -1352,6 +1415,7 @@ class LightsActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 77) wsListen()
         if (requestCode == 77 && grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) Lights.Output.reconfigure(this)
     }
 

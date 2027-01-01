@@ -461,6 +461,7 @@ object Store {
     }
 
     fun deleteSong(id: String) {
+        song(id)?.let { s -> localCopiesOf(id).forEach { Tuning.inherit(s, it) } } // avant de perdre l'original
         file(id)?.delete()
         songs.removeAll { it.id == id }
         clearText(id)
@@ -469,7 +470,9 @@ object Store {
         db.delete("songs", "id = ?", arrayOf(id))
         for (s in setlists) if (s.songIds.removeAll { it == id }) saveSetlist(s)
         // les versions de setlist issues de ce document sont conservées (elles deviennent indépendantes)
-        for (c in songs.filter { it.origin == id }) { c.origin = null; saveSong(c) }
+        val p = appCtx?.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        val time = p?.getString("time_song_$id", null) // leur durée était celle de l'original
+        for (c in songs.filter { it.origin == id }) { c.origin = null; saveSong(c); if (time != null) p.edit().putString("time_song_${c.id}", time).apply() }
     }
 
     // ---------- Contacts ----------
@@ -691,7 +694,7 @@ object Store {
     private fun copySongSettings(from: String, to: String) {
         val p = appCtx?.getSharedPreferences("settings", Context.MODE_PRIVATE) ?: return
         val e = p.edit()
-        for (k in listOf("dmx_song_", "dmx_bpm_", "dmx_style_", "dmx_amb_", "proj_song_", "tempo_pages_")) p.getString(k + from, null)?.let { e.putString(k + to, it) }
+        for (k in listOf("dmx_song_", "dmx_bpm_", "dmx_style_", "dmx_amb_", "proj_song_", "tempo_pages_", "time_song_", "tuning_")) p.getString(k + from, null)?.let { e.putString(k + to, it) }
         e.apply()
     }
 

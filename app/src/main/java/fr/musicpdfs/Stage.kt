@@ -29,6 +29,10 @@ object Stage {
     fun showNext(ctx: Context) = settings(ctx).getBoolean("reader_next_title", true)
     fun setShowNext(ctx: Context, on: Boolean) = settings(ctx).edit().putBoolean("reader_next_title", on).apply()
 
+    /** Temps restant du set pendant la lecture (si les titres ont une durée). */
+    fun showTime(ctx: Context) = settings(ctx).getBoolean("reader_set_time", true)
+    fun setShowTime(ctx: Context, on: Boolean) = settings(ctx).edit().putBoolean("reader_set_time", on).apply()
+
     /** Mode concert : luminosité au maximum pendant la lecture. */
     fun maxBrightness(ctx: Context) = settings(ctx).getBoolean("reader_max_brightness", false)
     fun setMaxBrightness(ctx: Context, on: Boolean) = settings(ctx).edit().putBoolean("reader_max_brightness", on).apply()

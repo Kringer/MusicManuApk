@@ -71,6 +71,16 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
   Clés `tempo_shape`, `tempo_blink`, `tempo_size`.
 - **Tempo au doigt** (v10.9, `TapTempo.kt`) : partout où un BPM est demandé, on tape le rythme. Un appui raté ne fausse pas le résultat, la zone bat
   ensuite au tempo trouvé pour le vérifier, et « ÷ 2 » / « × 2 » corrigent un temps sur deux.
+- **⏱ Temps restant du set** (`SetTime.kt`) : chaque titre peut avoir une durée (bouton ⏱ de la setlist, « Suivant » passe au titre d'après ; ou appui long
+  sur un titre, ou ⋮ dans la bibliothèque). Le bouton ⏱ montre le total ; « + 2 titres » : il reste des titres sans durée. En lecture d'une setlist, le coin en haut à
+  droite montre le temps restant du set et du titre (« titre +0:20 » : dépassé). Le chrono part d'un appui dessus ou à la première page tournée ; appui : pause,
+  appui long : remise à zéro. Chaque titre garde son temps déjà joué si l'on revient en arrière. À masquer dans Réglages › Scène.
+  Clés `time_song_<titre>` (secondes, sauvegardée avec la bibliothèque) et `reader_set_time`.
+- **🎸 Accordage et pédale Drop** (`Tuning.kt`) : pour chaque titre, l'accordage de la guitare (tout prêt ou corde par corde) et les demi-tons de la
+  pédale Drop. Réglage : appui long dans le lecteur, ⋮ de la bibliothèque ou appui long dans une setlist. Sans réglage : accordage standard, pédale éteinte.
+  À l'arrivée sur un titre, une grande alerte orange dit ce qu'il faut changer par rapport au titre quitté (retour au standard et pédale à éteindre compris) ;
+  elle se réduit au bout de 20 s ou d'un appui. La dernière page du titre d'avant l'annonce déjà. Même accordage : simple rappel. « Garder l'accordage
+  d'avant » pour une pause ou un titre sans guitare (d'office pour les pages d'ambiance). Clé `tuning_<titre>`, sauvegardée avec la bibliothèque.
 - **Mode concert** (Réglages › Scène) : luminosité au maximum et/ou « Ne pas déranger » pendant la lecture
   (autorisation Android demandée une fois ; le mode d'avant est rétabli en sortant).
 - **Accueil** : bouton « ▶ Ce soir / date : setlist » qui lance la setlist du prochain concert ; rappel de sauvegarde
@@ -79,6 +89,17 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
 - Clés : `reader_crop`, `reader_two_pages`, `reader_next_title`, `reader_max_brightness`, `reader_dnd`,
   `reader_rehearsal_s` (préférences `settings`, sauvegardées) ; reprise et date de sauvegarde dans les
   préférences `local` (propres à l'appareil, non sauvegardées). Code : `Stage.kt`.
+
+## Contrôle avant concert (`CheckActivity.kt`, `PreCheck.kt`, `Pedal.kt`)
+
+Un écran qui dit en vert ou en rouge ce qui est prêt, avec un bouton pour réparer. Ouvert depuis l'accueil (à côté de « ▶ Ce soir »),
+une setlist (« Contrôle ») ou « Plus ». Par défaut : la setlist du prochain concert. Gris : pas utilisé, ne compte pas.
+- **Boîtier lumière** : répond-il à l'adresse réglée (ArtPoll, page web ou écho) ; envoi désactivé alors que des titres ont des lumières ;
+  adresses DMX qui se chevauchent. Les projecteurs ne répondent jamais : « Allumer 3 secondes » les montre.
+- **Télé** : 10 questions, même exigence que « Vérifier la liaison » ; si elle a changé d'adresse, elle est recherchée et retenue.
+- **Pédale** : connectée, pile si elle la donne (Android 12), et essai en appuyant dessus.
+- **Batterie** : rouge sous 50 % (20 % si branchée) ou en économie d'énergie.
+- **Fichiers** : chaque page de la setlist s'ouvre ; lumières ou images du public supprimées.
 
 ## Pédale Bluetooth
 
@@ -313,6 +334,10 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   son style (clé `dmx_style_<titre>` : ballade, rock, blues, pop, solo, final ; choix dans `LightsPack.BY_STYLE`), jamais deux fois la même à la
   suite. Rien que pour la setlist ; en sortant, « Appliquer à la bibliothèque » au choix. Atelier › Réglages › « Utiliser sur un titre » : pose la
   création sur un titre (setlist ou bibliothèque) ou à partir d'une page.
+- (v11.0) **Réglages de l'effet musique** dans l'atelier (onglet Effets, visibles avec « Musique »), LED par LED : **Sensibilité** (l'ancienne
+  « Vitesse » : plus ou moins de lumière pour un même son), **Seuil** (les sons en dessous ne comptent pas), **Retombée** (temps pour s'éteindre
+  après un coup) et niveau du micro en direct, même sans lumières. Enregistrés avec l'ambiance (`mic`, `ledmic` = [seuil, retombée]) ;
+  absents, l'effet est celui d'avant.
 - (v10.4) **Atelier : ↶ ↷ et onglet « Outils »** (`WorkshopTools`) : copier / coller des LED d'un appareil à l'autre, miroir gauche-droite,
   dégradé entre deux couleurs (LED choisies, sinon tout le montage), variantes (autre couleur, plus doux, plus vif, plus lent, plus rapide) qui
   font une nouvelle création sans toucher à l'originale. L'historique (60 étapes) est oublié en fermant l'écran.
@@ -342,7 +367,9 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   enregistré comme ambiance « à la suite » (et réouvrable pour la retoucher).
 - (v8.4) **Motif « à la suite »** (`chain`) : le LED par LED continue d'un appareil au suivant (barre de 6 puis 2 PAR = 8 LED).
   **🥁 Tempo par titre** (`dmx_bpm_<id>`, BPM ou tap ; aussi par le menu ⋮ de la bibliothèque et l'appui long d'une setlist) : clignotement, flash, respiration et chenillard calés sur le temps.
-  **⬛ Noir** toujours visible en bas du lecteur (réappui = retour à la lumière d'avant).
+  **⬛ Noir** toujours visible en bas du lecteur (réappui = retour à la lumière d'avant). Il a sa place à gauche, hors du
+  défilement des effets, et devient « 💡 Rallumer ». Il rend l'effet, le mode musique des barres et l'enchaînement (là où il
+  en serait) qu'il a coupés ; page tournée entre-temps : la lumière de la nouvelle page. « Éteint » dans la barre fait pareil.
 - (v8.3) **⏱ Durées du clignotement** : temps allumé / éteint en millisecondes pour le clignotement et le flash
   (`on_ms` / `off_ms`), sinon d'après la vitesse comme avant.
 - (v8.2) **🎵 Suit la musique** : effet d'ambiance réglé par le micro de la tablette (`Sound`, gain automatique, rien

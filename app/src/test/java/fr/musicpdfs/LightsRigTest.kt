@@ -201,14 +201,26 @@ class LightsRigTest {
         } finally { Sound.available = false; Sound.level = 0f }
     }
 
+    /** Bruit de fond, un coup de caisse claire, puis [after] s de bruit : niveau selon le seuil et la retombée. */
+    private fun afterHit(after: Double, gate: Int = 0, fall: Int = Sound.FALL): Double {
+        var st = doubleArrayOf(0.0, 0.0, 0.0); var lv = FloatArray((Sound.MAX_GATE + 1) * Sound.MAX_FALL)
+        fun hear(rms: Double) { st = Sound.measure(rms, st[0], st[1], 0.02); lv = Sound.next(lv, st[2], 0.02) }
+        repeat(100) { hear(100.0) }
+        hear(5000.0); repeat(Math.round(after / 0.02).toInt()) { hear(100.0) }
+        return lv[gate * Sound.MAX_FALL + fall - 1].toDouble()
+    }
+
     @Test fun soundEnvelopeJumpsThenFalls() {
-        var st = doubleArrayOf(0.0, 0.0, 0.0)
-        repeat(100) { st = Sound.step(100.0, st[0], st[1], st[2], 0.02) }   // bruit de fond
-        assertTrue(st[2] < 0.05)
-        st = Sound.step(5000.0, st[0], st[1], st[2], 0.02)                    // coup de caisse claire
-        assertTrue(st[2] > 0.9)
-        repeat(25) { st = Sound.step(100.0, st[0], st[1], st[2], 0.02) }     // 0,5 s après
-        assertTrue(st[2] < 0.1)
+        assertTrue(afterHit(0.0) > 0.9); assertTrue(afterHit(0.5) < 0.1)
+        assertTrue(afterHit(0.1, fall = 1) < afterHit(0.1)); assertTrue(afterHit(0.5, fall = 10) > 0.6)   // sèche, longue
+        assertTrue(afterHit(0.0, gate = 9) > 0.9)                                                         // un gros coup passe tous les seuils
+        assertEquals(afterHit(0.2), afterHit(0.2, gate = 5), 0.05)                                        // le seuil ne raccourcit pas la retombée
+    }
+
+    @Test fun smallSoundsStayUnderTheGate() {
+        val lv = Sound.next(FloatArray(100), 0.45, 0.02)
+        assertEquals(0.45f, lv[Sound.FALL - 1], 0.001f); assertTrue(lv[10 + Sound.FALL - 1] > 0f)
+        assertEquals(0f, lv[50 + Sound.FALL - 1], 0f)
     }
 
     @Test fun blinkWithChosenMilliseconds() {

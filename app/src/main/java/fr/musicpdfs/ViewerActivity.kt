@@ -82,6 +82,12 @@ class ViewerActivity : Activity() {
     private lateinit var fxBar: LinearLayout
     private var fxActive: String? = null
     private var fxBefore: String? = null
+    /** « ⬛ Noir » : à part des autres boutons, il ne défile pas avec eux. C'est l'effet [Lights.OFF] ; [fxUnder] : l'effet qu'il a coupé. */
+    private lateinit var blackButton: TextView
+    private var fxUnder: String? = null
+    /** Ce qui jouait au moment du noir, et depuis quand : un enchaînement reprend là où il en serait, pas au début. */
+    private var blackFrom: Pair<String, Long>? = null
+    private val isBlack get() = fxActive == Lights.OFF
     private val dots = ArrayList<LinearLayout>()               // toutes les pastilles, tous onglets confondus
     /** Repère « 💡 Rouge à partir d'ici » sur les pages qui changent la lumière. */
     private lateinit var lightMark: TextView
@@ -95,10 +101,23 @@ class ViewerActivity : Activity() {
     private lateinit var tempoBadge: TempoBadge
     private var tempoPage = -1
     private val hideTempo = Runnable { tempoBadge.close() }
+    /** Accordage et pédale Drop : grande alerte en abordant un titre, puis petit rappel en bas à droite. */
+    private lateinit var tuneCard: TextView
+    private lateinit var tunePill: TextView
+    private var tuneSong = -1                                  // titre abordé, et la page par laquelle on y est entré
+    private var tuneEntry = -1
+    private var tunePage = -1
+    private var tuneFrom = Tuning.State()                      // état de la guitare avant ce titre, puis pendant
+    private var tuneNow = Tuning.State()
+    private val foldTuning = Runnable { foldTuning() }
     private lateinit var info: TextView
     private val hideInfo = Runnable { info.animate().alpha(0f).setDuration(400) }
     /** Bandeau « Suivant : … » sur la dernière page d'un titre. */
     private lateinit var nextInfo: TextView
+    /** Temps restant du set (setlist dont les titres ont une durée) ; null : rien à afficher. */
+    private lateinit var timeView: SetTimeView
+    private var setClock: SetClock? = null
+    private val timeTick = object : Runnable { override fun run() = refreshTime() }
     /** Première page de chaque titre (index global). */
     private val songFirst = ArrayList<Int>()
 
@@ -179,9 +198,34 @@ class ViewerActivity : Activity() {
             addView(info, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                 bottomMargin = dp(12)
             })
-            addView(nextInfo, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+            timeView = SetTimeView(context).apply {
+                setOnClickListener { toggleTime() }
+                setOnLongClickListener { resetTime(); true }
+                isFocusable = false // la pédale tourne toujours les pages
+            }
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.END
+                addView(timeView, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(6) })
+                addView(nextInfo, LinearLayout.LayoutParams(-2, -2))
+                topRight = this
+            }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
                 topMargin = dp(8); rightMargin = dp(8)
             })
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post { placeTopRight() } }
+        }
+        tuneCard = TextView(this).apply {
+            setTextColor(Color.BLACK); textSize = if (isPhone) 20f else 26f; typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = roundRect(Tuning.ORANGE, Color.WHITE, 16, 3)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            visibility = View.GONE
+            setOnClickListener { foldTuning() }
+        }
+        tunePill = TextView(this).apply {
+            textSize = 14f; typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            visibility = View.GONE
+            setOnClickListener { openTuning() }
         }
         tempoBadge = TempoBadge(this)
         root.addView(tempoBadge, FrameLayout.LayoutParams(-1, -1))
@@ -211,7 +255,12 @@ class ViewerActivity : Activity() {
             setPadding(dp(6), dp(4), dp(6), dp(4))
             visibility = View.GONE
         }
-        root.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(fxBar) },
+        blackButton = fxButton("⬛ Noir") { toggleFx(Lights.OFF) }.apply { visibility = View.GONE }
+        root.addView(LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(blackButton, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(10) })
+            addView(android.widget.HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(fxBar) })
+        },
             FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(8) })
         lightMark = TextView(this).apply {
             setTextColor(Color.WHITE); textSize = 13f
@@ -224,6 +273,8 @@ class ViewerActivity : Activity() {
             setOnLongClickListener { removePageLight(); true }
         }
         root.addView(lightMark, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { leftMargin = dp(10); topMargin = dp(10) })
+        root.addView(tunePill, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply { rightMargin = dp(8); leftMargin = dp(8); bottomMargin = dp(52) })
+        root.addView(tuneCard, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(64); leftMargin = dp(12); rightMargin = dp(12) })
         nav = buildNavPanel()
         root.addView(nav, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
@@ -282,6 +333,8 @@ class ViewerActivity : Activity() {
                 songsShown.forEachIndexed { i, s -> AmbiancePages.of(s).let { if (it.isNotEmpty()) ambiances[i] = it } }
                 spreads = AmbiancePages.spreadStarts(pages.mapIndexed { i, r -> i == 0 || pages[i - 1].song != r.song }, pages.map { isAmbiance(it) })
                 if (pages.isEmpty()) { toast("Aucune page à afficher."); finish(); return@post }
+                if (setlistId != null && resumeKey == "setlist_$setlistId" && Stage.showTime(this))
+                    setClock = SetClock(songsShown.map { if (AmbiancePages.isAmbiance(it)) -1 else SetTime.secs(this, it) }).takeIf { it.useful }
                 // Lecture depuis un titre de la setlist : les titres d'avant restent accessibles
                 val startLoaded = loadedFrom.indexOfFirst { it >= startSong }
                 val start = songFirst.getOrNull(startLoaded)?.takeIf { it >= 0 } ?: 0
@@ -341,6 +394,8 @@ class ViewerActivity : Activity() {
 
     private fun next() {
         if (pages.isEmpty()) return
+        // mains prises : le chrono part tout seul à la première page tournée
+        if (!rehearsing) setClock?.let { if (!it.started) it.start(android.os.SystemClock.elapsedRealtime()) }
         val e = spreadEnd(current)
         if (e < pages.size - 1) show(e + 1) else flashInfo("Fin de la setlist")
     }
@@ -368,6 +423,8 @@ class ViewerActivity : Activity() {
         if (current != tempoPage) refreshTempo()
 
         val ref = pages[current]
+        setClock?.move(ref.song, android.os.SystemClock.elapsedRealtime())
+        refreshTime()
         val songPages = pages.count { it.song == ref.song }
         val pageInfo = when {
             songPages <= 1 -> ""
@@ -375,13 +432,77 @@ class ViewerActivity : Activity() {
             else -> "  •  page ${ref.page + 1}/$songPages"
         }
         flashInfo("${ref.song + 1}/${titles.size}  •  ${titles[ref.song]}$pageInfo")
-        // Dernière page d'un titre : on annonce le suivant
-        val nextSong = pages.getOrNull(e + 1)?.song
-        if (Stage.showNext(this) && nextSong != null && nextSong != pages[e].song) {
-            nextInfo.text = "▶ Suivant : ${nextSong + 1}. ${titles[nextSong]}"
-            nextInfo.visibility = View.VISIBLE
-        } else nextInfo.visibility = View.GONE
+        refreshTuning()
+        refreshNext()
         Stage.saveResume(this, resumeKey, songsShown[ref.song].id, ref.page, ref.song)
+    }
+
+    /** Dernière page d'un titre : on annonce le suivant, et ce qu'il faudra changer sur la guitare et la pédale. */
+    private fun refreshNext() {
+        val e = spreadEnd(current)
+        val nextSong = pages.getOrNull(e + 1)?.song?.takeIf { it != pages[e].song }
+        val title = if (nextSong != null && Stage.showNext(this)) "▶ Suivant : ${nextSong + 1}. ${titles[nextSong]}" else null
+        // une page d'ambiance ou une pause ne demande rien : on regarde le prochain titre à jouer
+        val todo = if (nextSong == null) emptyList() else
+            (nextSong until songsShown.size).firstNotNullOfOrNull { Tuning.of(songsShown[it]) }?.let { Tuning.changes(tuneNow, it) } ?: emptyList()
+        nextInfo.maxLines = if (todo.isEmpty()) 1 else 10
+        nextInfo.maxWidth = resources.displayMetrics.widthPixels * (if (todo.isEmpty()) 5 else 7) / 10
+        nextInfo.background = if (todo.isEmpty()) roundRect(0xC0000000.toInt(), 0x99E53935.toInt(), 10, 1) else roundRect(0xF0000000.toInt(), Tuning.ORANGE, 10, 2)
+        nextInfo.text = android.text.SpannableStringBuilder(title ?: "").apply {
+            if (todo.isEmpty()) return@apply
+            if (isNotEmpty()) append("\n")
+            val st = length
+            append("⚠ Avant le prochain titre :\n").append(todo.joinToString("\n"))
+            setSpan(android.text.style.ForegroundColorSpan(Tuning.ORANGE), st, length, 0)
+            setSpan(android.text.style.StyleSpan(Typeface.BOLD), st, length, 0)
+        }
+        nextInfo.visibility = if (nextInfo.text.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    // ---------- Accordage et pédale Drop ----------
+
+    /**
+     * Alerte en abordant un titre qui demande un autre accordage que celui d'où l'on vient (titre quitté, même après un saut ;
+     * au lancement, les titres d'avant dans la setlist). Elle reste 20 s, puis se réduit ; tourner la page l'enlève.
+     * [edited] : l'accordage vient d'être changé, l'alerte est recalculée.
+     */
+    private fun refreshTuning(edited: Boolean = false) {
+        if (current == tunePage && !edited) return // page redessinée
+        tunePage = current
+        val i = pages[current].song
+        if (i != tuneSong) {
+            tuneFrom = if (tuneSong < 0) Tuning.after(songsShown.take(i)) else tuneNow
+            tuneSong = i; tuneEntry = current
+        }
+        val wanted = Tuning.of(songsShown[i])
+        tuneNow = wanted ?: tuneFrom
+        main.removeCallbacks(foldTuning)
+        tuneCard.visibility = View.GONE; tunePill.visibility = View.GONE
+        if (wanted == null || (current != tuneEntry && current != songFirst[i])) return
+        val todo = Tuning.changes(tuneFrom, tuneNow)
+        if (todo.isEmpty() && tuneNow.isDefault) return
+        tuneCard.text = Glyphs.of(this, "⚠ AVANT DE JOUER\n" + todo.joinToString("\n"), mono = true)
+        tunePill.text = Glyphs.of(this, "🎸 " + Tuning.label(tuneNow), mono = true)
+        tunePill.setTextColor(if (todo.isEmpty()) Tuning.ORANGE else Color.BLACK)
+        tunePill.background = if (todo.isEmpty()) roundRect(0xD0000000.toInt(), Tuning.ORANGE, 14, 1) else roundRect(Tuning.ORANGE, Color.WHITE, 14, 1)
+        if (todo.isEmpty()) tunePill.visibility = View.VISIBLE else openTuning()
+    }
+
+    private fun openTuning() {
+        if (Tuning.changes(tuneFrom, tuneNow).isEmpty()) return // rien à changer : le rappel dit tout
+        tunePill.visibility = View.GONE; tuneCard.visibility = View.VISIBLE
+        main.removeCallbacks(foldTuning); main.postDelayed(foldTuning, 20_000)
+    }
+
+    private fun foldTuning() {
+        main.removeCallbacks(foldTuning)
+        tuneCard.visibility = View.GONE; tunePill.visibility = View.VISIBLE
+    }
+
+    private fun tuningDialog() {
+        val song = pages.getOrNull(current)?.let { songsShown.getOrNull(it.song) } ?: return
+        closeNav()
+        Tuning.edit(this, song) { refreshTuning(edited = true); refreshNext() }
     }
 
     private val pending = HashSet<Int>()
@@ -497,16 +618,8 @@ class ViewerActivity : Activity() {
 
     // ---------- Pédale Bluetooth / clavier ----------
 
-    private fun isNextKey(code: Int) = code == KeyEvent.KEYCODE_PAGE_DOWN ||
-        code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_DOWN ||
-        code == KeyEvent.KEYCODE_SPACE || code == KeyEvent.KEYCODE_ENTER ||
-        code == KeyEvent.KEYCODE_NUMPAD_ENTER || code == KeyEvent.KEYCODE_DPAD_CENTER ||
-        code == KeyEvent.KEYCODE_MEDIA_NEXT || code == KeyEvent.KEYCODE_VOLUME_DOWN
-
-    private fun isPrevKey(code: Int) = code == KeyEvent.KEYCODE_PAGE_UP ||
-        code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_UP ||
-        code == KeyEvent.KEYCODE_MEDIA_PREVIOUS || code == KeyEvent.KEYCODE_VOLUME_UP ||
-        code == KeyEvent.KEYCODE_DEL
+    private fun isNextKey(code: Int) = Pedal.isNext(code)
+    private fun isPrevKey(code: Int) = Pedal.isPrev(code)
 
     /** Touches de la pédale qui ne servent jamais à écrire (utilisables même menu ouvert). */
     private fun isPedalOnly(code: Int) = code == KeyEvent.KEYCODE_PAGE_DOWN || code == KeyEvent.KEYCODE_PAGE_UP ||
@@ -639,10 +752,11 @@ class ViewerActivity : Activity() {
         val song = ref?.let { songsShown.getOrNull(it.song) }
         val mark = song?.let { PageTempo.of(it)[ref.page] }
         val bpm = if (mark == null) 0 else PageTempo.bpm(this, song, mark)
-        if (mark == null || bpm <= 0) { tempoBadge.close(); return }
+        if (mark == null || bpm <= 0) { tempoBadge.close(); placeTempo(); return }
         // au même tempo que les lumières : elles et la pastille tombent ensemble
         tempoBadge.open(bpm, if (origin >= 0) origin else if (Lights.enabled(this) && Lights.Output.bpm == bpm) Lights.Output.beatOrigin
             else android.os.SystemClock.elapsedRealtime())
+        placeTempo()
         if (mark.secs != PageTempo.ALWAYS) main.postDelayed(hideTempo, mark.secs * 1000L)
     }
 
@@ -650,7 +764,14 @@ class ViewerActivity : Activity() {
     private fun placeTempo() {
         val fx = fxBar.visibility == View.VISIBLE
         val handle = dotsBox.visibility == View.VISIBLE && Lights.dotsMode(this) == Lights.DOTS_BOTTOM
-        tempoBadge.bottomInset = dp((if (fx) 66 else 52) + if (handle) 44 else 0).toFloat()
+        // le nom du titre et les messages passent au-dessus des boutons d'effet, qui les cachaient
+        val infoAt = if (!fx) 12 else if (handle) 108 else 58
+        info.layoutParams = (info.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = dp(infoAt) }
+        val inset = dp(if (fx) infoAt + 40 else if (handle) 96 else 52)
+        tempoBadge.bottomInset = inset.toFloat()
+        tunePill.layoutParams = (tunePill.layoutParams as FrameLayout.LayoutParams).apply {
+            bottomMargin = inset + tempoBadge.boxHeight().let { if (it > 0) it.toInt() + dp(8) else 0 } // au-dessus du tempo
+        }
     }
 
     private fun pageTempoDialog() {
@@ -658,6 +779,50 @@ class ViewerActivity : Activity() {
         val song = songsShown.getOrNull(ref.song) ?: return
         closeNav()
         PageTempo.edit(this, song, ref.page) { refreshTempo(it) }
+    }
+
+    // ---------- Temps restant du set ----------
+
+    /** Coin en haut à droite : temps restant, puis titre suivant. */
+    private lateinit var topRight: LinearLayout
+
+    private fun refreshTime() {
+        main.removeCallbacks(timeTick)
+        val c = setClock ?: return
+        val now = android.os.SystemClock.elapsedRealtime()
+        timeView.show(c, now)
+        timeView.visibility = View.VISIBLE
+        // au prochain changement de seconde (titre sans durée : rien ne bouge)
+        val left = c.titleLeft(now)
+        if (c.running && tvVisible && left != null) main.postDelayed(timeTick, left.mod(1000L).let { if (it == 0L) 1000L else it })
+    }
+
+    private fun toggleTime() {
+        val c = setClock ?: return
+        if (touchLocked) { flashInfo("🔒 Tactile verrouillé : gardez le doigt appuyé 2 s sur la page pour déverrouiller"); return }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (c.running) c.pause(now) else c.start(now)
+        flashInfo(if (c.running) "⏱ Chrono du set en marche" else "⏱ Chrono en pause (appui : reprendre, appui long : remettre à zéro)")
+        refreshTime()
+    }
+
+    private fun resetTime() {
+        if (touchLocked) return
+        setClock?.reset()
+        flashInfo("⏱ Chrono remis à zéro : il repart d'un appui, ou à la prochaine page tournée")
+        refreshTime()
+    }
+
+    /** Barre des lumières ouverte en haut : le coin passe dessous. */
+    private fun placeTopRight() {
+        val open = dotsBox.visibility == View.VISIBLE && dotsPanel.visibility == View.VISIBLE && Lights.dotsMode(this) != Lights.DOTS_BOTTOM
+        val top = if (open) dotsBox.top + dotsPanel.bottom + dp(4) else dp(8)
+        val lp = topRight.layoutParams as FrameLayout.LayoutParams
+        if (lp.topMargin != top) { lp.topMargin = top; topRight.layoutParams = lp }
+        // l'alerte d'accordage passe sous le chrono et l'annonce du titre suivant
+        val under = if (timeView.visibility == View.VISIBLE || nextInfo.visibility == View.VISIBLE) top + topRight.height + dp(8) else 0
+        val card = tuneCard.layoutParams as FrameLayout.LayoutParams
+        maxOf(dp(64), under).let { if (card.topMargin != it) { card.topMargin = it; tuneCard.layoutParams = card } }
     }
 
     // ---------- Reprise ----------
@@ -674,7 +839,7 @@ class ViewerActivity : Activity() {
         val ago = when { mins < 1 -> "à l'instant"; mins < 60 -> "il y a $mins min"; else -> "il y a ${mins / 60} h" }
         val dlg = AlertDialog.Builder(this).setTitle("Reprendre la lecture ?")
             .setMessage("Arrêtée $ago à « ${titles[songIndex]} », page ${pages[target].page + 1}.")
-            .setPositiveButton("Reprendre") { _, _ -> show(target) }
+            .setPositiveButton("Reprendre") { _, _ -> tuneSong = -1; show(target) } // accordage : comme après les titres d'avant
             .setNegativeButton("Depuis le début", null)
             .create()
         // La pédale ferme la question (on reste au début) sans cliquer un bouton par erreur
@@ -806,6 +971,9 @@ class ViewerActivity : Activity() {
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Lumières (ambiances DMX / Art-Net)
         panel.addView(actionButton("💡  Lumières (ambiance de cette page)…") { lightsDialog() }.apply { minHeight = dp(44) },
+            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        // Accordage de la guitare et pédale Drop du titre
+        panel.addView(actionButton("🎸  Accordage et pédale Drop de ce titre…") { tuningDialog() }.apply { minHeight = dp(44) },
             LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         // Tempo affiché sur la page / répétition à blanc
         panel.addView(LinearLayout(this).apply {
@@ -946,6 +1114,7 @@ class ViewerActivity : Activity() {
     override fun onStart() {
         super.onStart()
         tvVisible = true
+        refreshTime()
         if (Tv.enabled(this)) Tv.keepWifiAwake(this, true)
         projector.start()
     }
@@ -957,6 +1126,8 @@ class ViewerActivity : Activity() {
         refreshProjection()
         lightConfigs.clear()
         refreshLights()
+        // une ambiance essayée dans un autre écran ne rallume pas pendant le noir (ni ne remplace l'effet en cours)
+        fxActive?.let { Lights.play(this, it, instant = true) }
         buildDots()
     }
 
@@ -964,6 +1135,7 @@ class ViewerActivity : Activity() {
         super.onStop()
         projector.stop()
         tvVisible = false
+        main.removeCallbacks(timeTick)
         Tv.keepWifiAwake(this, false)
         if (Tv.enabled(this)) Tv.client(this).show(null)
     }
@@ -1214,40 +1386,39 @@ class ViewerActivity : Activity() {
     /** Boutons d'effet de la setlist (ou de la bibliothèque), toujours visibles en bas. */
     private fun buildFxBar() {
         fxBar.removeAllViews()
-        if (!Lights.enabled(this)) { fxBar.visibility = View.GONE; return }
-        // « ⬛ Noir » toujours là, en premier : tout éteindre d'un appui, réappui pour rallumer comme avant
-        val ids = listOf(Lights.OFF) + Lights.fxButtons(this, setlistId).filter { it != Lights.OFF }
-        // « 🤖 Auto » : laisser la main aux barres qui ont leur mode musique (toutes, ou une par une)
-        if (Lights.hasAutoDevice(this)) fxBar.addView(TextView(this).apply {
-            tag = AUTO_TAG
-            text = "🤖 Auto"
-            setTextColor(Color.WHITE); textSize = if (isPhone) 13f else 15f
-            setTypeface(null, android.graphics.Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(dp(14), dp(10), dp(14), dp(10))
-            setOnClickListener { chooseAuto() }
-        }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4); rightMargin = dp(4) })
-        for (id in ids) {
-            fxBar.addView(TextView(this).apply {
-                tag = id
-                text = if (id == Lights.OFF) "⬛ Noir" else "⚡ " + Lights.sceneLabel(context, id).removePrefix("🔁 ").removePrefix("🎛 ")
-                setTextColor(Color.WHITE); textSize = if (isPhone) 13f else 15f
-                setTypeface(null, android.graphics.Typeface.BOLD)
-                gravity = Gravity.CENTER
-                setPadding(dp(14), dp(10), dp(14), dp(10))
-                setOnClickListener { toggleFx(id) }
-                setOnLongClickListener { chooseFxButtons(); true }
-            }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4); rightMargin = dp(4) })
+        if (!Lights.enabled(this)) { fxBar.visibility = View.GONE; blackButton.visibility = View.GONE; fxActive = null; fxBefore = null; fxUnder = null; return }
+        fun add(key: String, label: String, click: () -> Unit) = fxButton(label, click).also {
+            it.tag = key
+            fxBar.addView(it, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4); rightMargin = dp(4) })
         }
+        // « 🤖 Auto » : laisser la main aux barres qui ont leur mode musique (toutes, ou une par une)
+        if (Lights.hasAutoDevice(this)) add(AUTO_TAG, "🤖 Auto") { chooseAuto() }
+        for (id in Lights.fxButtons(this, setlistId).filter { it != Lights.OFF })
+            add(id, "⚡ " + Lights.sceneLabel(this, id).removePrefix("🔁 ").removePrefix("🎛 ")) { toggleFx(id) }
+                .setOnLongClickListener { chooseFxButtons(); true }
+        // « ⬛ Noir » toujours là : tout éteindre d'un appui, réappui pour rallumer comme avant
+        blackButton.visibility = View.VISIBLE
         fxBar.visibility = View.VISIBLE
         paintFxBar()
     }
 
+    private fun fxButton(label: String, click: () -> Unit) = TextView(this).apply {
+        text = label
+        setTextColor(Color.WHITE); textSize = if (isPhone) 13f else 15f
+        setTypeface(null, android.graphics.Typeface.BOLD)
+        gravity = Gravity.CENTER
+        setPadding(dp(14), dp(10), dp(14), dp(10))
+        setOnClickListener { click() }
+    }
+
     private fun paintFxBar() {
+        fun bg(on: Boolean) = roundRect(if (on) RED else 0xCC1A1A1A.toInt(), if (on) Color.WHITE else 0xFF777777.toInt(), 20, if (on) 3 else 1)
+        blackButton.text = if (isBlack) "💡 Rallumer" else "⬛ Noir"
+        blackButton.background = bg(isBlack)
         for (i in 0 until fxBar.childCount) {
             val v = fxBar.getChildAt(i)
-            val on = if (v.tag == AUTO_TAG) Lights.autoAll || Lights.autoDevices.isNotEmpty() else v.tag == fxActive
-            v.background = roundRect(if (on) RED else 0xCC1A1A1A.toInt(), if (on) Color.WHITE else 0xFF777777.toInt(), 20, if (on) 3 else 1)
+            val on = if (v.tag == AUTO_TAG) !isBlack && (Lights.autoAll || Lights.autoDevices.isNotEmpty()) else v.tag == fxActive
+            v.background = bg(on)
         }
     }
 
@@ -1258,6 +1429,7 @@ class ViewerActivity : Activity() {
      * plusieurs = on coche celles qui se débrouillent seules. Les autres appareils gardent l'ambiance en cours.
      */
     private fun chooseAuto() {
+        if (isBlack) { flashInfo("⬛ Noir en cours : touchez « 💡 Rallumer » d'abord."); return }
         val devs = Lights.devices(this).filter { it.hasAuto }
         if (devs.size <= 1) {
             val on = !(Lights.autoAll || Lights.autoDevices.isNotEmpty())
@@ -1280,22 +1452,29 @@ class ViewerActivity : Activity() {
             .show()
     }
 
-    /** Appui : l'effet passe par-dessus ce qui joue. Réappui : retour à la lumière d'avant (ou à celle de la page, si elle a changé). */
+    /**
+     * Appui : l'effet passe par-dessus ce qui joue. Réappui : retour à la lumière d'avant (ou à celle de la page, si elle a changé).
+     * « Noir » passe aussi par-dessus un effet, qu'il rend au réappui. Il éteint même les barres laissées en mode musique
+     * (voir [Lights.render]) sans oublier qu'elles l'étaient : elles le retrouvent en rallumant.
+     */
     private fun toggleFx(id: String) {
+        if (!Lights.enabled(this)) return
+        // toujours sans fondu
         if (fxActive == id) {
-            fxActive = null
-            val back = fxBefore
-            fxBefore = null
-            // boutons d'effet et Noir : tout de suite, sans fondu
-            if (back != null) Lights.play(this, back, instant = true)
+            val under = fxUnder
+            fxUnder = null
+            val back = under ?: fxBefore
+            fxActive = under
+            if (under == null) fxBefore = null
+            if (back != null) Lights.play(this, back, instant = true, since = blackFrom?.takeIf { id == Lights.OFF && it.first == back }?.second)
             flashInfo("💡 Retour : " + (back?.let { Lights.sceneLabel(this, it) } ?: "lumière d'avant"))
         } else {
             if (fxActive == null) fxBefore = Lights.Output.currentId ?: lightAuto
-            // Noir : tout s'éteint, y compris les barres laissées en mode musique
-            if (id == Lights.OFF && (Lights.autoAll || Lights.autoDevices.isNotEmpty())) Lights.setAuto(this, false)
+            fxUnder = if (id == Lights.OFF) fxActive else null
+            if (id == Lights.OFF) blackFrom = Lights.Output.currentId?.let { it to Lights.Output.startedAt }
             fxActive = id
             Lights.play(this, id, instant = true)
-            flashInfo("⚡ " + Lights.sceneLabel(this, id) + "  (réappui pour revenir)")
+            flashInfo(if (id == Lights.OFF) "⬛ Noir  (réappui pour rallumer)" else "⚡ " + Lights.sceneLabel(this, id) + "  (réappui pour revenir)")
         }
         paintFxBar()
         highlightDots()
@@ -1304,8 +1483,8 @@ class ViewerActivity : Activity() {
     /** Choisir les boutons d'effet (pour cette setlist, ou pour la lecture depuis la bibliothèque). */
     private fun chooseFxButtons() {
         val items = Lights.scenes(this).map { it.id to it.name } + Lights.scenarios(this).map { it.id to "🎛 " + it.name } +
-            Lights.sequences(this).map { it.id to "🔁 " + it.name } + (Lights.OFF to "Éteint (noir)")
-        val cur = Lights.fxButtons(this, setlistId).toMutableList()
+            Lights.sequences(this).map { it.id to "🔁 " + it.name }
+        val cur = Lights.fxButtons(this, setlistId).filter { it != Lights.OFF } // « Noir » a son bouton à lui
         val checked = BooleanArray(items.size) { items[it].first in cur }
         val where = setlistId?.let { "de « ${Store.setlist(it)?.name} »" } ?: "(lecture depuis la bibliothèque)"
         AlertDialog.Builder(this).setTitle("⚡ Boutons d'effet $where")
@@ -1315,7 +1494,9 @@ class ViewerActivity : Activity() {
                 val sel = items.indices.filter { checked[it] }.map { items[it].first }
                 val list = cur.filter { it in sel } + sel.filter { it !in cur }
                 Lights.setFxButtons(this, setlistId, list)
-                if (fxActive != null && fxActive !in list) toggleFx(fxActive!!)
+                // un effet qui n'a plus de bouton s'arrête ; le noir, lui, reste jusqu'à son réappui
+                if (fxUnder != null && fxUnder !in list) fxUnder = null
+                if (fxActive != null && !isBlack && fxActive !in list) toggleFx(fxActive!!)
                 buildFxBar()
                 immersive()
             }
@@ -1398,7 +1579,9 @@ class ViewerActivity : Activity() {
     /** Lance la lumière [id] d'un appui (en mode programmation : l'enregistre sur la page). */
     private fun tapLight(id: String) {
         if (lightProgram) { setPageLight(id); return }
-        if (fxActive != null) { fxActive = null; fxBefore = null; paintFxBar() }
+        // « Éteint » : comme « ⬛ Noir », pour pouvoir rallumer
+        if (id == Lights.OFF) { toggleFx(id); return }
+        if (fxActive != null) { fxActive = null; fxBefore = null; fxUnder = null; paintFxBar() }
         lightManual = true
         // enchaînement déjà en cours : un appui le relance du début (au moment où l'on commence à jouer)
         if (Lights.Output.currentId == id && Lights.isSequence(this, id)) {
@@ -1565,7 +1748,7 @@ class ViewerActivity : Activity() {
             add("⚡  Boutons d'effet en bas (" + (if (setlistId != null) "pour cette setlist" else "lecture depuis la bibliothèque") + ")…") { chooseFxButtons() }
             add("💡  Lumières de « ${song.title} » (toutes les pages)…") { closeNav(); Lights.openEditor(this, song, setlistId) }
         }
-        add("⏹  Éteindre les lumières maintenant") { lightManual = true; Lights.setAuto(this, false); Lights.play(this, Lights.OFF, instant = true); highlightDots(); paintFxBar() }
+        add("⏹  Éteindre les lumières maintenant") { if (!isBlack) toggleFx(Lights.OFF) }
         add("⚙  Réglages des lumières (boîtier, ambiances)…") { closeNav(); startActivity(Intent(this, LightsActivity::class.java)) }
         dlg = AlertDialog.Builder(this).setTitle("💡  Lumières")
             .setView(android.widget.ScrollView(this).apply { addView(box) })

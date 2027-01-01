@@ -134,11 +134,16 @@ class HomeActivity : Activity() {
         if (next != null) {
             val sl = Store.setlist(next.setlistId)!!
             val whenLabel = if (next.date == t) "Ce soir" else ContactsActivity.displayDate(next.date)
-            shortcuts.addView(actionButton("▶  $whenLabel : ${sl.name}", primary = true) { Stage.play(this, sl) }.apply {
+            val play = actionButton("▶  $whenLabel : ${sl.name}", primary = true) { Stage.play(this, sl) }.apply {
                 minimumHeight = 0; minHeight = d(if (compact) 40 else if (isPhone) 44 else 50); setPadding(d(8), d(4), d(8), d(4))
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, k * (if (isPhone) 17f else 20f))
                 maxLines = 2
                 helpTip("Lire la setlist du concert : " + Concerts.title(next))
+            }
+            shortcuts.addView(LinearLayout(this).apply {
+                addView(play, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(iconOnly(R.drawable.ic_checkup, "Contrôle avant concert", framed = true) { CheckActivity.open(this@HomeActivity, sl.id) },
+                    LinearLayout.LayoutParams(d(if (isPhone) 48 else 60), -1).apply { leftMargin = d(8) })
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = d(if (isPhone) 8 else 14) })
         }
         // 💾 Rappel de sauvegarde (plus de 30 jours)

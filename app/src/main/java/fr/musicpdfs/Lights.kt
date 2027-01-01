@@ -291,6 +291,14 @@ object Lights {
         val listens: Boolean get() = false
     }
 
+    /** Réglages de l'effet musique : [gate] = seuil (0 = tous les sons … 9 = les plus gros coups), [fall] = retombée (1 sèche … 10 longue). */
+    data class Mic(val gate: Int = 0, val fall: Int = Sound.FALL) {
+        fun toJson(): JSONArray = JSONArray().put(gate).put(fall)
+        companion object {
+            fun from(a: JSONArray?) = if (a == null) Mic() else Mic(a.optInt(0, 0).coerceIn(0, Sound.MAX_GATE), a.optInt(1, Sound.FALL).coerceIn(1, Sound.MAX_FALL))
+        }
+    }
+
     /**
      * Une ambiance : couleur (0..255), blanc, intensité (0..100 %), effet et vitesse (1 lent … 10 rapide).
      * [dot] : pastille dans le lecteur, pour la lancer d'un appui.
@@ -310,7 +318,9 @@ object Lights {
                 /** Vitesse propre à certaines LED du motif (rang → 1..10), choisie dans l'atelier ; sinon [speed]. */
                 var ledSpeed: Map<Int, Int> = emptyMap(),
                 /** Les appareils qui ont un mode musique (canal « auto ») se débrouillent seuls ; les autres suivent l'ambiance. */
-                var auto: Boolean = false) : Look {
+                var auto: Boolean = false,
+                /** Effet musique : seuil et retombée (la sensibilité est [speed]), et ceux propres à certaines LED du motif. */
+                var mic: Mic = Mic(), var ledMic: Map<Int, Mic> = emptyMap()) : Look {
         fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).put("r", r).put("g", g).put("b", b)
             .put("w", w).put("dim", dim).put("fx", effect).put("speed", speed).put("dot", dot)
             .apply { if (pattern.isNotEmpty()) put("pat", JSONArray().apply { pattern.forEach { put(it) } }) }
@@ -320,9 +330,13 @@ object Lights {
             .apply { if (pattern.isNotEmpty() && ledFx.isNotEmpty()) put("ledfx", JSONObject().apply { ledFx.forEach { (k, v) -> put(k.toString(), v) } }) }
             .apply { if (pattern.isNotEmpty() && ledSpeed.isNotEmpty()) put("ledspeed", JSONObject().apply { ledSpeed.forEach { (k, v) -> put(k.toString(), v) } }) }
             .apply { if (auto) put("auto", true) }
-        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot, pattern.toList(), still.toSet(), onMs, offMs, chain, ledFx.toMap(), ledSpeed.toMap(), auto)
+            .apply { if (mic != Mic()) put("mic", mic.toJson()) }
+            .apply { if (pattern.isNotEmpty() && ledMic.isNotEmpty()) put("ledmic", JSONObject().apply { ledMic.forEach { (k, v) -> put(k.toString(), v.toJson()) } }) }
+        fun copy() = Scene(id, name, r, g, b, w, dim, effect, speed, dot, pattern.toList(), still.toSet(), onMs, offMs, chain, ledFx.toMap(), ledSpeed.toMap(), auto, mic, ledMic.toMap())
         /** Vitesse de la LED de rang [k]. */
         fun speedAt(k: Int): Int = if (pattern.isEmpty()) speed else ledSpeed[k % pattern.size] ?: speed
+        /** Seuil et retombée de la LED de rang [k]. */
+        fun micAt(k: Int): Mic = if (pattern.isEmpty()) mic else ledMic[k % pattern.size] ?: mic
         /** Effet de la LED de rang [k] (dans le motif). */
         fun effectAt(k: Int): String {
             if (pattern.isEmpty()) return effect
@@ -354,7 +368,8 @@ object Lights {
                 o.optJSONObject("ledfx")?.let { j -> j.keys().asSequence().mapNotNull { key -> key.toIntOrNull()?.let { it to j.optString(key) } }
                     .filter { it.second in EFFECTS }.toMap() }.orEmpty(),
                 o.optJSONObject("ledspeed")?.let { j -> j.keys().asSequence().mapNotNull { key -> key.toIntOrNull()?.let { it to j.optInt(key, 5).coerceIn(1, 10) } }.toMap() }.orEmpty(),
-                o.optBoolean("auto", false))
+                o.optBoolean("auto", false), Mic.from(o.optJSONArray("mic")),
+                o.optJSONObject("ledmic")?.let { j -> j.keys().asSequence().mapNotNull { key -> key.toIntOrNull()?.let { it to Mic.from(j.optJSONArray(key)) } }.toMap() }.orEmpty())
         }
     }
 
@@ -966,11 +981,11 @@ object Lights {
     }
 
     /** Envoie l'ambiance [id] (rien pour « ne rien changer » ou si les lumières sont désactivées). */
-    /** [instant] : sans fondu (bouton Noir, extinction). */
-    fun play(ctx: Context, id: String?, instant: Boolean = false) {
+    /** [instant] : sans fondu (bouton Noir, extinction). [since] : reprise d'une ambiance commencée à cet instant (elapsedRealtime). */
+    fun play(ctx: Context, id: String?, instant: Boolean = false, since: Long? = null) {
         if (!enabled(ctx)) return
         val l = look(ctx, id) ?: return
-        Output.play(ctx, l, instant)
+        Output.play(ctx, l, instant, since)
     }
 
     // ---------- Calcul des valeurs DMX ----------
@@ -980,11 +995,10 @@ object Lights {
         return intArrayOf(android.graphics.Color.red(c), android.graphics.Color.green(c), android.graphics.Color.blue(c))
     }
 
-    /** Fréquence de l'effet (Hz) selon la vitesse 1..10. */
-    /** Niveau du micro selon la sensibilité ([speed] 1 = il faut que ça tape fort, 10 = réagit au moindre son). */
-    fun music(speed: Int): Float {
+    /** Lumière donnée par le micro, selon la sensibilité ([speed] 1 = peu de lumière, 10 = pleine lumière au moindre son qui compte) et [mic]. */
+    fun music(speed: Int, mic: Mic = Mic()): Float {
         val gain = 0.6f + (speed.coerceIn(1, 10) - 1) * 0.18f
-        return (Sound.level * gain).coerceIn(0f, 1f)
+        return (Sound.level(mic.gate, mic.fall) * gain).coerceIn(0f, 1f)
     }
 
     /**
@@ -1015,6 +1029,7 @@ object Lights {
         else -> hz(s.speed, 0.5f, 6f).let { Math.round(500 / it) to Math.round(500 / it) }
     }
 
+    /** Fréquence de l'effet (Hz) selon la vitesse 1..10. */
     private fun hz(speed: Int, slow: Float, fast: Float): Float {
         val t = (speed.coerceIn(1, 10) - 1) / 9f
         return (slow * Math.pow((fast / slow).toDouble(), t.toDouble())).toFloat()
@@ -1064,7 +1079,7 @@ object Lights {
             else if ((t * hz(sp, 2f, 16f)) % 1.0 >= 0.25) level = 0f
             FX_RAINBOW -> { rgb = hsv((t * hz(sp, 0.02f, 0.5f)).toFloat() + g.toFloat() / maxOf(total, 1) * 0.25f); white = 0 }
             // micro pas autorisé / indisponible : reste allumé fixe
-            FX_MUSIC -> if (Sound.available) level *= music(sp)
+            FX_MUSIC -> if (Sound.available) level *= music(sp, s.micAt(k))
         }
         return LedState(rgb, white, level)
     }
@@ -1166,8 +1181,8 @@ object Lights {
     /** Boîtier trouvé sur le réseau. */
     class Node(val ip: String, val name: String)
 
-    /** Cherche les boîtiers Art-Net du réseau pendant ~2 s (thread d'arrière-plan). */
-    fun discover(ctx: Context): List<Node> {
+    /** Cherche les boîtiers Art-Net du réseau pendant ~2 s (thread d'arrière-plan). [at] : adresse à interroger aussi directement. */
+    fun discover(ctx: Context, at: String? = null): List<Node> {
         val found = LinkedHashMap<String, Node>()
         var sock: DatagramSocket? = null
         try {
@@ -1175,13 +1190,15 @@ object Lights {
             sock.soTimeout = 300
             val poll = artPoll()
             val bcast = InetAddress.getByName("255.255.255.255")
-            val end = SystemClock.elapsedRealtime() + 2200
+            val direct = try { at?.let { InetAddress.getByName(it) }?.takeIf { it != bcast } } catch (e: Exception) { null }
+            val end = System.nanoTime() / 1_000_000 + 2200
             var nextPoll = 0L
             val buf = ByteArray(1024)
-            while (SystemClock.elapsedRealtime() < end) {
-                val now = SystemClock.elapsedRealtime()
+            while (System.nanoTime() / 1_000_000 < end) {
+                val now = System.nanoTime() / 1_000_000
                 if (now >= nextPoll) {
                     try { sock.send(DatagramPacket(poll, poll.size, bcast, PORT)) } catch (e: Exception) {}
+                    if (direct != null) try { sock.send(DatagramPacket(poll, poll.size, direct, PORT)) } catch (e: Exception) {}
                     nextPoll = now + 700
                 }
                 val pk = DatagramPacket(buf, buf.size)
@@ -1211,6 +1228,8 @@ object Lights {
         @Volatile private var scene: Look? = null
         private var sceneSig: String? = null
         private var start = 0L
+        /** Début de l'ambiance en cours (elapsedRealtime). */
+        val startedAt: Long get() = start
         private var seq = 0
         // copie des réglages (lus sur le thread principal)
         @Volatile private var target: String = "255.255.255.255"
@@ -1241,7 +1260,7 @@ object Lights {
         private var fadeStart = 0L
         @Volatile private var fadeMs = 0
 
-        @Synchronized fun play(ctx: Context, s: Look, instant: Boolean = false) {
+        @Synchronized fun play(ctx: Context, s: Look, instant: Boolean = false, since: Long? = null) {
             readSettings(ctx)
             val sig = s.signature()
             val old = scene
@@ -1250,10 +1269,10 @@ object Lights {
             // une autre (pas une simple retouche de la même) : fondu depuis l'ancienne, si réglé
             if (changed && old != null && !instant && fadeMs > 0 && old.id != s.id) {
                 prev = old; prevStart = start; fadeStart = SystemClock.elapsedRealtime()
-            } else if (changed && instant) prev = null
+            } else if (instant) prev = null // même si l'ambiance est déjà la bonne : un fondu en cours s'arrête net
             // copie : l'ambiance en cours de modification peut encore changer
             scene = if (s is Scene) s.copy() else s
-            if (changed) start = SystemClock.elapsedRealtime()
+            if (changed) start = since ?: SystemClock.elapsedRealtime()
             sceneSig = sig
             ensureThread()
             handler?.removeCallbacks(tick)
