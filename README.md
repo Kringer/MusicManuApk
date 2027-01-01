@@ -34,7 +34,9 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
    (à l'import) et rangé dans la base ; les images ne sont trouvées que par leur titre.
 4. **Modifier le PDF** (⋮ dans la bibliothèque, ou appui long sur un titre d'une setlist) :
    les pages en miniatures ; ✕ pour supprimer une page, appui long puis glisser pour la déplacer,
-   « Ajouter des pages » depuis la bibliothèque ou la tablette (PDF ou image).
+   « Ajouter des pages » : depuis la tablette (PDF ou image), depuis la bibliothèque (v11.2, `DocPicker.kt` : groupes à
+   déplier, par type ou par tag, avec recherche), ou « Créer une page de texte » (ex : « Fin du titre »), placée où l'on
+   veut et propre à ce document : elle n'entre pas dans la bibliothèque.
    « Enregistrer » remplace le PDF (le texte des pages est conservé) ; le menu propose aussi
    « Enregistrer une copie ».
 5. **Exporter PDF** : crée un vrai fichier PDF fusionné, enregistré où vous voulez.

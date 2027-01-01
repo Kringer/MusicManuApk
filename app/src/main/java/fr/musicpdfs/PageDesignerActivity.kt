@@ -34,6 +34,7 @@ import java.io.FileOutputStream
 /**
  * « Créer une page » : une page PDF avec un fond (couleur + image en transparence)
  * et un gros texte centré. Le PDF est ajouté à la bibliothèque.
+ * Avec [EXTRA_INSERT] : la page est pour le PDF en cours de modification, elle n'entre pas dans la bibliothèque.
  * Avec [EXTRA_LIGHT] : une page d'ambiance, qui change l'éclairage quand on y arrive ([AmbiancePages]).
  */
 class PageDesignerActivity : Activity() {
@@ -41,6 +42,7 @@ class PageDesignerActivity : Activity() {
     private var pageColor = Color.WHITE
     /** Page d'ambiance : la lumière choisie (null : pas encore). */
     private var forLight = false
+    private var forInsert = false
     private var light: String? = null
     private var bgKey = "none"                   // "none", "res:<clé>", "file:<nom>"
     private var bgBitmap: Bitmap? = null
@@ -65,7 +67,8 @@ class PageDesignerActivity : Activity() {
         Store.init(this)
         forLight = intent.getBooleanExtra(EXTRA_LIGHT, false)
         if (forLight) LightsPack.installOnce(this)
-        title = if (forLight) "Page d'ambiance" else "Créer une page"
+        forInsert = intent.getBooleanExtra(EXTRA_INSERT, false)
+        title = if (forLight) "Page d'ambiance" else if (forInsert) "Nouvelle page du PDF" else "Créer une page"
         setupActionBar(true)
 
         preview = PagePreview()
@@ -78,7 +81,7 @@ class PageDesignerActivity : Activity() {
             addView(section("Texte"))
             addView(padded(EditText(context).apply {
                 textField = this
-                hint = if (forLight) "Facultatif" else "Ex : PAUSE, RAPPEL, Accordage en Drop D…"
+                hint = if (forLight) "Facultatif" else if (forInsert) "Ex : Fin du titre, SOLO, Reprise du refrain…" else "Ex : PAUSE, RAPPEL, Accordage en Drop D…"
                 setHintTextColor(0xFF8A8A8A.toInt())
                 setTextColor(TEXT_COLOR)
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
@@ -108,7 +111,7 @@ class PageDesignerActivity : Activity() {
             addView(slider(5, 255, bgAlpha) { bgAlpha = it })
             addView(chips(listOf("Image ajustée", "Pleine page"), 0) { bgFill = it == 1; preview.invalidate() })
 
-            addView(buttonRow(actionButton(if (forLight) "💡 Créer la page d'ambiance" else "📄 Créer le PDF", primary = true) { create() }).apply { setPadding(dp(10), dp(20), dp(10), dp(4)) })
+            addView(buttonRow(actionButton(if (forLight) "💡 Créer la page d'ambiance" else if (forInsert) "＋ Ajouter au PDF" else "📄 Créer le PDF", primary = true) { create() }).apply { setPadding(dp(10), dp(20), dp(10), dp(4)) })
         }
         intoPanels(content)
         setContentView(ScrollView(this).apply { addView(content) })
@@ -207,6 +210,17 @@ class PageDesignerActivity : Activity() {
     }
 
     override fun onNavigateUp(): Boolean { finish(); return true }
+
+    /** Page pour un PDF : « Ajouter » reste en haut, sans descendre jusqu'au bout des réglages. */
+    override fun onCreateOptionsMenu(menu: android.view.Menu): Boolean {
+        if (forInsert) menu.add(0, 1, 0, "Ajouter").setIcon(icon(R.drawable.ic_check)).setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS or android.view.MenuItem.SHOW_AS_ACTION_WITH_TEXT)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: android.view.MenuItem): Boolean {
+        if (item.itemId == 1) { create(); return true }
+        return super.onOptionsItemSelected(item)
+    }
 
     private fun section(t: String) = sectionTitle(t)
     private fun label(t: String) = subText().apply { text = t; setPadding(dp(16), dp(8), dp(16), 0) }
@@ -323,6 +337,7 @@ class PageDesignerActivity : Activity() {
     private fun create() {
         if (forLight && light == null) { toast("Choisissez d'abord une lumière."); chooseLight(); return }
         if (!forLight && text.isBlank() && bgBitmap == null) { toast("Ajoutez un texte ou une image de fond."); return }
+        if (forInsert) { insert(); return }
         val suggestion = if (forLight) "Ambiance " + plain(light!!).replaceFirstChar { it.lowercase() } else text.trim().lineSequence().firstOrNull()?.take(40)?.ifBlank { null } ?: "Nouvelle page"
         askText("Nom du document", suggestion, "Créer") { name ->
             try {
@@ -340,9 +355,22 @@ class PageDesignerActivity : Activity() {
         }
     }
 
+    /** Rend la page à « Modifier le PDF », qui demande où la mettre. */
+    private fun insert() = try {
+        val f = File(cacheDir, "page_${System.currentTimeMillis()}.pdf")
+        writePdf(f) { drawPage(it, 595f, 842f) }
+        setResult(RESULT_OK, Intent().putExtra(EXTRA_FILE, f.path))
+        finish()
+    } catch (e: Exception) {
+        toast("Échec de la création : ${e.message}")
+    }
+
     companion object {
         private const val REQ_IMAGE = 8
         const val EXTRA_LIGHT = "for_light"
+        const val EXTRA_INSERT = "for_insert"
+        /** Résultat avec [EXTRA_INSERT] : chemin du PDF d'une page. */
+        const val EXTRA_FILE = "page_file"
         /** Écrit une page A4 (remplacé dans les tests : pas de moteur PDF sur l'ordinateur). */
         internal var writePdf: (File, (Canvas) -> Unit) -> Unit = { f, draw ->
             val doc = PdfDocument()
