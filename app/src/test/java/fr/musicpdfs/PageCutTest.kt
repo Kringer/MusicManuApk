@@ -148,6 +148,7 @@ class PageCutTest {
         Lights.save(app, s.id, Lights.Config("blue").apply { pages[0] = "red"; pages[1] = "green" })
         PageTempo.save(s, mapOf(0 to PageTempo.Mark(120, 10), 2 to PageTempo.Mark(90, PageTempo.ALWAYS)))
         Projection.save(app, s.id, Projection.Config().apply { pageText[1] = "Texte de la 2" })
+        SoundCue.save(s, SoundCue.Cues(13, mapOf(0 to 4, 1 to 5)))
         val a = editor(s, 3)
         scissors(a, 0); until("fenêtre") { ShadowDialog.getLatestDialog()?.isShowing == true }
         shot(window(), "$name-coupe")
@@ -165,6 +166,7 @@ class PageCutTest {
         assertEquals(mapOf(0 to "red", 2 to "green"), Lights.configFor(app, s).pages.toMap())
         assertEquals(mapOf(0 to PageTempo.Mark(120, 10), 3 to PageTempo.Mark(90, PageTempo.ALWAYS)), PageTempo.of(s))
         assertEquals(mapOf(2 to "Texte de la 2"), Projection.configFor(app, s).pageText.toMap())
+        assertEquals(SoundCue.Cues(13, mapOf(0 to 4, 2 to 5)), SoundCue.of(s))
         for (i in 0..1) centered(render(f, i))
     }
     @Test fun phone() = cutOnScreen("tel")

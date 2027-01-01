@@ -90,6 +90,10 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
   page à part avant le titre, ou une page avant et une page après pour tout remettre. Ces pages sont calculées pendant la lecture, selon l'ordre de la
   setlist : les PDF ne changent pas. Clés `tune_alert_mode`, `tune_alert_s`, `tune_alert_blink`. Même accordage : simple rappel. « Garder l'accordage
   d'avant » pour une pause ou un titre sans guitare (d'office pour les pages d'ambiance). Clé `tuning_<titre>`, sauvegardée avec la bibliothèque.
+- **🔊 Pédale de sons** (`SoundCue.kt`) : numéro de la piste à lancer (intro, son envoyé en façade) au début d'un titre et/ou en arrivant sur une page
+  précise. C'est un rappel : l'app ne commande pas la pédale. Réglage : menu du lecteur, ⋮ de la bibliothèque ou appui long dans une setlist. Mêmes
+  bulles que l'accordage, en premier et en cyan ; la miniature, plus grande, **clignote** jusqu'à ce qu'on la touche (piste lancée) ou qu'on tourne la page.
+  Annoncée sur la page d'avant. Clé `cue_song_<titre>` (`{"start": 13, "pages": {"1": 12}}`, pages comptées depuis 0), sauvegardée avec la bibliothèque.
 - **Mode concert** (Réglages › Scène) : luminosité au maximum et/ou « Ne pas déranger » pendant la lecture
   (autorisation Android demandée une fois ; le mode d'avant est rétabli en sortant).
 - **Accueil** : bouton « ▶ Ce soir / date : setlist » qui lance la setlist du prochain concert ; rappel de sauvegarde

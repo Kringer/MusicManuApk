@@ -118,7 +118,7 @@ object AmbiancePages {
      */
     fun afterEdit(ctx: Context, song: Song, target: Song, pages: List<Pair<Song?, Int>>) {
         val order = pages.map { (s, p) -> p.takeIf { s?.id == song.id } }
-        // page coupée : ce qui part en y arrivant (lumière, image, tempo de quelques secondes) ne repart pas au milieu
+        // page coupée : ce qui part en y arrivant (lumière, image, piste à lancer, tempo de quelques secondes) ne repart pas au milieu
         val starts = order.mapIndexed { i, p -> p.takeIf { i == 0 || p != order[i - 1] } }
         val mine = of(song)
         val added = HashMap<Int, String>()
@@ -137,6 +137,7 @@ object AmbiancePages {
         val lib = lights(base)
         val proj = Projection.configFor(ctx, song)
         val tempo = remap(PageTempo.of(song), order, false).filter { (i, m) -> m.secs == PageTempo.ALWAYS || starts[i] != null }
+        val cues = SoundCue.of(song).let { it.copy(pages = remap(it.pages, starts, false)) }
         val sets = if (target.id != song.id) emptyList() else Store.setlists.filter { Lights.hasSetlistConfig(ctx, it.id, song.id) }
             .map { it.id to lights(Lights.configFor(ctx, song, it.id)) }
         if (lib.isEmpty() && !base.isEmpty() && target.origin != null) lib.song = Lights.defaultScene(ctx)
@@ -146,6 +147,7 @@ object AmbiancePages {
             pageBg.putAll(remap(proj.pageBg, starts, true, mine)); pageText.putAll(remap(proj.pageText, order, false)); pageSecs.putAll(remap(proj.pageSecs, order, false))
         })
         PageTempo.save(target, tempo)
+        SoundCue.save(target, cues)
         if (target.id != song.id) Tuning.inherit(song, target)
         mark(target, marks)
     }
