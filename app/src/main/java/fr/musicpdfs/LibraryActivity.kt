@@ -314,6 +314,7 @@ class LibraryActivity : Activity() {
         add("💡  Lumières (ambiances DMX)…") { Lights.openEditor(this, s) }
         add(tempoMenuLabel(s)) { tempoFromMenu(s) }
         add("🔊  Pédale de sons (piste à jouer)…") { SoundCue.edit(this, s) { refresh() } }
+        add("📻  Ampli (rig à mettre)…") { AmpRig.edit(this, s) { refresh() } }
         add("🎸  Accordage et pédale Drop…") { Tuning.edit(this, s) { refresh() } }
         AlertDialog.Builder(this).setTitle(s.title)
             .setItems(items.map { it.first }.toTypedArray()) { _, w -> items[w].second() }
