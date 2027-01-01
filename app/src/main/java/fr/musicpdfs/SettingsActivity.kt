@@ -36,7 +36,7 @@ class SettingsActivity : Activity() {
         check("PDF en mode sombre par défaut : fond noir, texte blanc (couleurs inversées)", readerDark(this)) { setReaderDark(this, it) }
         check("Rogner les marges blanches (paroles plus grosses)", Stage.crop(this)) { Stage.setCrop(this, it) }
         check("En paysage : 2 pages côte à côte", Stage.twoPages(this)) { Stage.setTwoPages(this, it) }
-        check("Annoncer le titre suivant sur la dernière page d'un morceau", Stage.showNext(this)) { Stage.setShowNext(this, it) }
+        check("Afficher le titre suivant en haut à droite pendant la lecture", Stage.showNext(this)) { Stage.setShowNext(this, it) }
         check("Temps restant du set pendant la lecture (si les titres ont une durée)", Stage.showTime(this)) { Stage.setShowTime(this, it) }
         check("Mode concert : luminosité au maximum pendant la lecture", Stage.maxBrightness(this)) { Stage.setMaxBrightness(this, it) }
         if (Stage.dndSupported()) content.addView(switchRow("Mode concert : « Ne pas déranger » pendant la lecture (rétabli en sortant)",

@@ -36,7 +36,7 @@ import java.util.concurrent.Executors
  * « Modifier le PDF » : les pages en miniatures.
  *  - ✕ sur une miniature : supprimer la page ;
  *  - appui long puis glisser : déplacer la page ;
- *  - « Ajouter des pages » : depuis un PDF / une image de la bibliothèque ou de la tablette.
+ *  - « Ajouter des pages » : une page de texte créée sur place, ou un PDF / une image de la bibliothèque ou de la tablette.
  * Rien n'est modifié tant qu'on n'a pas appuyé sur « Enregistrer ».
  */
 class PageEditorActivity : Activity() {
@@ -50,6 +50,8 @@ class PageEditorActivity : Activity() {
     private lateinit var grid: DragGridView
     private lateinit var adapter: SimpleAdapter<PageItem>
     private var modified = false
+    /** Pages créées ici : fichiers provisoires, effacés en sortant. */
+    private val created = ArrayList<File>()
 
     private val worker = Executors.newSingleThreadExecutor()          // rendu des miniatures
     private val main = Handler(Looper.getMainLooper())
@@ -218,36 +220,39 @@ class PageEditorActivity : Activity() {
     // ---------- Ajouter ----------
 
     private fun addPages() {
-        AlertDialog.Builder(this)
-            .setTitle("Ajouter des pages")
-            .setItems(arrayOf("📚  Depuis la bibliothèque", "📁  Depuis la tablette (PDF ou image)", "💡  Une page d'ambiance lumière")) { _, which ->
-                when (which) { 0 -> pickFromLibrary(); 1 -> pickFromDevice(); else -> addAmbiance() }
+        lateinit var dialog: AlertDialog
+        dialog = AlertDialog.Builder(this)
+            .setCustomTitle(closableTitle("Ajouter des pages") { dialog.dismiss() })
+            .setItems(arrayOf("📝  Créer une page de texte", "📚  Depuis la bibliothèque", "📁  Depuis la tablette (PDF ou image)", "💡  Une page d'ambiance lumière")) { _, which ->
+                when (which) { 0 -> createPage(); 1 -> pickFromLibrary(); 2 -> pickFromDevice(); else -> addAmbiance() }
             }
             .show()
     }
 
-    private fun pickFromLibrary() {
-        val docs = Store.sortedSongs()
-        AlertDialog.Builder(this)
-            .setTitle("Choisir un document")
-            .setItems(docs.map { (if (it.isPdf) "📄 " else "📷 ") + it.title }.toTypedArray()) { _, i ->
-                append(Store.file(docs[i]), !docs[i].isPdf, docs[i])
-            }
-            .show()
-    }
+    /** Une page écrite pour ce document seulement : elle n'entre pas dans la bibliothèque. */
+    private fun createPage() =
+        startActivityForResult(Intent(this, PageDesignerActivity::class.java).putExtra(PageDesignerActivity.EXTRA_INSERT, true), REQ_PAGE)
+
+    private fun pickFromLibrary() = DocPicker.choose(this) { append(Store.file(it), !it.isPdf, it) }
 
     private fun addAmbiance() = AmbiancePages.choose(this, { AmbiancePages.newPage(this, REQ_AMBIANCE) }) { placeAmbiance(it) }
 
     /** Où poser la page d'ambiance [s] : sa lumière part quand on y arrive et reste sur les pages suivantes. */
-    private fun placeAmbiance(s: Song) {
-        val places = listOf("Au début") + (1..items.size).map { if (it == items.size) "À la fin (après la page $it)" else "Entre les pages $it et ${it + 1}" }
-        AlertDialog.Builder(this).setTitle("Où mettre « ${s.title} » ?")
-            .setItems(places.toTypedArray()) { _, at ->
-                items.add(at.coerceAtMost(items.size), PageItem(Store.file(s), 0, false, s))
+    private fun placeAmbiance(s: Song) = place("« ${s.title} »", PageItem(Store.file(s), 0, false, s), "Page d'ambiance ajoutée.")
+
+    /** Demande où insérer [item]. [endFirst] : « À la fin » est proposé en premier. */
+    private fun place(name: String, item: PageItem, done: String, endFirst: Boolean = false) {
+        val spots = (0..items.size).map { at ->
+            at to if (at == 0) "Au début" else if (at == items.size) "À la fin (après la page $at)" else "Entre les pages $at et ${at + 1}"
+        }.let { if (endFirst) listOf(it.last()) + it.dropLast(1) else it }
+        AlertDialog.Builder(this).setTitle("Où mettre $name ?")
+            .setItems(spots.map { it.second }.toTypedArray()) { _, i ->
+                val at = spots[i].first
+                items.add(at.coerceAtMost(items.size), item)
                 modified = true
                 adapter.notifyDataSetChanged(); refreshTitle()
                 grid.post { grid.smoothScrollToPosition(at) }
-                toast("Page d'ambiance ajoutée. N'oubliez pas d'enregistrer.")
+                toast("$done N'oubliez pas d'enregistrer.")
             }.setNegativeButton("Annuler", null).show()
     }
 
@@ -264,6 +269,13 @@ class PageEditorActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_AMBIANCE) {
             if (resultCode == RESULT_OK) Store.song(data?.getStringExtra(PageDesignerActivity.EXTRA_CREATED) ?: "")?.let { placeAmbiance(it) }
+            return
+        }
+        if (requestCode == REQ_PAGE) {
+            val f = File(data?.getStringExtra(PageDesignerActivity.EXTRA_FILE) ?: return)
+            if (resultCode != RESULT_OK) return
+            created.add(f)
+            place("cette page", PageItem(f, 0, false), "Page ajoutée.", endFirst = true)
             return
         }
         val uri: Uri = data?.data ?: return
@@ -405,7 +417,7 @@ class PageEditorActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         main.removeCallbacksAndMessages(null)
-        worker.execute { renderers.values.forEach { it.close() }; renderers.clear() }
+        worker.execute { renderers.values.forEach { it.close() }; renderers.clear(); created.forEach { it.delete() } }
         worker.shutdown()
     }
 
@@ -413,5 +425,6 @@ class PageEditorActivity : Activity() {
         const val EXTRA_ID = "song_id"
         private const val REQ_ADD = 4
         private const val REQ_AMBIANCE = 5
+        private const val REQ_PAGE = 6
     }
 }
