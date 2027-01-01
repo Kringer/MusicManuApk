@@ -103,9 +103,9 @@ class AmbiancePagesTest {
         generateSequence(v as View?) { it.parent as? View }.first { it.hasOnClickListeners() }.performClick(); ShadowLooper.idleMainLooper()
     }
     private fun dialog() = ShadowDialog.getLatestDialog() as AlertDialog
-    private fun shot(a: Activity, name: String) {
+    private fun shot(a: Activity, name: String) = shotOf(a.window.decorView, name)
+    private fun shotOf(v: View, name: String) {
         val dir = System.getenv("SHOTS") ?: return
-        val v = a.window.decorView
         val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b))
         File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
@@ -173,6 +173,37 @@ class AmbiancePagesTest {
         tap(a.window.decorView, "Créer une page"); dialog().listView.performItemClick(null, 0, 0)
         val i = org.robolectric.Shadows.shadowOf(a).nextStartedActivity
         assertTrue(i.getBooleanExtra(PageDesignerActivity.EXTRA_LIGHT, false))
+    }
+
+    @Test fun onePageForEveryLight() {
+        fakePdf(); ambiance("Ma page rouge", "red")
+        Lights.saveDevices(app, listOf(Lights.Device("p", "Par", Lights.KIND_PAR, listOf("r", "g", "b"), 4), Lights.Device("b", "Barre", Lights.KIND_BAR, listOf("r", "g", "b"), 4, x = 0.8f)))
+        val a = Robolectric.buildActivity(LibraryActivity::class.java).setup().get()
+        tap(a.window.decorView, "Créer une page"); dialog().listView.performItemClick(null, 1, 1); ShadowLooper.idleMainLooper()
+        shotOf(dialog().window!!.decorView, "toutes-dialogue")
+        val kinds = AmbiancePages.kinds(app); val want = kinds.flatMap { it.lights }.map { it.first }
+        assertTrue(kinds.all { it.lights.size > 2 })
+        dialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        until("pages créées") { AmbiancePages.all().size >= want.size }
+        // une seule page par lumière, celle qui existait comprise
+        assertEquals(want.sorted(), AmbiancePages.all().map { Lights.configFor(app, it).song!! }.sorted())
+        assertTrue(Store.songs.any { it.title == "Ma page rouge" }); assertTrue(Store.songs.none { it.title == "Ambiance rouge" })
+        assertEquals(listOf("Ambiances", "Scénarios", "Enchaînements"), Store.tags.filter { t -> Store.songs.any { t.id in Store.tagIdsOf(it.id) } }.map { it.label })
+        ShadowLooper.idleMainLooper(); shot(a, "toutes-bibliotheque")
+        assertTrue(kinds.all { AmbiancePages.missing(app, it).isEmpty() })
+        // une nouvelle lumière : elle seule manque
+        Lights.saveScenes(app, Lights.scenes(app) + Lights.Scene("neuve", "Neuve", 1, 2, 3))
+        assertEquals(listOf("neuve"), AmbiancePages.missing(app, AmbiancePages.kinds(app)[0]).map { it.first })
+        Store.tags.toList().forEach { Store.deleteTag(it.id) }
+    }
+
+    @Test fun generatedPageLooks() {
+        var shown: Bitmap? = null
+        PageDesignerActivity.writePdf = { f, draw -> shown = Bitmap.createBitmap(595, 842, Bitmap.Config.ARGB_8888).also { draw(Canvas(it)) }; f.writeBytes(ByteArray(10)) }
+        val k = AmbiancePages.Kind("Scénarios", "Scénario", "", emptyList())
+        AmbiancePages.write(app, k, "blue", "Un nom de lumière vraiment très long pour voir")
+        assertEquals(AmbiancePages.colorOf(app, "blue"), shown!!.getPixel(5, 5)); assertTrue(AmbiancePages.ownPaper(shown!!))
+        System.getenv("SHOTS")?.let { d -> File(d, "toutes-page.png").outputStream().use { shown!!.compress(Bitmap.CompressFormat.PNG, 100, it) } }
     }
 
     @Test fun createFromTheDesigner() {
