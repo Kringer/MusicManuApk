@@ -351,6 +351,10 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
 - (v9.0) **Mode musique des appareils** (rôle de canal `auto`, valeur `autoval`) : profil **CLB2.4 en 7 canaux**.
   « 🤖 Auto » dans le lecteur (toutes les barres, ou une par une), effet « 🤖 Auto » par LED dans l'atelier,
   case dans une ambiance ; couleurs à 0 et canal auto à sa valeur. ⬛ Noir reprend toujours la main.
+  (v11.6) « 🤖 Auto » est toujours proposé (en haut des ambiances, dans les listes de choix, bouton du lecteur) et explique quels appareils
+  jouent seuls. Les autres continuent ce qui jouait (`Lights.AutoLook`) ; l'effet « 🤖 Auto » d'une LED sans mode musique respire. Si rien ne
+  jouait et qu'aucun appareil n'a de mode musique : arc-en-ciel. Profil **CLB5 en 8 canaux** (canal 6 = mode musique de 228 à 255). Dans un
+  fondu, le canal auto change d'un coup : une valeur entre deux lancerait un autre programme.
 - (v8.9) Profil **Stairville CLB2.4 Compact LED PAR, mode 14 canaux** (intensité + 4 × RVB + strobo).
 - **🌘 Fondu au noir** (`Lights.FADE_OUTS`, ids `off_1` / `off_2`) : tout baisse en 1 ou 2 s. Bouton « 🌘 Fondu » à côté de
   ⬛ Noir (appui long : durée, clé `dmx_fade_out`, 2 s au départ), et dans les listes de lumières d'un titre, d'une page ou
