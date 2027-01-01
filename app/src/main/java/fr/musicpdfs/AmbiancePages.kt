@@ -6,9 +6,15 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.view.Gravity
 import android.view.View
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 
@@ -139,6 +145,91 @@ object AmbiancePages {
         })
         PageTempo.save(target, tempo)
         mark(target, marks)
+    }
+
+    // ---------- Une page pour chaque lumière ----------
+
+    /** Une sorte de lumière : début du nom de ses pages, tag qui les range, et ses lumières (identifiant, nom). */
+    class Kind(val label: String, val one: String, val icon: String, val lights: List<Pair<String, String>>)
+
+    fun kinds(ctx: Context) = listOf(
+        Kind("Ambiances", "Ambiance", "💡", listOf(Lights.OFF to "Éteint (noir)") + Lights.scenes(ctx).map { it.id to it.name }),
+        Kind("Scénarios", "Scénario", "🎛", Lights.scenarios(ctx).map { it.id to it.name }),
+        Kind("Enchaînements", "Enchaînement", "🔁", Lights.sequences(ctx).map { it.id to it.name }))
+
+    /** Lumières de [k] qui n'ont pas encore leur page dans la bibliothèque. */
+    fun missing(ctx: Context, k: Kind): List<Pair<String, String>> {
+        val have = all().map { Lights.sceneIdFor(ctx, Lights.configFor(ctx, it), 0) }.toSet()
+        return k.lights.filter { it.first !in have }
+    }
+
+    /** Écrit la page de la lumière [id] (fichier seulement, thread d'arrière-plan) ; à ranger ensuite avec [add]. */
+    fun write(ctx: Context, k: Kind, id: String, name: String): Song {
+        val s = Song(Store.newId(), k.one + " " + name.replaceFirstChar { it.lowercase() }, "pdf")
+        val paper = colorOf(ctx, id) ?: Color.BLACK
+        PageDesignerActivity.writePdf(Store.file(s)) { c ->
+            c.drawColor(paper)
+            fun line(t: String, size: Float, y: Float, bold: Boolean): Int {
+                val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = inkOn(paper); textSize = size; typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT }
+                @Suppress("DEPRECATION")
+                val l = StaticLayout(t, p, 524, Layout.Alignment.ALIGN_CENTER, 1.05f, 0f, false)
+                c.save(); c.translate(35f, y - l.height / 2f); l.draw(c); c.restore()
+                return l.height
+            }
+            val h = line(name, 60f, 421f, true)
+            line(k.one, 24f, 421f - h / 2f - 30f, false)
+        }
+        return s
+    }
+
+    /** Ajoute à la bibliothèque une page écrite par [write] ; [tag] : la range sous le tag de sa sorte (créé au besoin). */
+    fun add(ctx: Context, s: Song, k: Kind, id: String, tag: Boolean) {
+        Store.saveSong(s)
+        mark(s, setOf(0)); Lights.save(ctx, s.id, Lights.Config(id))
+        if (tag) {
+            val t = Store.tags.firstOrNull { it.label.equals(k.label, ignoreCase = true) } ?: Tag(Store.newId(), k.icon, k.label).also { Store.saveTag(it) }
+            Store.setTags(s.id, listOf(t.id))
+        }
+    }
+
+    /** Fenêtre « Une page pour chaque lumière » : ce qui manque, par sorte. [done] : des pages ont été ajoutées. */
+    fun askAll(a: Activity, done: () -> Unit) {
+        LightsPack.installOnce(a)
+        val todo = kinds(a).map { it to missing(a, it) }
+        if (todo.all { it.second.isEmpty() }) { a.toast("Toutes vos lumières ont déjà leur page."); return }
+        val box = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(a.dp(18), a.dp(8), a.dp(18), a.dp(4)) }
+        box.addView(a.subText().apply { text = "Crée une page par lumière. Celles qui ont déjà leur page sont laissées telles quelles."; setPadding(0, 0, 0, a.dp(8)) })
+        fun check(t: String, on: Boolean) = CheckBox(a).apply { text = t; isChecked = on; isEnabled = on; setTextColor(TEXT_COLOR); textSize = 16f; minHeight = a.dp(44) }.also { box.addView(it) }
+        val checks = todo.map { (k, l) -> check("${k.label} : " + if (l.isEmpty()) "déjà faites" else "${l.size} page" + (if (l.size > 1) "s" else ""), l.isNotEmpty()) }
+        val tags = check("Les ranger avec un tag par sorte", true)
+        AlertDialog.Builder(a).setTitle("💡  Une page pour chaque lumière").setView(ScrollView(a).apply { addView(box) })
+            .setPositiveButton("Créer") { _, _ ->
+                val jobs = todo.filterIndexed { i, _ -> checks[i].isChecked }.flatMap { (k, l) -> l.map { k to it } }
+                if (jobs.isNotEmpty()) createAll(a, jobs, tags.isChecked, done)
+            }.setNegativeButton("Annuler", null).show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun createAll(a: Activity, jobs: List<Pair<Kind, Pair<String, String>>>, tag: Boolean, done: () -> Unit) {
+        val progress = android.app.ProgressDialog(a).apply {
+            setMessage("Création des pages…"); setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL); max = jobs.size; setCancelable(false); show()
+        }
+        val app = a.applicationContext
+        Thread {
+            val made = ArrayList<Triple<Song, Kind, String>>()
+            jobs.forEachIndexed { i, (k, l) ->
+                try { made.add(Triple(write(app, k, l.first, l.second), k, l.first)) } catch (e: Exception) {}
+                a.runOnUiThread { progress.progress = i + 1 }
+            }
+            a.runOnUiThread {
+                made.forEach { (s, k, id) -> add(app, s, k, id, tag) }
+                TextIndex.indexMissing(app)
+                if (a.isDestroyed) return@runOnUiThread
+                progress.dismiss()
+                a.toast("${made.size} pages ajoutées à la bibliothèque." + if (made.size < jobs.size) " ${jobs.size - made.size} n'ont pas pu être créées." else "")
+                done()
+            }
+        }.start()
     }
 
     // ---------- Choisir une page d'ambiance ----------

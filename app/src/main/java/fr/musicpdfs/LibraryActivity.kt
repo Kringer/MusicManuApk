@@ -24,6 +24,7 @@ import java.io.File
 class LibraryActivity : Activity() {
     private lateinit var adapter: android.widget.BaseAdapter
     private lateinit var list: ListView
+    private lateinit var empty: TextView
     private var shown: List<Song> = emptyList()          // documents filtrés
     private var entries: List<Entry> = emptyList()       // lignes affichées (avec titres de groupe)
     private var tagFilter: Set<String> = emptySet()     // vide = tous ; NO_TAG = « sans tag »
@@ -76,7 +77,7 @@ class LibraryActivity : Activity() {
         list.setOnItemClickListener { _, _, pos, _ -> entries[pos].song?.let { preview(it) } }
         setupMultiSelect()
 
-        val empty = hint("Rien à afficher.\n\nAppuyez sur « Importer » pour choisir des PDF ou des images (PNG, JPEG) sur la tablette. Vous pouvez en sélectionner plusieurs à la fois.")
+        empty = hint(NOTHING)
         list.emptyView = empty
 
         val root = LinearLayout(this).apply {
@@ -104,7 +105,7 @@ class LibraryActivity : Activity() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item.itemId == MENU_HELP) { showHelp("Bibliothèque", listOf(
-            "« ＋ Importer » : ajouter des PDF ou des images (plusieurs à la fois).  « ✎ Créer une page » : une page de texte (fond de couleur, image), ou une page d'ambiance qui change l'éclairage quand on y arrive.",
+            "« ＋ Importer » : ajouter des PDF ou des images (plusieurs à la fois).  « ✎ Créer une page » : une page de texte (fond de couleur, image), ou une page d'ambiance qui change l'éclairage quand on y arrive. « Toutes mes lumières » en crée une pour chaque lumière enregistrée.",
             "Appui sur un document : aperçu.",
             "⋮ sur une ligne : tags, modifier les pages, compresser, partager, noter, renommer, supprimer.",
             "Appui long : sélection multiple (tags, renommer, supprimer…).",
@@ -119,6 +120,7 @@ class LibraryActivity : Activity() {
 
     private fun refresh() {
         actionMode?.finish()
+        empty.text = if (filter == KindFilter.LIGHT && query.isBlank() && tagFilter.isEmpty()) "Aucune page d'ambiance.\n\n« Créer une page » › « Toutes mes lumières » en fait une pour chaque ambiance, scénario et enchaînement." else NOTHING
         val all = Store.sortedSongs()
         shown = all.filter { s ->
             val tags = Store.tagIdsOf(s.id)
@@ -253,7 +255,9 @@ class LibraryActivity : Activity() {
 
     private fun createPage() {
         AlertDialog.Builder(this).setTitle("Créer une page")
-            .setItems(arrayOf("💡  Page d'ambiance : change l'éclairage quand on y arrive", "📝  Page de texte, avec un fond de couleur au choix")) { _, w ->
+            .setItems(arrayOf("💡  Page d'ambiance : change l'éclairage quand on y arrive", "✨  Toutes mes lumières : une page pour chaque ambiance, scénario et enchaînement",
+                "📝  Page de texte, avec un fond de couleur au choix")) { _, w ->
+                if (w == 1) { AmbiancePages.askAll(this) { refresh() }; return@setItems }
                 startActivity(Intent(this, PageDesignerActivity::class.java).putExtra(PageDesignerActivity.EXTRA_LIGHT, w == 0))
             }.show()
     }
@@ -631,6 +635,7 @@ class LibraryActivity : Activity() {
     } catch (e: Exception) { false }
 
     companion object {
+        private const val NOTHING = "Rien à afficher.\n\nAppuyez sur « Importer » pour choisir des PDF ou des images (PNG, JPEG) sur la tablette. Vous pouvez en sélectionner plusieurs à la fois."
         private const val NO_TAG = "__sans_tag__"
         private const val REQ_IMPORT = 1
         private const val REQ_FOLDER = 5

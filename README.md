@@ -101,6 +101,8 @@ gras). « Créer le PDF » → nom → le PDF est ajouté à la bibliothèque (`
 
 « ✎ Créer une page » › « 💡 Page d'ambiance » : on choisit une lumière (ambiance, scénario ou enchaînement), la page prend sa couleur et son nom.
 Quand on y arrive en lecture, l'éclairage change et reste jusqu'à la page ou au titre qui en choisit un autre.
+- (v10.8) « ✨ Toutes mes lumières » crée d'un coup une page par ambiance (et « Éteint »), scénario et enchaînement qui n'en a pas encore, rangées
+  au choix sous les tags Ambiances, Scénarios et Enchaînements. À relancer après avoir ajouté des lumières : seules les manquantes sont créées.
 - Autour d'un morceau : appui long sur un titre de la setlist › « 💡 Page d'ambiance avant / après ce titre… » (ou « ＋ Ajouter »). La même page peut
   revenir plusieurs fois dans une setlist. Elle ne compte pas comme un titre (nombre de titres, statistiques).
 - Au milieu des paroles : « Modifier le PDF » › « ＋ Ajouter des pages » › « 💡 Une page d'ambiance lumière », puis la place voulue.
