@@ -74,6 +74,8 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
   droite montre le temps restant du set et du titre (« titre +0:20 » : dépassé). Le chrono part d'un appui dessus ou à la première page tournée ; appui : pause,
   appui long : remise à zéro. Chaque titre garde son temps déjà joué si l'on revient en arrière. À masquer dans Réglages › Scène.
   Clés `time_song_<titre>` (secondes, sauvegardée avec la bibliothèque) et `reader_set_time`.
+- **Tempo au doigt** (v10.9, `TapTempo.kt`) : partout où un BPM est demandé, on tape le rythme. Un appui raté ne fausse pas le résultat, la zone bat
+  ensuite au tempo trouvé pour le vérifier, et « ÷ 2 » / « × 2 » corrigent un temps sur deux.
 - **Mode concert** (Réglages › Scène) : luminosité au maximum et/ou « Ne pas déranger » pendant la lecture
   (autorisation Android demandée une fois ; le mode d'avant est rétabli en sortant).
 - **Accueil** : bouton « ▶ Ce soir / date : setlist » qui lance la setlist du prochain concert ; rappel de sauvegarde
@@ -344,7 +346,7 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   en glissant leur nom ; LED choisies d'un appui ou au pinceau ; couleur, « ⚡ Animer » / « Fixe », effet ; essai en direct ;
   enregistré comme ambiance « à la suite » (et réouvrable pour la retoucher).
 - (v8.4) **Motif « à la suite »** (`chain`) : le LED par LED continue d'un appareil au suivant (barre de 6 puis 2 PAR = 8 LED).
-  **🥁 Tempo par titre** (`dmx_bpm_<id>`, BPM ou tap) : clignotement, flash, respiration et chenillard calés sur le temps.
+  **🥁 Tempo par titre** (`dmx_bpm_<id>`, BPM ou tap ; aussi par le menu ⋮ de la bibliothèque et l'appui long d'une setlist) : clignotement, flash, respiration et chenillard calés sur le temps.
   **⬛ Noir** toujours visible en bas du lecteur (réappui = retour à la lumière d'avant).
 - (v8.3) **⏱ Durées du clignotement** : temps allumé / éteint en millisecondes pour le clignotement et le flash
   (`on_ms` / `off_ms`), sinon d'après la vitesse comme avant.

@@ -357,6 +357,8 @@ class SetlistActivity : Activity() {
         labels.add(LIGHTS)
         val TIME = "⏱  Durée de ce titre…"
         if (!AmbiancePages.isAmbiance(song)) labels.add(TIME)
+        val TEMPO = tempoMenuLabel(song)
+        labels.add(TEMPO)
         labels.add("✕  Retirer de la setlist")
         AlertDialog.Builder(this)
             .setTitle(song.title)
@@ -372,6 +374,7 @@ class SetlistActivity : Activity() {
                     PROJ -> Projection.openEditor(this, song)
                     LIGHTS -> Lights.openEditor(this, song, setlist.id)
                     TIME -> SetTime.ask(this, song) { changed(); refreshTitle() }
+                    TEMPO -> tempoFromMenu(song)
                     FIRST -> moveTo(pos, 0)
                     LAST -> moveTo(pos, setlist.songIds.size - 1)
                     MOVE -> {

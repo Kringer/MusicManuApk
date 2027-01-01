@@ -294,8 +294,8 @@ class LibraryActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(s.title)
             .setItems(
-                if (s.isPdf) arrayOf("👁  Aperçu", "🏷  Tags…", "✎  Modifier le PDF (pages)", "✎  Renommer", "🗑  Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "📺  Paroles pour la télé…", "💡  Lumières (ambiances DMX)…", "⏱  Durée du titre…")
-                else arrayOf("👁  Aperçu", "🏷  Tags…", "✎  Renommer", "🗑  Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "📺  Paroles pour la télé…", "💡  Lumières (ambiances DMX)…", "⏱  Durée du titre…")
+                if (s.isPdf) arrayOf("👁  Aperçu", "🏷  Tags…", "✎  Modifier le PDF (pages)", "✎  Renommer", "🗑  Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "📺  Paroles pour la télé…", "💡  Lumières (ambiances DMX)…", tempoMenuLabel(s), "⏱  Durée du titre…")
+                else arrayOf("👁  Aperçu", "🏷  Tags…", "✎  Renommer", "🗑  Supprimer", "🗜  Compresser (réduire la taille)", "🔗  Partager", "★  Noter (appréciation du public)", "📺  Paroles pour la télé…", "💡  Lumières (ambiances DMX)…", tempoMenuLabel(s), "⏱  Durée du titre…")
             ) { _, w ->
                 val which = if (s.isPdf || w <= 1) w else w + 1
                 when (which) {
@@ -304,7 +304,8 @@ class LibraryActivity : Activity() {
                     7 -> rate(listOf(s)) { refresh() }
                     8 -> Projection.openEditor(this, s)
                     9 -> Lights.openEditor(this, s)
-                    10 -> SetTime.ask(this, s) {}
+                    10 -> tempoFromMenu(s)
+                    11 -> SetTime.ask(this, s) {}
                     0 -> preview(s)
                     1 -> Tags.assign(this, s) { refresh() }
                     2 -> {
