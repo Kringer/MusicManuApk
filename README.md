@@ -296,9 +296,11 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
 - Bibliothèque ⋮ ou appui long dans une setlist → « 💡 Lumières » : ambiance du titre et, pour chaque page,
   « Ambiance à partir d'ici » (reste jusqu'à la prochaine page qui en change). Aussi depuis le lecteur (appui long).
 - **Enchaînements** programmables : une suite d'ambiances avec une durée par étape, un fondu (0 à 5 s) et la boucle ;
-  ils se choisissent partout comme une ambiance (titre, page, pastille). Clés `dmx_seqs`.
+  ils se choisissent partout comme une ambiance (titre, page, pastille). Clés `dmx_seqs`. Partout où l'on choisit une lumière
+  (`Lights.chooseScene`), la fenêtre est rangée par onglets, et les ambiances par couleurs fixes puis avec effets.
 - **Pastilles** dans le lecteur (en haut, en bas ou masquées, clé `dmx_dots`) : un appui lance l'ambiance ou l'enchaînement ;
-  elle reste jusqu'à la prochaine page qui change d'ambiance. On coche « Pastille dans le lecteur » dans chaque ambiance.
+  elle reste jusqu'à la prochaine page qui change d'ambiance. On coche la case devant chaque ambiance, scénario ou
+  enchaînement dans l'écran Lumières ; celle du haut de la liste les coche ou décoche tous (confirmation si le choix est partiel).
   (v7.4) Chaque pastille porte son nom ; **appui long** = l'enregistrer « à partir de cette page » ; « 🎬 Programmer »
   (mode répétition, jamais gardé) : un simple appui l'enregistre sur la page. Un repère « 💡 … à partir d'ici » en bas à
   gauche signale les pages qui changent la lumière (appui long dessus : enlever ce changement).

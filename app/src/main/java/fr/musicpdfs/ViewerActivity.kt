@@ -1799,7 +1799,7 @@ class ViewerActivity : Activity() {
         // toute la barre tient à peu près dans la moitié de l'écran ; au-delà, les pastilles défilent sous les onglets
         val maxH = maxOf(dp(84), resources.displayMetrics.heightPixels / 2 - dp(toolsH + (if (isPhone) 54 else 62) + 41))
         val tabs = Lights.dotTabs(this)
-        val where = "« Mettre en pastille dans le lecteur » (menu ⋮ de l'écran Lumières)."
+        val where = "cochez la case devant son nom, dans l'écran Lumières."
         val pages = listOf(dotsPage(tabs[0], "Aucune ambiance ici. Pour en ajouter : $where", maxH),
             dotsPage(tabs[1], "Aucun scénario ici. Pour en ajouter : $where", maxH),
             dotsPage(tabs[2], "Aucun enchaînement ici. Pour en ajouter : $where", maxH))
