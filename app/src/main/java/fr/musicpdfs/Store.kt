@@ -590,12 +590,24 @@ object Store {
         return true
     }
 
-    /** Retire l'élément [pos] de [sl] ; une version propre à la setlist est supprimée avec. */
+    /**
+     * Ajoute [ids] à [sl], à partir de la position [at]. Un titre qui n'y était pas prend les lumières de la bibliothèque :
+     * celles d'un passage précédent dans cette setlist sont oubliées.
+     */
+    fun addToSetlist(sl: Setlist, ids: List<String>, at: Int = sl.songIds.size) {
+        appCtx?.let { ctx -> ids.filter { it !in sl.songIds }.forEach { Lights.dropSetlistConfig(ctx, sl.id, it) } }
+        sl.songIds.addAll(at, ids)
+        saveSetlist(sl)
+    }
+
+    /** Retire l'élément [pos] de [sl] ; s'il n'y est plus du tout, sa version et ses lumières propres à la setlist partent avec. */
     fun removeFromSetlist(sl: Setlist, pos: Int) {
         val id = sl.songIds.getOrNull(pos) ?: return
         sl.songIds.removeAt(pos)
         saveSetlist(sl)
-        if (song(id)?.owner == sl.id && id !in sl.songIds) deleteSong(id)
+        if (id in sl.songIds) return
+        appCtx?.let { Lights.dropSetlistConfig(it, sl.id, id) }
+        if (song(id)?.owner == sl.id) deleteSong(id)
     }
 
     // ---------- Tags ----------

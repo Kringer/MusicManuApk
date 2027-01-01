@@ -72,6 +72,27 @@ class SetLightsTest {
         assertNull(light(4))
     }
 
+    @Test fun aTitlePutBackTakesTheLibraryLights() {
+        Lights.saveFor(app, song(0), sl.id, Lights.Config("red").apply { pages[1] = "green" })
+        Lights.save(app, "s0", Lights.Config("blue"))
+        sl.songIds.add(sl.songIds.removeAt(0)); Store.saveSetlist(sl) // changer l'ordre ne change rien
+        assertEquals("red", light(0))
+        Store.addToSetlist(sl, listOf("s0"), 0) // présent deux fois : en retirer un ne change rien non plus
+        assertEquals("red", light(0))
+        Store.removeFromSetlist(sl, 0); assertEquals("red", light(0))
+        Store.removeFromSetlist(sl, sl.songIds.indexOf("s0")); assertFalse(Lights.hasSetlistConfig(app, sl.id, "s0"))
+        Store.addToSetlist(sl, listOf("s0"))
+        assertEquals("s0", sl.songIds.last()); assertEquals("blue", light(0)); assertTrue(cfg(0).pages.isEmpty())
+    }
+
+    @Test fun lightsLeftByAnOldVersionAreForgottenWhenAdding() {
+        sl.songIds.remove("s1"); Store.saveSetlist(sl) // retiré avant la v11.5 : ses lumières étaient restées
+        Lights.saveFor(app, song(1), sl.id, Lights.Config("red")); Lights.save(app, "s1", Lights.Config("blue"))
+        val other = Store.createSetlist("Autre", listOf("s1")); Lights.saveFor(app, song(1), other.id, Lights.Config("green"))
+        Store.addToSetlist(sl, listOf("s1"))
+        assertEquals("blue", light(1)); assertEquals("green", cfg(1, other.id).song) // les autres setlists ne bougent pas
+    }
+
     @Test fun everyStyleHasLightsOnAnyRig() {
         for (devs in listOf(listOf(Lights.Device("x", "Seul", Lights.KIND_PAR, listOf("r", "g", "b"), 1)), Lights.devices(app))) {
             Lights.saveDevices(app, devs); val c = LightsPack.choices(app)
@@ -140,6 +161,21 @@ class SetLightsTest {
     }
     @Test fun phone() = plan("tel")
     @Test @Config(qualifiers = "w800dp-h1280dp-port-mdpi") fun tablet() = plan("tablette")
+
+    @Test fun ownLightsAreShownAndGivenBack() {
+        Lights.save(app, "s0", Lights.Config("blue")); Lights.saveFor(app, song(0), sl.id, Lights.Config("red"))
+        val plan = Robolectric.buildActivity(SetLightsActivity::class.java, Intent().putExtra(SetLightsActivity.EXTRA_ID, sl.id)).setup().get()
+        fun marks() = all(plan.window.decorView).filterIsInstance<android.widget.TextView>().count { it.text.toString() == "✎ propres à ce set" }
+        settle(); assertEquals(1, marks()); shot(plan.window.decorView, "propres")
+        val set = Robolectric.buildActivity(SetlistActivity::class.java, Intent().putExtra(SetlistActivity.EXTRA_ID, sl.id)).setup().get(); settle()
+        fun longPress(i: Int) { all(set.window.decorView).filterIsInstance<ListView>().first { it.isShown }.let { l -> l.onItemLongClickListener.onItemLongClick(l, null, i, 0L) }; settle() }
+        val back = "↺  Reprendre les lumières de la bibliothèque"
+        longPress(1); assertFalse(back in items()); dialog().dismiss()
+        longPress(0); item(items().indexOf(back)); dialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick(); settle()
+        assertEquals("blue", light(0)); longPress(0); assertFalse(back in items())
+        Robolectric.buildActivity(SetLightsActivity::class.java, Intent().putExtra(SetLightsActivity.EXTRA_ID, sl.id)).setup().get().let { b ->
+            settle(); assertFalse(all(b.window.decorView).filterIsInstance<android.widget.TextView>().any { it.text.toString().startsWith("✎ propres") }) }
+    }
 
     @Test fun workshopCreationGoesOnATitle() {
         val a = Robolectric.buildActivity(LightsActivity::class.java).setup().get(); a.tap("Atelier"); a.tap("Réglages"); shot(a.window.decorView, "atelier")
