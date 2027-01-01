@@ -73,28 +73,8 @@ object SetLights {
         prefs(ctx).edit().apply { for ((k, v) in snap) if (v == null) remove(k) else putString(k, v) }.apply()
 }
 
-/** Zone « TAP » : le tempo tapé du doigt s'écrit dans [bpmE]. [onTap] : BPM et instant de l'appui (elapsedRealtime), dès le 2e. */
-fun Activity.tapPad(bpmE: EditText, onTap: (Int, Long) -> Unit): TextView {
-    val taps = ArrayList<Long>()
-    return TextView(this).apply {
-        text = "TAP\ntapez le rythme ici"; gravity = Gravity.CENTER; textSize = 22f
-        setTypeface(null, android.graphics.Typeface.BOLD); setTextColor(Color.WHITE)
-        background = roundRect(0xFF333333.toInt(), 0xFF999999.toInt(), 16, 2)
-        setOnClickListener {
-            val now = android.os.SystemClock.elapsedRealtime()
-            if (taps.isNotEmpty() && now - taps.last() > 2500) taps.clear()  // pause : on recommence
-            taps.add(now); while (taps.size > 8) taps.removeAt(0)
-            if (taps.size >= 2) {
-                val bpm = Math.round(60000.0 * (taps.size - 1) / (taps.last() - taps.first())).toInt().coerceIn(30, 300)
-                bpmE.setText(bpm.toString())
-                onTap(bpm, now)
-            }
-        }
-    }
-}
-
 /**
- * Tempo du titre : saisir le BPM ou le taper du doigt (4 appuis ou plus). Le dernier appui cale le temps :
+ * Tempo du titre : saisir le BPM ou le taper du doigt ([tapTempo]). Le dernier appui cale le temps :
  * les clignotements, flashs, respirations et chenillards tombent dessus (sauf durées réglées en ms).
  * [after] : tempo enregistré (0 = sans), ou null si la fenêtre est annulée. Le « tap » s'entend aussitôt sur les lumières : à [after] de remettre le bon.
  */
@@ -104,16 +84,15 @@ fun Activity.askTempo(song: Song, after: (Int?) -> Unit) {
         Lights.bpm(context, song.id).takeIf { it > 0 }?.let { setText(it.toString()) }
         hint = "BPM (ex. 120)"
     }
-    val tap = tapPad(bpmE) { bpm, now -> Lights.Output.setTempo(bpm, now) }
+    val tap = tapTempo(bpmE, 110) { bpm, now -> Lights.Output.setTempo(bpm, now) }
     val box = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), dp(8))
-        addView(subText().apply { setTextColor(TEXT_COLOR); text = "Avec un tempo, les clignotements tombent sur chaque temps, le flash en rapide, " +
-            "la respiration et le chenillard au temps. Les clignotements réglés en millisecondes gardent leurs durées." })
+        addView(subText().apply { setTextColor(TEXT_COLOR); text = "Tapez en rythme, ou écrivez le BPM. Ce tempo est proposé sur les pages du titre, et les lumières le suivent (sauf celles réglées en millisecondes)." })
         addView(bpmE, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
-        addView(tap, LinearLayout.LayoutParams(-1, dp(120)).apply { topMargin = dp(10) })
+        addView(tap, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
     }
     fun save(bpm: Int) { Lights.setBpm(this, song.id, bpm); after(bpm) }
-    AlertDialog.Builder(this).setTitle("🥁 Tempo de « ${song.title} »").setView(box)
+    AlertDialog.Builder(this).setTitle("🥁 Tempo de « ${song.title} »").setView(android.widget.ScrollView(this).apply { addView(box) })
         .setPositiveButton("Enregistrer") { _, _ -> save(bpmE.text.toString().toIntOrNull()?.takeIf { it > 0 }?.coerceIn(30, 300) ?: 0) }
         .setNeutralButton("Sans tempo") { _, _ -> save(0) }
         .setNegativeButton("Annuler") { _, _ -> after(null) }
