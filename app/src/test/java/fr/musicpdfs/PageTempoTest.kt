@@ -64,11 +64,44 @@ class PageTempoTest {
     private fun key(a: ViewerActivity, code: Int) { a.onKeyDown(code, KeyEvent(0, code)); ShadowLooper.idleMainLooper() }
 
     @Test fun blinksOnEveryBeatWithoutDrifting() {
-        for (bpm in listOf(30, 110, 150, 300)) {
+        for (b in TempoStyle.Blink.values()) for (bpm in listOf(30, 110, 150, 300)) {
+            fun on(t: Long) = TempoBadge.level(t, bpm, b) > 0f
             var t = 0L; var flashes = 0
-            while (t < 60_000) { if (TempoBadge.isOn(t, bpm)) flashes++; val n = t + TempoBadge.untilChange(t, bpm); assertTrue(TempoBadge.isOn(t, bpm) != TempoBadge.isOn(n, bpm)); t = n }
-            assertEquals(bpm, flashes)
+            while (t < 60_000) { if (on(t)) flashes++; val n = t + TempoBadge.untilChange(t, bpm, b); assertTrue("$b $bpm $t", on(t) != on(n)); t = n }
+            assertEquals("$b", if (b == TempoStyle.Blink.ALTERNATE) bpm / 2 else bpm, flashes)
         }
+    }
+
+    @Test fun eachStyleDrawsItsOwnBeat() {
+        val a = Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val sheet = Bitmap.createBitmap(1440, 5 * 300, Bitmap.Config.ARGB_8888); val all = Canvas(sheet)
+        for (s in TempoStyle.Shape.values()) for (size in 0..2) {
+            TempoStyle.setShape(app, s); TempoStyle.setSize(app, size)
+            val b = TempoBadge(a).apply { bottomInset = 20f; layout(0, 0, 700, 290) }
+            // juste sur un temps, puis entre deux temps
+            val shots = listOf(0L, 300L).map { ms ->
+                b.open(150, android.os.SystemClock.elapsedRealtime() - ms)
+                Bitmap.createBitmap(700, 290, Bitmap.Config.ARGB_8888).also { it.eraseColor(Color.WHITE); b.draw(Canvas(it)) }
+            }
+            assertFalse("$s $size", shots[0].sameAs(shots[1]))
+            assertEquals(s == TempoStyle.Shape.BORDER, shots[0].getPixel(2, 2) != Color.WHITE)
+            assertEquals("tient dans la largeur", s == TempoStyle.Shape.BORDER, (0 until 290).any { shots[0].getPixel(698, it) != Color.WHITE })
+            if (size == 1) shots.forEachIndexed { i, x -> all.drawBitmap(x, i * 720f, s.ordinal * 300f, null) }
+        }
+        System.getenv("SHOTS")?.let { d -> File(d, "tempo-formes.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    }
+
+    @Test fun styleChosenInTheSettings() {
+        val a = Robolectric.buildActivity(SettingsActivity::class.java).setup().get(); val root = a.window.decorView
+        tap(root, "Contour de la page"); tap(root, "Longtemps allumé"); tap(root, "Grand")
+        assertEquals(TempoStyle.Shape.BORDER, TempoStyle.shape(app)); assertEquals(TempoStyle.Blink.LONG, TempoStyle.blink(app)); assertEquals(2, TempoStyle.size(app))
+        tap(root, "Métronome")
+        later(500)
+        val panel = all(root).filterIsInstance<TempoBadge>().single().parent.parent as View
+        shot(panel, "tempo-reglages")
+        // et depuis la fenêtre du tempo, dans le lecteur
+        image("a"); val r = reader("a"); tap(r.window.decorView, "Tempo (page)"); tap(dialogView(), "Style : Métronome"); tap(dialogView(), "Carré")
+        assertEquals(TempoStyle.Shape.SQUARE, TempoStyle.shape(app))
     }
 
     @Test fun shownForTheChosenTimeThenGone() {

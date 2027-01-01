@@ -184,7 +184,7 @@ class ViewerActivity : Activity() {
             })
         }
         tempoBadge = TempoBadge(this)
-        root.addView(tempoBadge, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(12) })
+        root.addView(tempoBadge, FrameLayout.LayoutParams(-1, -1))
         // Pastilles de couleur des lumières (visibles seulement si les lumières sont activées)
         dotsPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -650,8 +650,7 @@ class ViewerActivity : Activity() {
     private fun placeTempo() {
         val fx = fxBar.visibility == View.VISIBLE
         val handle = dotsBox.visibility == View.VISIBLE && Lights.dotsMode(this) == Lights.DOTS_BOTTOM
-        (tempoBadge.layoutParams as FrameLayout.LayoutParams).bottomMargin = dp((if (fx) 66 else 52) + if (handle) 44 else 0)
-        tempoBadge.requestLayout()
+        tempoBadge.bottomInset = dp((if (fx) 66 else 52) + if (handle) 44 else 0).toFloat()
     }
 
     private fun pageTempoDialog() {
