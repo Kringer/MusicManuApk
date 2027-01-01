@@ -99,6 +99,10 @@ class ViewerActivity : Activity() {
     private val hideInfo = Runnable { info.animate().alpha(0f).setDuration(400) }
     /** Bandeau « Suivant : … » sur la dernière page d'un titre. */
     private lateinit var nextInfo: TextView
+    /** Temps restant du set (setlist dont les titres ont une durée) ; null : rien à afficher. */
+    private lateinit var timeView: SetTimeView
+    private var setClock: SetClock? = null
+    private val timeTick = object : Runnable { override fun run() = refreshTime() }
     /** Première page de chaque titre (index global). */
     private val songFirst = ArrayList<Int>()
 
@@ -179,9 +183,20 @@ class ViewerActivity : Activity() {
             addView(info, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                 bottomMargin = dp(12)
             })
-            addView(nextInfo, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+            timeView = SetTimeView(context).apply {
+                setOnClickListener { toggleTime() }
+                setOnLongClickListener { resetTime(); true }
+                isFocusable = false // la pédale tourne toujours les pages
+            }
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.END
+                addView(timeView, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = dp(6) })
+                addView(nextInfo, LinearLayout.LayoutParams(-2, -2))
+                topRight = this
+            }, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
                 topMargin = dp(8); rightMargin = dp(8)
             })
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> post { placeTopRight() } }
         }
         tempoBadge = TempoBadge(this)
         root.addView(tempoBadge, FrameLayout.LayoutParams(-1, -1))
@@ -282,6 +297,8 @@ class ViewerActivity : Activity() {
                 songsShown.forEachIndexed { i, s -> AmbiancePages.of(s).let { if (it.isNotEmpty()) ambiances[i] = it } }
                 spreads = AmbiancePages.spreadStarts(pages.mapIndexed { i, r -> i == 0 || pages[i - 1].song != r.song }, pages.map { isAmbiance(it) })
                 if (pages.isEmpty()) { toast("Aucune page à afficher."); finish(); return@post }
+                if (setlistId != null && resumeKey == "setlist_$setlistId" && Stage.showTime(this))
+                    setClock = SetClock(songsShown.map { if (AmbiancePages.isAmbiance(it)) -1 else SetTime.secs(this, it) }).takeIf { it.useful }
                 // Lecture depuis un titre de la setlist : les titres d'avant restent accessibles
                 val startLoaded = loadedFrom.indexOfFirst { it >= startSong }
                 val start = songFirst.getOrNull(startLoaded)?.takeIf { it >= 0 } ?: 0
@@ -341,6 +358,8 @@ class ViewerActivity : Activity() {
 
     private fun next() {
         if (pages.isEmpty()) return
+        // mains prises : le chrono part tout seul à la première page tournée
+        if (!rehearsing) setClock?.let { if (!it.started) it.start(android.os.SystemClock.elapsedRealtime()) }
         val e = spreadEnd(current)
         if (e < pages.size - 1) show(e + 1) else flashInfo("Fin de la setlist")
     }
@@ -368,6 +387,8 @@ class ViewerActivity : Activity() {
         if (current != tempoPage) refreshTempo()
 
         val ref = pages[current]
+        setClock?.move(ref.song, android.os.SystemClock.elapsedRealtime())
+        refreshTime()
         val songPages = pages.count { it.song == ref.song }
         val pageInfo = when {
             songPages <= 1 -> ""
@@ -660,6 +681,46 @@ class ViewerActivity : Activity() {
         PageTempo.edit(this, song, ref.page) { refreshTempo(it) }
     }
 
+    // ---------- Temps restant du set ----------
+
+    /** Coin en haut à droite : temps restant, puis titre suivant. */
+    private lateinit var topRight: LinearLayout
+
+    private fun refreshTime() {
+        main.removeCallbacks(timeTick)
+        val c = setClock ?: return
+        val now = android.os.SystemClock.elapsedRealtime()
+        timeView.show(c, now)
+        timeView.visibility = View.VISIBLE
+        // au prochain changement de seconde (titre sans durée : rien ne bouge)
+        val left = c.titleLeft(now)
+        if (c.running && tvVisible && left != null) main.postDelayed(timeTick, left.mod(1000L).let { if (it == 0L) 1000L else it })
+    }
+
+    private fun toggleTime() {
+        val c = setClock ?: return
+        if (touchLocked) { flashInfo("🔒 Tactile verrouillé : gardez le doigt appuyé 2 s sur la page pour déverrouiller"); return }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (c.running) c.pause(now) else c.start(now)
+        flashInfo(if (c.running) "⏱ Chrono du set en marche" else "⏱ Chrono en pause (appui : reprendre, appui long : remettre à zéro)")
+        refreshTime()
+    }
+
+    private fun resetTime() {
+        if (touchLocked) return
+        setClock?.reset()
+        flashInfo("⏱ Chrono remis à zéro : il repart d'un appui, ou à la prochaine page tournée")
+        refreshTime()
+    }
+
+    /** Barre des lumières ouverte en haut : le coin passe dessous. */
+    private fun placeTopRight() {
+        val open = dotsBox.visibility == View.VISIBLE && dotsPanel.visibility == View.VISIBLE && Lights.dotsMode(this) != Lights.DOTS_BOTTOM
+        val top = if (open) dotsBox.top + dotsPanel.bottom + dp(4) else dp(8)
+        val lp = topRight.layoutParams as FrameLayout.LayoutParams
+        if (lp.topMargin != top) { lp.topMargin = top; topRight.layoutParams = lp }
+    }
+
     // ---------- Reprise ----------
 
     /** Propose de reprendre là où la lecture s'était arrêtée (moins de 24 h avant). */
@@ -946,6 +1007,7 @@ class ViewerActivity : Activity() {
     override fun onStart() {
         super.onStart()
         tvVisible = true
+        refreshTime()
         if (Tv.enabled(this)) Tv.keepWifiAwake(this, true)
         projector.start()
     }
@@ -964,6 +1026,7 @@ class ViewerActivity : Activity() {
         super.onStop()
         projector.stop()
         tvVisible = false
+        main.removeCallbacks(timeTick)
         Tv.keepWifiAwake(this, false)
         if (Tv.enabled(this)) Tv.client(this).show(null)
     }

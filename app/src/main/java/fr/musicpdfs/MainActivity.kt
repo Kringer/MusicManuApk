@@ -104,7 +104,8 @@ class MainActivity : Activity() {
         val songs = s.songIds.mapNotNull { Store.song(it) }
         fillThumbStrip((shell.getChildAt(0) as LinearLayout).getChildAt(2) as LinearLayout, songs.firstOrNull(), songs.lastOrNull())
         (shell.getChildAt(0) as LinearLayout).getChildAt(0).setOnClickListener { play(s) }
-        (texts.getChildAt(1) as TextView).text = titlesLabel(s.songIds) + "  •  " + kindsSummary(s.songIds) + "  •  " + setlistSize(s.songIds)
+        (texts.getChildAt(1) as TextView).text = titlesLabel(s.songIds) + "  •  " + kindsSummary(s.songIds) + "  •  " + setlistSize(s.songIds) +
+            (SetTime.total(this, s.songIds)?.let { "  •  ⏱ $it" } ?: "")
         return shell
     }
 

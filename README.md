@@ -69,6 +69,11 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
   **Style** (v10.7, `TempoStyle.kt`, Réglages › « Tempo sur les pages » avec aperçu animé, ou « 🎨 Style » dans la fenêtre du tempo) : rond, carré,
   métronome, 4 points ou contour de l'écran ; flash, moitié-moitié, longtemps allumé, fondu ou un temps sur deux ; trois tailles.
   Clés `tempo_shape`, `tempo_blink`, `tempo_size`.
+- **⏱ Temps restant du set** (`SetTime.kt`) : chaque titre peut avoir une durée (bouton ⏱ de la setlist, « Suivant » passe au titre d'après ; ou appui long
+  sur un titre, ou ⋮ dans la bibliothèque). Le bouton ⏱ montre le total ; « + 2 titres » : il reste des titres sans durée. En lecture d'une setlist, le coin en haut à
+  droite montre le temps restant du set et du titre (« titre +0:20 » : dépassé). Le chrono part d'un appui dessus ou à la première page tournée ; appui : pause,
+  appui long : remise à zéro. Chaque titre garde son temps déjà joué si l'on revient en arrière. À masquer dans Réglages › Scène.
+  Clés `time_song_<titre>` (secondes, sauvegardée avec la bibliothèque) et `reader_set_time`.
 - **Mode concert** (Réglages › Scène) : luminosité au maximum et/ou « Ne pas déranger » pendant la lecture
   (autorisation Android demandée une fois ; le mode d'avant est rétabli en sortant).
 - **Accueil** : bouton « ▶ Ce soir / date : setlist » qui lance la setlist du prochain concert ; rappel de sauvegarde
