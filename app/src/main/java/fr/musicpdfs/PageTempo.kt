@@ -72,7 +72,7 @@ object PageTempo {
                 text = "Le tempo s'affiche sur la page et bat la mesure." + if (title > 0) " Tempo du titre : $title BPM." else ""
             })
             addView(bpmE, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(8) })
-            addView(a.tapPad(bpmE) { _, now -> tapped = now }, LinearLayout.LayoutParams(-1, a.dp(96)).apply { topMargin = a.dp(8) })
+            addView(a.tapTempo(bpmE, 84) { _, now -> tapped = now }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(8) })
             addView(a.subText().apply { text = "Afficher pendant :"; setPadding(0, a.dp(12), 0, 0) })
             addView(a.chips(durations.map { if (it == ALWAYS) "Toujours" else "$it s" }, durations.indexOf(secs)) { secs = durations[it] }.apply { setPadding(0, a.dp(6), 0, a.dp(4)) })
             addView(a.actionButton("🎨 Style : ${TempoStyle.label(a)}…") {}.apply {

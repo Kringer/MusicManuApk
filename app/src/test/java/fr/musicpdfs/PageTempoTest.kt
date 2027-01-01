@@ -145,6 +145,34 @@ class PageTempoTest {
         assertTrue(PageTempo.of(s).isEmpty()); assertEquals(View.GONE, b.visibility)
     }
 
+    @Test fun tempoFoundFromTheTaps() {
+        fun find(vararg gaps: Long): Int { val t = TapTempo(); var now = 1000L; t.tap(now); gaps.forEach { now += it; t.tap(now) }; return t.bpm }
+        assertEquals(0, find()); assertEquals(120, find(500))
+        assertEquals(120, find(480, 520, 510, 490, 505, 495))
+        assertEquals("appui oublié", 120, find(500, 500, 1000, 500, 500))
+        assertEquals("appui en trop", 120, find(500, 500, 250, 250, 500, 500, 500))
+        assertEquals("rebond", 120, find(500, 500, 40, 460, 500))
+        assertEquals("autre rythme", 90, find(400, 400, 400, 400, 667, 667, 667))
+        assertEquals("après une pause", 100, find(400, 400, 5000, 600, 600))
+        assertEquals(30, find(2000, 2000)); assertEquals(300, find(200, 200, 200))
+    }
+
+    @Test fun titleTempoFromTheLibraryMenu() {
+        val s = image("Jolene"); val a = Robolectric.buildActivity(LibraryActivity::class.java).setup().get(); ShadowLooper.idleMainLooper()
+        LibraryActivity::class.java.getDeclaredMethod("actions", Song::class.java).apply { isAccessible = true }.invoke(a, s)
+        val l = (ShadowDialog.getLatestDialog() as AlertDialog).listView
+        val i = (0 until l.count).first { l.getItemAtPosition(it).toString().contains("Tempo") }; l.performItemClick(null, i, 0); ShadowLooper.idleMainLooper()
+        val pad = all(dialogView()).filterIsInstance<TextView>().first { it.text.startsWith("TAP") }
+        // le doigt qui se pose compte une fois, celui qui se lève jamais
+        repeat(5) {
+            val now = android.os.SystemClock.uptimeMillis()
+            for (k in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) pad.dispatchTouchEvent(android.view.MotionEvent.obtain(now, now, k, 5f, 5f, 0))
+            later(800)
+        }
+        assertEquals("TAP\n75 BPM", pad.text.toString()); shot(dialogView(), "tempo-doigt")
+        tap(dialogView(), "double"); tap(dialogView(), "Enregistrer"); assertEquals(150, Lights.bpm(app, s.id)); assertEquals(0, Lights.Output.bpm)
+    }
+
     @Test fun followsItsPagesAndCopies() {
         val s = image("a"); val v = image("v", "a"); val m = PageTempo.Mark(150, 10)
         PageTempo.save(s, mapOf(1 to m)); assertEquals(mapOf(1 to m), PageTempo.of(v))
