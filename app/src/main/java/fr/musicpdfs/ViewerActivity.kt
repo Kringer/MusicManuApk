@@ -497,16 +497,8 @@ class ViewerActivity : Activity() {
 
     // ---------- Pédale Bluetooth / clavier ----------
 
-    private fun isNextKey(code: Int) = code == KeyEvent.KEYCODE_PAGE_DOWN ||
-        code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_DOWN ||
-        code == KeyEvent.KEYCODE_SPACE || code == KeyEvent.KEYCODE_ENTER ||
-        code == KeyEvent.KEYCODE_NUMPAD_ENTER || code == KeyEvent.KEYCODE_DPAD_CENTER ||
-        code == KeyEvent.KEYCODE_MEDIA_NEXT || code == KeyEvent.KEYCODE_VOLUME_DOWN
-
-    private fun isPrevKey(code: Int) = code == KeyEvent.KEYCODE_PAGE_UP ||
-        code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_UP ||
-        code == KeyEvent.KEYCODE_MEDIA_PREVIOUS || code == KeyEvent.KEYCODE_VOLUME_UP ||
-        code == KeyEvent.KEYCODE_DEL
+    private fun isNextKey(code: Int) = Pedal.isNext(code)
+    private fun isPrevKey(code: Int) = Pedal.isPrev(code)
 
     /** Touches de la pédale qui ne servent jamais à écrire (utilisables même menu ouvert). */
     private fun isPedalOnly(code: Int) = code == KeyEvent.KEYCODE_PAGE_DOWN || code == KeyEvent.KEYCODE_PAGE_UP ||

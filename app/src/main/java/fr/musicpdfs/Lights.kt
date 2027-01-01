@@ -1181,8 +1181,8 @@ object Lights {
     /** Boîtier trouvé sur le réseau. */
     class Node(val ip: String, val name: String)
 
-    /** Cherche les boîtiers Art-Net du réseau pendant ~2 s (thread d'arrière-plan). */
-    fun discover(ctx: Context): List<Node> {
+    /** Cherche les boîtiers Art-Net du réseau pendant ~2 s (thread d'arrière-plan). [at] : adresse à interroger aussi directement. */
+    fun discover(ctx: Context, at: String? = null): List<Node> {
         val found = LinkedHashMap<String, Node>()
         var sock: DatagramSocket? = null
         try {
@@ -1190,13 +1190,15 @@ object Lights {
             sock.soTimeout = 300
             val poll = artPoll()
             val bcast = InetAddress.getByName("255.255.255.255")
-            val end = SystemClock.elapsedRealtime() + 2200
+            val direct = try { at?.let { InetAddress.getByName(it) }?.takeIf { it != bcast } } catch (e: Exception) { null }
+            val end = System.nanoTime() / 1_000_000 + 2200
             var nextPoll = 0L
             val buf = ByteArray(1024)
-            while (SystemClock.elapsedRealtime() < end) {
-                val now = SystemClock.elapsedRealtime()
+            while (System.nanoTime() / 1_000_000 < end) {
+                val now = System.nanoTime() / 1_000_000
                 if (now >= nextPoll) {
                     try { sock.send(DatagramPacket(poll, poll.size, bcast, PORT)) } catch (e: Exception) {}
+                    if (direct != null) try { sock.send(DatagramPacket(poll, poll.size, direct, PORT)) } catch (e: Exception) {}
                     nextPoll = now + 700
                 }
                 val pk = DatagramPacket(buf, buf.size)

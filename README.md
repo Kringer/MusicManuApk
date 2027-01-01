@@ -80,6 +80,17 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
   `reader_rehearsal_s` (préférences `settings`, sauvegardées) ; reprise et date de sauvegarde dans les
   préférences `local` (propres à l'appareil, non sauvegardées). Code : `Stage.kt`.
 
+## Contrôle avant concert (`CheckActivity.kt`, `PreCheck.kt`, `Pedal.kt`)
+
+Un écran qui dit en vert ou en rouge ce qui est prêt, avec un bouton pour réparer. Ouvert depuis l'accueil (à côté de « ▶ Ce soir »),
+une setlist (« Contrôle ») ou « Plus ». Par défaut : la setlist du prochain concert. Gris : pas utilisé, ne compte pas.
+- **Boîtier lumière** : répond-il à l'adresse réglée (ArtPoll, page web ou écho) ; envoi désactivé alors que des titres ont des lumières ;
+  adresses DMX qui se chevauchent. Les projecteurs ne répondent jamais : « Allumer 3 secondes » les montre.
+- **Télé** : 10 questions, même exigence que « Vérifier la liaison » ; si elle a changé d'adresse, elle est recherchée et retenue.
+- **Pédale** : connectée, pile si elle la donne (Android 12), et essai en appuyant dessus.
+- **Batterie** : rouge sous 50 % (20 % si branchée) ou en économie d'énergie.
+- **Fichiers** : chaque page de la setlist s'ouvre ; lumières ou images du public supprimées.
+
 ## Pédale Bluetooth
 
 | Page suivante | Page précédente |

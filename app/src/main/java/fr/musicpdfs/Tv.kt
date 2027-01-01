@@ -16,7 +16,9 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.Inet4Address
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.Socket
 
 /** L'écran du public (un autre appareil, MusicManu en mode télé) : réglages, images envoyées, fenêtre de réglage. Désactivé par défaut : l'app n'envoie alors rien. */
@@ -35,7 +37,7 @@ object Tv {
 
     /** Par le Wi-Fi s'il est là : sans Internet, Android enverrait sinon la demande en 4G. */
     @Suppress("DEPRECATION")
-    private fun open(ctx: Context, host: String, port: Int, timeout: Int): Socket {
+    internal fun open(ctx: Context, host: String, port: Int, timeout: Int): Socket {
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val wifi = try {
             cm.allNetworks.firstOrNull { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
@@ -44,6 +46,12 @@ object Tv {
         try { s.connect(InetSocketAddress(host, port), timeout) } catch (e: Exception) { try { s.close() } catch (x: Exception) {}; throw e }
         return s
     }
+
+    /** Adresses de cet appareil sur le Wi-Fi (ou un câble réseau) ; vide s'il n'y est pas. */
+    fun localAddresses(): List<String> = try {
+        NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback && Regex("(wlan|swlan|ap|eth).*").matches(it.name) }
+            .flatMap { it.inetAddresses.toList() }.filterIsInstance<Inet4Address>().mapNotNull { it.hostAddress }
+    } catch (e: Exception) { emptyList() }
 
     private var awake: WifiManager.WifiLock? = null
 

@@ -305,7 +305,7 @@ class BottomNav(private val a: android.app.Activity, private val current: Int) :
             addView(a.evenRow(listOf(t("Contacts", R.drawable.ic_people, 0xFF60A5FA.toInt(), ContactsActivity::class.java),
                 t("Groupes", R.drawable.ic_guitar, 0xFF60A5FA.toInt(), BandsActivity::class.java),
                 t("Télé", R.drawable.ic_tv, 0xFF2DD4BF.toInt(), TvActivity::class.java)), 66))
-            addView(a.evenRow(listOf(t("Statistiques", R.drawable.ic_chart, 0xFF8BC34A.toInt(), StatsActivity::class.java),
+            addView(a.evenRow(listOf(t("Contrôle", R.drawable.ic_checkup, 0xFF4ADE80.toInt(), CheckActivity::class.java), t("Statistiques", R.drawable.ic_chart, 0xFF8BC34A.toInt(), StatsActivity::class.java),
                 a.iconButton("Réglages", R.drawable.ic_cog, primary = a is SettingsActivity, vertical = true) { dlg?.dismiss(); if (a !is SettingsActivity) a.startActivity(android.content.Intent(a, SettingsActivity::class.java)) }), 66),
                 LayoutParams(-1, -2).apply { topMargin = a.dp(8) })
         }

@@ -98,9 +98,12 @@ class SetlistActivity : Activity() {
                 actionButton("▶ Lire") { play(0) },
                 actionButton(if (isPhone) "📄 Export PDF" else "📄 Exporter PDF", primary = true) { pickExport() }
             ))
-            addView(padded(iconButton("Lumières du set", R.drawable.ic_bulb_line, 0xFFFFC46B.toInt()) {
-                startActivity(Intent(context, SetLightsActivity::class.java).putExtra(SetLightsActivity.EXTRA_ID, setlist.id))
-            }.apply { minimumHeight = dp(44) }, top = 0))
+            addView(padded(evenRow(listOf(
+                iconButton("Lumières du set", R.drawable.ic_bulb_line, 0xFFFFC46B.toInt()) {
+                    startActivity(Intent(context, SetLightsActivity::class.java).putExtra(SetLightsActivity.EXTRA_ID, setlist.id))
+                },
+                iconButton("Contrôle", R.drawable.ic_checkup, 0xFF4ADE80.toInt()) { CheckActivity.open(this@SetlistActivity, setlist.id) }
+            ), 44), top = 0))
             hintText = smallHint("⇅  Glissez ≡ pour changer l'ordre  •  appui : lire à partir de ce titre  •  appui long : aperçu / modifier le PDF")
             addView(hintText)
             addView(empty, LinearLayout.LayoutParams(-1, -2))
