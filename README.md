@@ -78,8 +78,11 @@ Les images (PNG, JPEG, WebP) sont acceptées aussi, et s'enchaînent avec les PD
   Clés `time_song_<titre>` (secondes, sauvegardée avec la bibliothèque) et `reader_set_time`.
 - **🎸 Accordage et pédale Drop** (`Tuning.kt`) : pour chaque titre, l'accordage de la guitare (tout prêt ou corde par corde) et les demi-tons de la
   pédale Drop. Réglage : appui long dans le lecteur, ⋮ de la bibliothèque ou appui long dans une setlist. Sans réglage : accordage standard, pédale éteinte.
-  À l'arrivée sur un titre, une grande alerte orange dit ce qu'il faut changer par rapport au titre quitté (retour au standard et pédale à éteindre compris) ;
-  elle se réduit au bout de 20 s ou d'un appui. La dernière page du titre d'avant l'annonce déjà. Même accordage : simple rappel. « Garder l'accordage
+  À l'arrivée sur un titre, une bulle par chose à faire (guitare en orange, pédale en jaune, chacune avec son icône), par rapport au titre quitté,
+  retour au standard et pédale à éteindre compris. Elles clignotent 4 fois (au choix), restent 5, 10, 15 ou 20 s, puis passent en miniatures en bas à
+  droite. La dernière page du titre d'avant les annonce déjà. Affichage au choix (Réglages, ou fenêtre de l'accordage) : sur la page du titre, sur une
+  page à part avant le titre, ou une page avant et une page après pour tout remettre. Ces pages sont calculées pendant la lecture, selon l'ordre de la
+  setlist : les PDF ne changent pas. Clés `tune_alert_mode`, `tune_alert_s`, `tune_alert_blink`. Même accordage : simple rappel. « Garder l'accordage
   d'avant » pour une pause ou un titre sans guitare (d'office pour les pages d'ambiance). Clé `tuning_<titre>`, sauvegardée avec la bibliothèque.
 - **Mode concert** (Réglages › Scène) : luminosité au maximum et/ou « Ne pas déranger » pendant la lecture
   (autorisation Android demandée une fois ; le mode d'avant est rétabli en sortant).

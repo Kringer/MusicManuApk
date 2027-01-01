@@ -76,7 +76,7 @@ class TogetherTest {
             ViewerActivity::class.java.getDeclaredMethod("jump", Int::class.java).apply { isAccessible = true }.let { it.invoke(a, 0); it.invoke(a, 1) }
             check("timeView", "nextInfo", "tuneCard", "info", "blackButton")
             if (size == 1) shot(a.window.decorView, "$name-alerte-$shape")
-            (view("tuneCard")).performClick(); check("timeView", "nextInfo", "tunePill", "info", "blackButton")
+            (view("tuneCard") as ViewGroup).let { c -> while (c.childCount > 0) c.getChildAt(0).performClick() }; check("timeView", "nextInfo", "tunePill", "info", "blackButton")
         }
         shot(a.window.decorView, "$name-rappel")
         Lights.setEnabled(app, false)

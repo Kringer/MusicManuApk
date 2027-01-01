@@ -40,36 +40,84 @@ object Tuning {
 
     // ---------- Textes ----------
 
-    /** « Mi grave en Ré  •  Pédale Drop −2 demi-tons ». */
-    fun label(s: State): String {
+    private fun guitarLabel(s: State): String {
         val all = s.strings.distinct().singleOrNull()
         val named = PRESETS.drop(4).firstOrNull { it.second == s.strings }
         val guitar = when {
-            s.standard -> null
+            s.standard -> "Accordage standard"
             all != null -> "Toutes les cordes ${semitones(Math.abs(all))} plus " + if (all < 0) "bas" else "haut"
             named != null -> named.first + " (" + s.strings.mapIndexed { i, o -> note(i, o) }.joinToString(" ") + ")"
             else -> s.strings.withIndex().filter { it.value != 0 }.joinToString(", ") { (i, o) -> "${STRINGS[i]} en ${note(i, o)}" }
         }
-        val pedal = if (s.drop == 0) null else "Pédale Drop −${semitones(s.drop)}"
-        return listOfNotNull(guitar, pedal).joinToString("  •  ").ifEmpty { "Accordage standard, pédale éteinte" }
+        return guitar
     }
 
-    /** Ce qu'il faut faire pour passer de [from] à [to], une action par ligne (vide : rien à changer). */
-    fun changes(from: State, to: State): List<String> {
-        val out = ArrayList<String>()
+    private fun pedalLabel(s: State) = if (s.drop == 0) "Pédale Drop éteinte" else "Pédale Drop −${semitones(s.drop)}"
+
+    /** État d'un seul des deux, pour sa miniature. */
+    fun label(s: State, gear: Gear) = if (gear == Gear.GUITAR) "🎸 " + guitarLabel(s) else "🎛 " + pedalLabel(s)
+
+    /** « Mi grave en Ré  •  Pédale Drop −2 demi-tons ». */
+    fun label(s: State): String = if (s.isDefault) "Accordage standard, pédale éteinte" else
+        listOfNotNull(if (s.standard) null else guitarLabel(s), if (s.drop == 0) null else pedalLabel(s)).joinToString("  •  ")
+
+    enum class Gear(val title: String, val color: Int) { GUITAR("🎸 GUITARE", ORANGE), PEDAL("🎛 PÉDALE DROP", 0xFFFFEE58.toInt()) }
+    /** Une chose à faire : chacune a sa propre bulle, pour n'en oublier aucune. */
+    data class Action(val gear: Gear, val text: String)
+
+    /** Ce qu'il faut faire pour passer de [from] à [to] (vide : rien à changer). */
+    fun actions(from: State, to: State): List<Action> {
+        val out = ArrayList<Action>()
         val d = to.strings.indices.map { to.strings[it] - from.strings[it] }
         fun arrow(n: Int) = if (n < 0) "↓" else "↑"
         val same = d.distinct().singleOrNull()
-        if (same != null && same != 0) out.add("Toutes les cordes : ${semitones(Math.abs(same))} plus ${if (same < 0) "bas ↓" else "haut ↑"}")
-        else d.forEachIndexed { i, n -> if (n != 0) out.add("Corde de ${STRINGS[i]} : ${note(i, from.strings[i])} → ${note(i, to.strings[i])} ${arrow(n)}") }
-        if (to.standard && !from.standard) out.add("(retour à l'accordage standard)")
-        when {
-            from.drop == to.drop -> {}
-            to.drop == 0 -> out.add("ÉTEINDRE la pédale Drop")
-            from.drop == 0 -> out.add("ACTIVER la pédale Drop : −${semitones(to.drop)}")
-            else -> out.add("Pédale Drop : passer de −${semitones(from.drop)} à −${semitones(to.drop)}")
-        }
+        val lines = if (same == 0) emptyList()
+            else if (same != null) listOf("Toutes les cordes : ${semitones(Math.abs(same))} plus ${if (same < 0) "bas ↓" else "haut ↑"}")
+            else d.indices.filter { d[it] != 0 }.map { "Corde de ${STRINGS[it]} : ${note(it, from.strings[it])} → ${note(it, to.strings[it])} ${arrow(d[it])}" }
+        if (lines.isNotEmpty()) out.add(Action(Gear.GUITAR, (lines + if (to.standard) listOf("(retour à l'accordage standard)") else emptyList()).joinToString("\n")))
+        if (from.drop != to.drop) out.add(Action(Gear.PEDAL, when {
+            to.drop == 0 -> "ÉTEINDRE la pédale"
+            from.drop == 0 -> "ACTIVER : −${semitones(to.drop)}"
+            else -> "Passer de −${semitones(from.drop)} à −${semitones(to.drop)}"
+        }))
         return out
+    }
+
+    // ---------- Affichage des alertes (réglages communs à tous les titres) ----------
+
+    /** Bulles sur la page du titre ; une page avant le titre ; une page avant, et une après pour tout remettre. */
+    const val ON_PAGE = 0
+    const val BEFORE = 1
+    const val AROUND = 2
+    private val MODES = listOf("Sur la page du titre", "Une page avant le titre", "Une page avant et une page après")
+    private val MODE_HELP = listOf("Les bulles s'affichent par-dessus la première page du titre.",
+        "Une page à part s'affiche avant le titre, puis les paroles. Le retour au standard est rappelé sur le titre d'après.",
+        "Une page à part avant le titre, et une autre à la fin pour remettre l'accordage standard et éteindre la pédale. Si le titre d'après demande lui aussi un réglage, seule sa page s'affiche, avec ce qui change.")
+
+    fun mode() = (Store.settings()?.getInt("tune_alert_mode", ON_PAGE) ?: ON_PAGE).coerceIn(ON_PAGE, AROUND)
+    fun setMode(m: Int) { Store.settings()?.edit()?.putInt("tune_alert_mode", m)?.apply() }
+    fun blink() = Store.settings()?.getBoolean("tune_alert_blink", true) ?: true
+    fun setBlink(on: Boolean) { Store.settings()?.edit()?.putBoolean("tune_alert_blink", on)?.apply() }
+
+    /** Temps des bulles en haut de la page avant de passer en miniature (clignotement compris). */
+    val SECONDS = listOf(5, 10, 15, 20)
+    fun seconds() = Store.settings()?.getInt("tune_alert_s", 5)?.takeIf { it in SECONDS } ?: 5
+    fun setSeconds(s: Int) { Store.settings()?.edit()?.putInt("tune_alert_s", s)?.apply() }
+
+    fun alertPanel(ctx: android.content.Context): View = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        val help = ctx.subText().apply { setPadding(ctx.dp(4), ctx.dp(6), ctx.dp(4), ctx.dp(6)) }
+        val chips = MODES.map { m -> IconText(ctx).apply { text = m; textSize = 14f; gravity = Gravity.CENTER; setPadding(ctx.dp(12), ctx.dp(10), ctx.dp(12), ctx.dp(10)) } }
+        fun paint() {
+            chips.forEachIndexed { i, c -> val on = i == mode(); c.background = ctx.chipBackground(on); c.setTextColor(if (on) TEXT_COLOR else SUB_COLOR); c.isSelected = on }
+            help.text = MODE_HELP[mode()]
+        }
+        chips.forEachIndexed { i, c -> c.setOnClickListener { setMode(i); paint() }; addView(c, LinearLayout.LayoutParams(-1, -2).apply { topMargin = ctx.dp(6) }) }
+        paint()
+        addView(help)
+        addView(ctx.subText().apply { text = "Bulles en haut de la page, avant de passer en miniature en bas à droite :"; setTextColor(TEXT_COLOR); setPadding(ctx.dp(4), ctx.dp(8), ctx.dp(4), ctx.dp(2)) })
+        addView(ctx.chips(SECONDS.map { "$it s" }, SECONDS.indexOf(seconds())) { setSeconds(SECONDS[it]) })
+        addView(ctx.switchRow("Faire clignoter les alertes 4 fois au début", blink()) { _, on -> setBlink(on) })
     }
 
     // ---------- Réglage d'un titre ----------
@@ -166,6 +214,10 @@ object Tuning {
                 }
             })
             addView(guitar)
+            addView(a.actionButton("⚙ Affichage des alertes…") {
+                val p = LinearLayout(a).apply { setPadding(a.dp(16), a.dp(4), a.dp(16), a.dp(4)); addView(alertPanel(a), LinearLayout.LayoutParams(-1, -2)) }
+                android.app.AlertDialog.Builder(a).setTitle("Affichage des alertes").setView(android.widget.ScrollView(a).apply { addView(p) }).setPositiveButton("OK", null).show()
+            }.apply { minHeight = a.dp(44) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(14) })
         }
         refresh()
         a.formDialog("🎸 Accordage de « ${s.title} »", box) { save(s, if (keep) null else State(strings.toList(), drop)); after(); true }
