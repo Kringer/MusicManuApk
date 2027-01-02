@@ -10,7 +10,7 @@ import org.json.JSONObject
  */
 object SettingsMerge {
     /** Réglages propres à un titre ou à une setlist : ils voyagent avec la bibliothèque. */
-    private val SONG_PREFIXES = listOf("dmx_song_", "dmx_bpm_", "dmx_style_", "dmx_amb_", "dmx_sl_", "dmx_fx_", "proj_song_", "tempo_pages_", "time_song_", "tuning_", "cue_song_", "rig_song_")
+    private val SONG_PREFIXES = Store.SONG_KEYS + listOf("dmx_sl_", "dmx_fx_")
     fun isSongKey(k: String) = SONG_PREFIXES.any { k.startsWith(it) }
 
     const val SCENES = "dmx_scenes"
@@ -69,7 +69,7 @@ object SettingsMerge {
         if (replace) out.keys.filter { isSongKey(it) }.forEach { out.remove(it) } // bibliothèque seule remplacée
         val ownRig = cur.containsKey(DEVICES)
         for ((k, v) in inc) when {
-            k in LOOKS || k == PROFILES -> {}
+            k in LOOKS || k == PROFILES || k == Remote.KEY -> {}
             k in RIG && !prefs && ownRig -> {} // bibliothèque seule : le montage de l'appareil ne change pas
             !prefs && !isSongKey(k) && k !in RIG -> {}
             else -> out[k] = v
@@ -82,6 +82,11 @@ object SettingsMerge {
                 defaultsUsed(key, inc, defaults).filter { it.optString("id") !in have }
             }
             out[key] = json(union(mine, theirs) { it.optString("id") })
+        }
+        // télécommande : les boutons de l'appareil restent, ceux qui lui manquent s'ajoutent à la fin
+        if (prefs && Remote.KEY in inc) {
+            val mine = list(cur[Remote.KEY]); val have = mine.map(::button).toSet()
+            out[Remote.KEY] = json(mine + list(inc[Remote.KEY]).filter { button(it) !in have })
         }
         var saved: String? = null
         if (prefs) {
@@ -104,6 +109,9 @@ object SettingsMerge {
     fun missing(now: Map<String, Any>, inc: Map<String, Any>): Int =
         inc.keys.count { isSongKey(it) && now[it] != inc[it] } +
             LOOKS.sumOf { key -> val ids = list(now[key]).map { it.optString("id") }.toSet(); list(inc[key]).count { it.optString("id") !in ids } }
+
+    /** Ce que fait un bouton de la télécommande, sans son nom. */
+    private fun button(o: JSONObject) = Remote.key(o).does
 
     private fun list(v: Any?): List<JSONObject> = if (v == null) emptyList() else try {
         val a = JSONArray(v.toString()); (0 until a.length()).mapNotNull { a.optJSONObject(it) }

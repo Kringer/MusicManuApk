@@ -283,6 +283,8 @@ object Backup {
 
     class Content(val dir: File, val data: JSONObject) {
         val parts get() = partsOf(data)
+        /** Sauvegarde de toute l'app, y compris une ancienne, faite avant que les parties ou les groupes existent. */
+        val whole get() = parts == ALL || !data.has("parts")
         val events get() = data.optJSONArray("contact_events")?.length() ?: 0
         val songs get() = data.optJSONArray("songs")?.length() ?: 0
         val setlists get() = data.optJSONArray("setlists")?.length() ?: 0

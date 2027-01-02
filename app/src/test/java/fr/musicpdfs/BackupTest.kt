@@ -70,7 +70,21 @@ class BackupTest {
         Lights.save(ctx, "a", Lights.Config("s1").apply { pages[2] = "q1" }); Lights.setBpm(ctx, "a", 74)
         Lights.saveFor(ctx, Store.song("b")!!, sl.id, Lights.Config("t1")); Lights.setFxButtons(ctx, sl.id, listOf("q1", "flash"))
         Projection.save(ctx, "a", Projection.Config("file:bg_1.img").apply { pageText[1] = "Paroles\n« ici »" })
+        fillRecent(sl.id)
         prefs.edit().putStringSet("library_collapsed", setOf("x", "y")).putLong("l", 5L).putBoolean("reader_crop", true).commit()
+    }
+
+    /** Les nouveautés de la 9.3 à la 12.2. */
+    private fun fillRecent(sl: String) {
+        val a = Store.song("a")!!; val b = Store.song("b")!!
+        LightsFx.save(ctx, LightsFx.list(ctx) + LightsFx.Effect("fx_mine", "Mon éclat", "s1", LightsFx.BURST, LightsZone.LEFT, 2500, "blue", false))
+        Remote.save(ctx, listOf(Remote.Key("fx_mine", "Mon Pow"), Remote.Key("s1", "Refrain", "Fort", hold = true, zone = LightsZone.RIGHT)))
+        Remote.setOrder(ctx, Remote.BY_HAND)
+        AmpRig.save(a, AmpRig.Rigs(AmpRig.Rig("12", "Crunch"), mapOf(2 to AmpRig.Rig("12-3"))))
+        SoundCue.save(a, SoundCue.Cues(3, mapOf(1 to 5))); Tuning.save(b, Tuning.State(drop = 2)); Tuning.setSeconds(9)
+        PageTempo.save(a, mapOf(1 to PageTempo.Mark(92, 12))); SetTime.setSecs(ctx, a, 245); AmbiancePages.mark(b, setOf(0, 3))
+        Lights.saveFor(ctx, a, sl, Lights.Config("fx_mine").apply { pages[4] = "t1" })
+        Tv.setHost(ctx, "192.168.1.77"); TempoStyle.setSize(ctx, 2); Projection.setMode(ctx, Projection.MODE_PAGE)
     }
 
     private fun backup(parts: Set<String> = Backup.ALL): File =
@@ -186,5 +200,54 @@ class BackupTest {
         val bad = Backup.Content(File(ctx.cacheDir, "vide"), JSONObject().put("songs", JSONArray().put(JSONObject())))
         assertTrue(try { Backup.apply(ctx, bad, true); false } catch (e: Exception) { true })
         assertEquals(files, files()); assertEquals(data, Store.exportJson().toString())
+    }
+
+    /** Vraies sauvegardes, faites par ces versions de l'app, restaurées sur une installation neuve puis fusionnées. */
+    @Test fun backupsMadeByOlderVersionsRestore() {
+        for (v in listOf("6.9", "9.1", "12.0")) for (replace in listOf(true, false)) {
+            wipe()
+            val f = File(ctx.cacheDir, "v.zip"); javaClass.getResourceAsStream("/sauvegarde-$v.zip")!!.use { i -> f.outputStream().use { i.copyTo(it) } }
+            restore(f, replace)
+            val sl = Store.setlists.single()
+            assertEquals(v, listOf("b", "a2"), sl.songIds); assertEquals(listOf("g"), Store.eventsOf("c").single().bandIds)
+            assertEquals("Le Pub", Store.contact("c")!!.organisation); assertEquals(250.5, Store.band("g")!!.rates.single().amount!!, 0.0)
+            assertEquals("Paroles\n« ici »", Projection.config(ctx, "a").pageText[1])
+            assertEquals(setOf("bg_1.img", "bg_2.img"), Backgrounds.dir(ctx).list()!!.toSet())
+            if (v == "6.9") continue
+            assertEquals("Refrain", Lights.look(ctx, Lights.config(ctx, "a").song)!!.name); assertEquals("Intro", Lights.look(ctx, Lights.config(ctx, "a").pages[2])!!.name)
+            assertEquals("t1", Lights.configFor(ctx, Store.song("b")!!, sl.id).song); assertEquals(74, Lights.bpm(ctx, "a"))
+            assertEquals(listOf("q1", "flash"), Lights.fxButtons(ctx, sl.id)); assertEquals(27, Lights.devices(ctx).single().channels)
+            // la première ouverture de l'éclairage ajoute les nouveautés sans toucher au reste
+            LightsPack.installOnce(ctx); val keys = Remote.keys(ctx)
+            assertEquals("Refrain", Lights.look(ctx, "s1")!!.name); assertTrue(keys.any { it.look == "fx_pow" })
+            assertEquals(v == "12.0", keys.any { it.label == "Mon refrain" && it.hold })
+        }
+    }
+
+    @Test fun mergeKeepsTheButtonsOfTheRemote() {
+        fillTablet(); val f = backup(); wipe()
+        song("p", "Du téléphone"); Lights.saveScenes(ctx, listOf(scene("s9", "Mienne")))
+        Remote.keys(ctx); Remote.save(ctx, listOf(Remote.Key("s9", "À moi"), Remote.Key("fx_mine", "Mon nom à moi"), Remote.Key("fx_swap", "Ping")))
+        restore(f, false)
+        assertEquals(listOf("À moi", "Mon nom à moi", "Ping", "Refrain"), Remote.keys(ctx).map { it.label })
+        assertTrue(Remote.keys(ctx).all { Lights.look(ctx, it.look) != null })
+    }
+
+    /** Une sauvegarde complète d'avant les groupes n'est pas présentée comme un morceau de l'app. */
+    @Test fun oldCompleteBackupIsWhole() {
+        fun c(j: JSONObject) = Backup.Content(ctx.cacheDir, j).whole
+        assertTrue(c(JSONObject().put("songs", JSONArray())))
+        assertFalse(c(JSONObject().put("parts", JSONArray().put(Backup.CONTACTS))))
+    }
+
+    @Test fun newInstallOffersToRestore() {
+        fun home(): Boolean {
+            fun texts(v: android.view.View): List<String> = if (v is android.view.ViewGroup) (0 until v.childCount).flatMap { texts(v.getChildAt(it)) } else listOfNotNull((v as? android.widget.TextView)?.text?.toString())
+            return texts(org.robolectric.Robolectric.buildActivity(HomeActivity::class.java).setup().get().window.decorView).any { "Restaurer une sauvegarde" in it }
+        }
+        assertTrue(home()); song("a", "A"); assertFalse(home())
+        val i = android.content.Intent(ctx, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_RESTORE, true)
+        val a = org.robolectric.Robolectric.buildActivity(SettingsActivity::class.java, i).setup().get()
+        assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT, org.robolectric.Shadows.shadowOf(a).nextStartedActivity.action)
     }
 }
