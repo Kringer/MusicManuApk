@@ -581,7 +581,7 @@ class LightsActivity : Activity() {
         val names = listOf("Ambiance", "Scénario", "Enchaînement", "Effet")
         addView(evenRow(Lights.TABS.mapIndexed { i, t -> iconButton(names[i], t.icon, t.tint, vertical = true) { workshopPick(i) }.apply { if (isPhone && i == 2) text.text = "Enchaîn." } }, if (isPhone) 58 else 66, 6))
         addView(iconButton("Retirer des LED choisies", R.drawable.ic_undo) {
-            if (ws.selected.none { ws.looks[it] != null }) toast("Choisissez d'abord des LED qui jouent une ambiance, un scénario ou un enchaînement.")
+            if (ws.selected.none { ws.looks[it] != null }) toast("Choisissez d'abord des LED qui jouent une lumière enregistrée.")
             else { ws.selected.forEach { ws.looks[it] = null }; workshopInfo(); workshopLive() }
         }, LinearLayout.LayoutParams(-1, dp(if (isPhone) 42 else 50)).apply { topMargin = dp(8) })
     }

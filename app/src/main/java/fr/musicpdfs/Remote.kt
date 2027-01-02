@@ -132,10 +132,11 @@ object Remote {
 
     private var last: String? = null
     /** Ce qui jouait (et depuis quand) avant les boutons, avant le noir. */
-    private var before: Pair<String, Long>? = null
-    private var black: Pair<String, Long>? = null
+    private var before: Was? = null
+    private var black: Was? = null
+    private class Was(val look: Lights.Look, val since: Long) { val id get() = look.id }
 
-    private fun now() = Lights.Output.currentId?.let { it to Lights.Output.startedAt }
+    private fun now() = Lights.Output.current?.let { Was(it, Lights.Output.startedAt) }
     /** Sur une partie des projecteurs, tenu ou en éclat : posé par-dessus ce qui joue, qui continue dessous. */
     private fun layered(k: Key) = LightsFx.isFx(k.look) || k.hold || k.burst || k.zone != LightsZone.ALL
     fun isLit(k: Key) = if (layered(k)) Lights.Output.layers.any { it.key == k.does } && Lights.Output.layersShown else Lights.Output.currentId == k.look
@@ -146,10 +147,12 @@ object Remote {
     private fun take(ctx: Context, keep: (LightsZone.Layer) -> Boolean) = Lights.Output.setLayers(ctx, Lights.Output.layers.filter(keep))
     val isDark get() = Lights.isDark(Lights.Output.currentId)
 
-    private fun back(ctx: Context, to: Pair<String, Long>?, instant: Boolean) {
+    private fun back(ctx: Context, to: Was?, instant: Boolean) {
         // rien à reprendre, ou une lumière supprimée entre-temps : éteint
-        val ok = to != null && Lights.look(ctx, to.first) != null
-        Lights.play(ctx, if (ok) to!!.first else Lights.OFF, instant, if (ok) to!!.second else null)
+        if (to == null || Lights.look(ctx, to.id) == null) Lights.play(ctx, Lights.OFF, instant)
+        // un effet de page : avec la lumière qu'il avait dessous
+        else if (to.look is LightsFx.FxLook) { if (Lights.active(ctx)) Lights.Output.play(ctx, to.look, instant, to.since) }
+        else Lights.play(ctx, to.id, instant, to.since)
         last = null
     }
 
@@ -170,7 +173,7 @@ object Remote {
         if (isLit(k)) { back(ctx, before, false); before = null; return }
         // d'un bouton à l'autre, on rendra toujours ce qui jouait avant le premier
         val cur = if (isDark && !Lights.isDark(k.look)) black else now()
-        if (cur?.first != last || last == null) before = cur
+        if (cur?.id != last || last == null) before = cur
         if (!Lights.isDark(k.look)) black = null
         last = k.look
         Lights.play(ctx, k.look)
@@ -202,9 +205,9 @@ object Remote {
     }
     val canRelight get() = isDark && black != null && !Lights.Output.layersShown
     /** Éteint par « Noir » ou « Fondu », mais c'est lui que « Rallumer » rendra. */
-    fun isWaiting(k: Key) = canRelight && if (layered(k)) Lights.Output.layers.any { it.key == k.does && !it.passing } else black?.first == k.look
+    fun isWaiting(k: Key) = canRelight && if (layered(k)) Lights.Output.layers.any { it.key == k.does && !it.passing } else black?.id == k.look
     /** Le nom de la lumière que « Rallumer » rendra. */
-    fun waitingName(ctx: Context): String? = if (canRelight) black?.first?.let { Lights.look(ctx, it)?.name } else null
+    fun waitingName(ctx: Context): String? = if (canRelight) black?.id?.let { Lights.look(ctx, it)?.name } else null
 
     /** Pour les tests : comme au démarrage de l'app. */
     internal fun reset() { last = null; before = null; black = null; }
