@@ -49,11 +49,13 @@ object Remote {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
+    internal fun key(o: JSONObject) = Key(o.optString("look"), o.optString("label"), o.optString("note"), o.optBoolean("hold"), o.optBoolean("burst"), o.optString("zone"), o.optInt("ms", LightsZone.BURST_MS))
+
     fun keys(ctx: Context): List<Key> {
         val raw = prefs(ctx).getString(KEY, null) ?: return proposed(ctx).also { save(ctx, it); prefs(ctx).edit().putBoolean(ZONES_DONE, true).putBoolean(FX_DONE, true).apply() }
         val mine = try {
             val a = JSONArray(raw)
-            (0 until a.length()).map { a.getJSONObject(it) }.map { Key(it.optString("look"), it.optString("label"), it.optString("note"), it.optBoolean("hold"), it.optBoolean("burst"), it.optString("zone"), it.optInt("ms", LightsZone.BURST_MS)) }
+            (0 until a.length()).map { key(a.getJSONObject(it)) }
         } catch (e: org.json.JSONException) { emptyList() }
         if (prefs(ctx).getBoolean(FX_DONE, false)) return mine
         // avant la v12.2, chaque bouton avait ses réglages à lui : ceux du modèle deviennent les effets qu'on retrouve partout

@@ -480,8 +480,8 @@ object Store {
         }?.apply()
     }
 
-    /** Réglages d'un titre, chacun sous sa clé « début + identifiant ». */
-    private val SONG_KEYS = listOf("dmx_song_", "dmx_bpm_", "dmx_style_", "dmx_amb_", "proj_song_", "tempo_pages_", "time_song_", "tuning_", "cue_song_", "rig_song_")
+    /** Réglages d'un titre, chacun sous sa clé « début + identifiant » (les sauvegardes s'en servent aussi : voir [SettingsMerge]). */
+    internal val SONG_KEYS = listOf("dmx_song_", "dmx_bpm_", "dmx_style_", "dmx_amb_", "proj_song_", "tempo_pages_", "time_song_", "tuning_", "cue_song_", "rig_song_")
     /** Ceux qui sont rangés par page. */
     private val PAGE_KEYS = listOf("dmx_song_", "dmx_amb_", "proj_song_", "tempo_pages_", "cue_song_", "rig_song_")
 

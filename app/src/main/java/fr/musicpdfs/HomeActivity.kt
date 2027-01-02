@@ -146,6 +146,11 @@ class HomeActivity : Activity() {
                     LinearLayout.LayoutParams(d(if (isPhone) 48 else 60), -1).apply { leftMargin = d(8) })
             }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = d(if (isPhone) 8 else 14) })
         }
+        // app neuve : tout peut revenir d'une sauvegarde
+        if (Store.songs.isEmpty() && Store.setlists.isEmpty() && Store.contacts.isEmpty() && Store.contactEvents.isEmpty() && Store.bands.isEmpty())
+            shortcuts.addView(buttonRow(actionButton("📥 Restaurer une sauvegarde", primary = true) {
+                startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_RESTORE, true))
+            }), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = d(if (isPhone) 8 else 14) })
         // 💾 Rappel de sauvegarde (plus de 30 jours)
         val days = Stage.backupReminderDays(this)
         if (days != null) {
@@ -156,7 +161,7 @@ class HomeActivity : Activity() {
                 background = cardBackground()
                 setPadding(d(14), d(10), d(14), d(10))
                 addView(TextView(context).apply {
-                    text = "$msg Pensez à « Exporter tout » pour ne rien perdre (partitions, setlists, contacts…)."
+                    text = "$msg Pensez à « Tout sauvegarder » pour ne rien perdre (partitions, setlists, contacts…)."
                     setTextColor(TEXT_COLOR); setTextSize(TypedValue.COMPLEX_UNIT_SP, k * (14f))
                 })
                 addView(buttonRow(

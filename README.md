@@ -454,7 +454,7 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   Après l'export, le fichier est relu et comparé à l'application (« Sauvegarde créée et vérifiée »).
 - « Restaurer » : sur un autre appareil, « Tout remplacer » (identique à la sauvegarde)
   ou « Fusionner » (ajoute ; les éléments de même identifiant sont mis à jour).
-  Fusion des réglages (`SettingsMerge.kt`) : ambiances, scénarios, enchaînements et configurations sont réunis ; le montage
+  Fusion des réglages (`SettingsMerge.kt`) : ambiances, scénarios, enchaînements, effets, configurations et boutons de télécommande sont réunis ; le montage
   (boîtier et appareils) reçu devient actif et celui d'avant est gardé dans les configurations enregistrées.
   Bibliothèque exportée seule : les lumières et la projection des titres partent avec (`song_settings` dans `data.json`).
   Le texte des PDF pour la recherche est relu automatiquement après l'import.
