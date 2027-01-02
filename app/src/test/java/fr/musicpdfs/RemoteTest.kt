@@ -95,6 +95,17 @@ class RemoteTest {
         Remote.press(app, bleu); assertTrue("jamais de retour au noir", !Lights.isDark(playing))
     }
 
+    /** Dans le noir, on sait quels boutons vont revenir. */
+    @Test fun waitingButtonsDuringTheBlack() {
+        val rouge = key("Rouge"); val bleu = key("Bleu"); val half = bleu.copy(zone = LightsZone.RIGHT)
+        fun waiting() = listOf(rouge, bleu, half).filter { Remote.isWaiting(it) }
+        Remote.press(app, rouge); Remote.press(app, half); assertTrue(waiting().isEmpty())
+        later(5); Remote.dark(app, "off_2"); assertEquals(listOf(rouge, half), waiting()); assertFalse(Remote.isLit(rouge) || Remote.isLit(half))
+        Remote.dark(app, Lights.OFF); assertTrue(waiting().isEmpty()); assertTrue(Remote.isLit(rouge) && Remote.isLit(half))
+        // un autre bouton touché dans le noir : plus rien n'attend
+        later(5); Remote.dark(app, Lights.OFF); Remote.press(app, bleu); assertTrue(waiting().isEmpty())
+    }
+
     @Test fun nothingIsSentWhenLightsAreOff() {
         Lights.setEnabled(app, false); Remote.press(app, key("Rouge")); Remote.hold(app, key("Flash")); assertNull(playing)
     }
@@ -190,6 +201,8 @@ class RemoteTest {
         act.tap("Rouge"); assertEquals(key("Rouge").look, playing); assertTrue(act.find("Rouge").isSelected)
         act.tap("Droite"); act.tap("Bleu"); act.shot(name); act.tap("Tout"); act.tap("Rouge") // le rouge reprend toute la scène
         assertTrue(Lights.Output.layers.isEmpty()); assertEquals(key("Rouge").look, playing)
+        act.tap("Noir"); assertTrue(act.find("Rouge").contentDescription.endsWith("Revient quand on rallume")); assertFalse(act.find("Rouge").isSelected); act.shot("$name-noir")
+        act.tap("Rallumer"); assertTrue(act.find("Rouge").isSelected)
         // doigt posé, puis l'écran s'en va : le flash ne reste pas bloqué
         // tous les boutons tiennent à l'écran, sans défiler
         Remote.keys(app).forEach { act.find(it.label) }

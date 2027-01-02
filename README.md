@@ -332,6 +332,7 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   Moitiés d'après la place des appareils ; une barre au milieu se partage LED par LED. « Gros éclat » : plein feu qui se diffuse vers les bords en 1 s.
   Boutons rangés par couleur, par nom ou à la main (`dmx_remote_order`) ; ils rétrécissent pour tous tenir à l'écran.
   6 boutons de plus, ajoutés une fois à la télécommande existante (`dmx_remote_zones`).
+  (v12.2) Pendant « Noir » ou « Fondu », le bouton qui reviendra au rallumage garde son contour, en pointillé.
 - (v12.0) **Nouveaux modèles, surtout au son** (`LightsPack.kt`) : 6 scénarios, 6 enchaînements et les ambiances qu'ils utilisent, dont VU-mètres (chaque LED
   a son seuil), coups de batterie et vagues. Ajoutés une seule fois, sans ramener les anciens modèles supprimés (`dmx_pack2_*`).
 - **👁 Démo lumières** (v11.4, `StageDemo.kt`) : appui long dans le lecteur › « 👁 Démo lumières ». Les projecteurs du montage (rangés de gauche à

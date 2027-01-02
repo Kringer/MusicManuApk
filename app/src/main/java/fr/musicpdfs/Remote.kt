@@ -184,6 +184,10 @@ object Remote {
         Lights.play(ctx, id, instant = true)
     }
     val canRelight get() = isDark && black != null && !Lights.Output.layersShown
+    /** Éteint par « Noir » ou « Fondu », mais c'est lui que « Rallumer » rendra. */
+    fun isWaiting(k: Key) = canRelight && if (layered(k)) Lights.Output.layers.any { it.key == k.does && !passing(it) } else black?.first == k.look
+    /** Le nom de la lumière que « Rallumer » rendra. */
+    fun waitingName(ctx: Context): String? = if (canRelight) black?.first?.let { Lights.look(ctx, it)?.name } else null
 
     /** Pour les tests : comme au démarrage de l'app. */
     internal fun reset() { last = null; before = null; black = null; }
@@ -313,11 +317,14 @@ class RemoteView(private val a: Activity) : LinearLayout(a) {
         val dark = Lights.active(a) && Remote.canRelight; val cut = dark && Lights.Output.currentId == Lights.OFF
         blackBtn.text.text = if (cut) "Rallumer" else "Noir"; blackBtn.primary = cut
         fadeBtn.text.text = if (dark && !cut) "Rallumer" else "Fondu"; fadeBtn.primary = dark && !cut
+        // téléphone : « Rallumer » ne tient en entier que sans l'icône
+        listOf(blackBtn, fadeBtn).forEach { it.contentDescription = it.text.text; it.getChildAt(0).visibility = if (it.primary && a.isPhone) View.GONE else View.VISIBLE }
         val err = Lights.Output.lastError
         info.text = when {
             editing -> "Touchez un bouton pour le modifier. Appui long puis glisser : le déplacer."
             !Lights.active(a) -> "⚠ Envoi aux lumières désactivé : touchez ici pour l'activer."
             err != null -> "⚠ Envoi impossible : la tablette est-elle sur le Wi-Fi du boîtier ?"
+            Remote.canRelight -> (Lights.Output.currentName ?: "Noir") + "  •  au rallumage : " + Remote.waitingName(a).orEmpty().lowercase()
             else -> "En cours : " + (Lights.Output.currentName ?: "rien") + (if (Lights.Output.layersShown) Lights.Output.layers.filter { it.zone != LightsZone.ALL }
                 .joinToString("") { "  •  " + LightsZone.label(a, it.zone).lowercase() + " : " + it.look.name.lowercase() } else "")
         }
@@ -352,12 +359,11 @@ class RemoteView(private val a: Activity) : LinearLayout(a) {
         private val absent = LightsZone.units(Lights.rig(a), key.zone).isEmpty()
         private val gone = colors == null || absent
         private var down: Remote.Key? = null
-        private var lit: Boolean? = null
+        private var lit: Int? = null // 0 éteint, 1 allumé, 2 reviendra au rallumage
 
         init {
             orientation = VERTICAL; gravity = Gravity.CENTER
             setPadding(a.dp(5), a.dp(4), a.dp(5), a.dp(4))
-            contentDescription = key.label + if (key.note.isEmpty()) "" else ". " + key.note
             addView(LinearLayout(a).apply {
                 gravity = Gravity.CENTER
                 addView(View(a).apply { background = Lights.swatch(a, key.look, 6, 0x99FFFFFF.toInt()) }, LayoutParams(a.dp(44), a.dp(12)))
@@ -408,13 +414,17 @@ class RemoteView(private val a: Activity) : LinearLayout(a) {
         }
 
         fun show() {
-            val on = !editing && Lights.active(a) && Remote.isLit(sided(key))
-            if (on == lit) return
-            lit = on; isSelected = on
+            val k = sided(key); val live = !editing && Lights.active(a)
+            val on = live && Remote.isLit(k); val waits = live && !on && Remote.isWaiting(k)
+            val state = if (on) 1 else if (waits) 2 else 0
+            if (state == lit) return
+            lit = state; isSelected = on
+            contentDescription = key.label + (if (key.note.isEmpty()) "" else ". " + key.note) + if (waits) ". Revient quand on rallume" else ""
             val c = colors ?: intArrayOf(0xFF333333.toInt(), 0xFF333333.toInt())
-            // allumé : ses couleurs, assez sombres pour que le texte blanc reste lisible ; éteint : juste une teinte
+            // allumé : ses couleurs, assez sombres pour que le texte blanc reste lisible ; éteint : juste une teinte ; il va revenir : contour en pointillé
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, IntArray(c.size) { shade(c[it], if (on) 0.62f else 0.24f) }).apply {
-                cornerRadius = a.dpf(16f); setStroke(a.dp(if (on) 3 else 1), if (on) Color.WHITE else shade(c[0], 0.6f, 0x30))
+                cornerRadius = a.dpf(16f)
+                if (waits) setStroke(a.dp(3), Color.WHITE, a.dpf(7f), a.dpf(5f)) else setStroke(a.dp(if (on) 3 else 1), if (on) Color.WHITE else shade(c[0], 0.6f, 0x30))
             }
         }
         private fun shade(c: Int, f: Float, min: Int = 0x16) = Color.rgb(maxOf(min, (Color.red(c) * f).toInt()), maxOf(min, (Color.green(c) * f).toInt()), maxOf(min, (Color.blue(c) * f).toInt()))
