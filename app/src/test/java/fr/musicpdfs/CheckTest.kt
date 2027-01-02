@@ -11,6 +11,7 @@ import android.widget.TextView
 import fr.musicpdfs.PreCheck.State
 import fr.musicpdfs.screen.TvServer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -90,6 +91,9 @@ class CheckTest {
         assertEquals(State.OK, PreCheck.pedal(emptyList(), true, false).state)
         assertEquals(State.OK, PreCheck.pedal(listOf("PageFlip" to null), false, false).state)
         assertEquals(State.BAD, PreCheck.pedal(listOf("PageFlip" to 10), true, true).state)
+        fun hold(next: Boolean, held: Boolean?) = PreCheck.pedal(listOf("PageFlip" to null), next, false, held)
+        assertFalse(hold(false, false).text.contains("flash")); assertFalse(hold(true, null).text.contains("flash"))
+        assertTrue(hold(true, false).text.contains("restez appuyé 1 seconde")); assertTrue(hold(true, true).text.contains("le flash marchera")); assertEquals(State.OK, hold(true, false).state)
     }
 
     /** L'écran pour de vrai, par le réseau de l'ordinateur. */
@@ -150,8 +154,13 @@ class CheckTest {
         val c = Robolectric.buildActivity(CheckActivity::class.java, Intent(app, CheckActivity::class.java).putExtra(CheckActivity.EXTRA_ID, sl.id)).setup(); val a = c.get()
         settle(a); shot(a, "$name-rouge")
         assertTrue(texts(a).toString(), "❌ 1 point à voir" in texts(a)) // pas de pédale
+        Lights.setEnabled(app, true) // le flash à la pédale ne se vérifie que si les lumières servent
         for (k in listOf(KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_PAGE_UP)) assertTrue(a.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, k)))
+        settle(a); shot(a, "$name-pedale"); assertTrue(texts(a).any { "restez appuyé 1 seconde" in it })
+        assertTrue(a.dispatchKeyEvent(KeyEvent(0, 150, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_PAGE_DOWN, 0))); assertFalse(texts(a).any { "le flash marchera" in it })
+        assertTrue(a.dispatchKeyEvent(KeyEvent(0, 900, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_PAGE_DOWN, 0))); assertTrue(texts(a).any { "le flash marchera" in it })
         settle(a); shot(a, "$name-vert")
+        Lights.setEnabled(app, false)
         assertTrue(texts(a).toString(), "✅ Tout est prêt" in texts(a))
         Store.file(Store.song("s1")!!).delete(); Lights.save(app, "s0", Lights.Config("blue")); a.run()
         settle(a); shot(a, "$name-problemes")

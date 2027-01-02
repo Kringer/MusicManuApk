@@ -62,7 +62,7 @@ class BlackoutTest {
         while (page.drawable == null) { assertTrue("page affichée", System.currentTimeMillis() < end); Thread.sleep(20); ShadowLooper.idleMainLooper() }
         return a
     }
-    private fun key(a: ViewerActivity, code: Int) { a.onKeyDown(code, KeyEvent(0, code)); ShadowLooper.idleMainLooper() }
+    private fun key(a: ViewerActivity, code: Int) { a.onKeyDown(code, KeyEvent(0, code)); a.onKeyUp(code, KeyEvent(1, code)); ShadowLooper.idleMainLooper() }
     private fun id() = Lights.Output.currentId
     private fun text(a: ViewerActivity, t: String) = all(a.window.decorView).filterIsInstance<TextView>().firstOrNull { it.text.toString() == t && it.isShown }
     private lateinit var fx: String

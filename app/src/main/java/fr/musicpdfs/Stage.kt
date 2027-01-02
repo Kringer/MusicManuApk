@@ -29,6 +29,10 @@ object Stage {
     fun showNext(ctx: Context) = settings(ctx).getBoolean("reader_next_title", true)
     fun setShowNext(ctx: Context, on: Boolean) = settings(ctx).edit().putBoolean("reader_next_title", on).apply()
 
+    /** Pédale maintenue : flash tant que le pied reste posé ; sinon la page tourne dès l'appui. */
+    fun pedalFlash(ctx: Context) = settings(ctx).getBoolean("reader_pedal_flash", true)
+    fun setPedalFlash(ctx: Context, on: Boolean) = settings(ctx).edit().putBoolean("reader_pedal_flash", on).apply()
+
     /** Temps restant du set pendant la lecture (si les titres ont une durée). */
     fun showTime(ctx: Context) = settings(ctx).getBoolean("reader_set_time", true)
     fun setShowTime(ctx: Context, on: Boolean) = settings(ctx).edit().putBoolean("reader_set_time", on).apply()

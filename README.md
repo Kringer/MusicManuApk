@@ -114,7 +114,7 @@ une setlist (« Contrôle ») ou « Plus ». Par défaut : la setlist du prochai
 - **Boîtier lumière** : répond-il à l'adresse réglée (ArtPoll, page web ou écho) ; envoi désactivé alors que des titres ont des lumières ;
   adresses DMX qui se chevauchent. Les projecteurs ne répondent jamais : « Allumer 3 secondes » les montre.
 - **Télé** : 10 questions, même exigence que « Vérifier la liaison » ; si elle a changé d'adresse, elle est recherchée et retenue.
-- **Pédale** : connectée, pile si elle la donne (Android 12), et essai en appuyant dessus.
+- **Pédale** : connectée, pile si elle la donne (Android 12), et essai en appuyant dessus. (v12.4) Dit aussi si elle transmet l'appui maintenu.
 - **Batterie** : rouge sous 50 % (20 % si branchée) ou en économie d'énergie.
 - **Fichiers** : chaque page de la setlist s'ouvre ; lumières ou images du public supprimées.
 
@@ -125,6 +125,11 @@ une setlist (« Contrôle ») ou « Plus ». Par défaut : la setlist du prochai
 | Page Down, flèche droite / bas, Espace, Entrée, piste suivante, volume − | Page Up, flèche gauche / haut, Retour arrière, piste précédente, volume + |
 
 Toucher la moitié droite / gauche de l'écran fait la même chose.
+
+(v12.4, `PedalHold` dans `Pedal.kt`) **Rester appuyé** sur l'un ou l'autre côté lance l'effet « Flash » tant que le pied reste posé, sans tourner la page.
+L'appui court tourne la page au relâchement ; le flash part après 0,4 s. Une pédale qui envoie appui et relâchement d'un coup tourne les pages comme
+avant, sans flash. Lumières désactivées, ou réglage « Pédale : rester appuyé… » éteint : la page tourne dès l'appui. Le flash se change dans
+Lumières › Effets (« Flash »).
 
 ## Données
 

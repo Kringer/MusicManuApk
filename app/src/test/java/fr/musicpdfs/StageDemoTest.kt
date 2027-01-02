@@ -101,7 +101,7 @@ class StageDemoTest {
             tap(a, "👁 Démo lumières"); later(100)
             assertEquals("blue", Lights.Output.currentId); assertTrue(text(a, "Démo : Bleu")); assertEquals(Color.rgb(0, 40, 255), lamps(a)[0].colors[0])
             // page suivante à la pédale : le clignotement se voit, allumé puis éteint
-            a.onKeyDown(KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent(0, KeyEvent.KEYCODE_PAGE_DOWN)); later(40)
+            a.onKeyDown(KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent(0, KeyEvent.KEYCODE_PAGE_DOWN)); a.onKeyUp(KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent(1, KeyEvent.KEYCODE_PAGE_DOWN)); later(40)
             assertTrue(text(a, "Démo : Rouge qui clignote"))
             val seen = (1..30).map { later(35); lamps(a)[0].colors[0] }.toSet()
             assertEquals(setOf(Color.RED, Color.BLACK), seen)

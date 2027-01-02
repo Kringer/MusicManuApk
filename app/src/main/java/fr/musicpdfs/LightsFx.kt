@@ -62,6 +62,8 @@ object LightsFx {
         Lights.Output.reconfigure(ctx)
     }
     fun get(ctx: Context, id: String?): Effect? = if (isFx(id)) list(ctx).firstOrNull { it.id == id } else null
+    /** Le flash de la pédale : « Flash », sinon le premier effet qui dure tant qu'on appuie, sinon celui d'origine. */
+    fun pedalFlash(ctx: Context): Effect = list(ctx).filter { it.mode == HOLD }.let { l -> l.firstOrNull { it.id == "fx_flash" } ?: l.firstOrNull() } ?: defaults().first { it.id == "fx_flash" }
     /** Remet les effets tout prêts qui manquent ; renvoie leur nombre. */
     fun addDefaults(ctx: Context): Int {
         val have = list(ctx); val new = defaults().filter { d -> have.none { it.id == d.id } }

@@ -121,13 +121,17 @@ object PreCheck {
 
     // ---------- Pédale ----------
 
-    /** [next], [prev] : appuis reçus pendant le contrôle. */
-    fun pedal(names: List<Pair<String, Int?>>, next: Boolean, prev: Boolean): Result {
+    /** [next], [prev] : appuis reçus pendant le contrôle. [held] : a-t-elle transmis un appui maintenu (null : le flash à la pédale ne sert pas). */
+    fun pedal(names: List<Pair<String, Int?>>, next: Boolean, prev: Boolean, held: Boolean? = null): Result {
         val tried = when {
             next && prev -> "Page suivante et page précédente reçues."
             next -> "Page suivante reçue. Essayez aussi l'autre côté."
             prev -> "Page précédente reçue. Essayez aussi l'autre côté."
             else -> "Appuyez dessus pour l'essayer."
+        } + when {
+            held == null || !(next || prev) -> ""
+            held -> "\nAppui maintenu reçu : le flash marchera."
+            else -> "\nPour le flash : restez appuyé 1 seconde, puis relâchez. Si cette ligne ne change pas, votre pédale ne transmet pas l'appui maintenu ; elle tourne quand même les pages."
         }
         if (names.isEmpty()) return if (next || prev) ok(tried) else bad("Aucune pédale connectée. Allumez-la, puis appuyez dessus.", Fix("Réglages Bluetooth") { a ->
             try { a.startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) } catch (e: Exception) { a.toast("Ouvrez les paramètres Bluetooth d'Android.") }

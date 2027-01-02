@@ -64,7 +64,7 @@ class TuningTest {
     private fun view(a: ViewerActivity, name: String) = ViewerActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(a) as View
     private fun bubbles(a: ViewerActivity, name: String) = all(view(a, name)).filterIsInstance<TextView>().map { it.text.toString() }
     private fun seen(a: ViewerActivity, name: String) = if (view(a, name).visibility == View.VISIBLE) bubbles(a, name).joinToString("\n") else null
-    private fun key(a: ViewerActivity, code: Int) { a.onKeyDown(code, KeyEvent(0, code)); ShadowLooper.idleMainLooper() }
+    private fun key(a: ViewerActivity, code: Int) { a.onKeyDown(code, KeyEvent(0, code)); a.onKeyUp(code, KeyEvent(1, code)); ShadowLooper.idleMainLooper() }
     private val down = KeyEvent.KEYCODE_PAGE_DOWN
 
     private fun said(from: Tuning.State, to: Tuning.State) = Tuning.actions(from, to).map { it.text }

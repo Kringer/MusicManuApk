@@ -129,7 +129,7 @@ class SetTimeTest {
     private fun texts(a: Activity) = all(a.window.decorView).filterIsInstance<TextView>().map { it.text.toString() }
     private fun view(a: Activity) = all(a.window.decorView).filterIsInstance<SetTimeView>().single()
     private fun left(a: Activity) = all(view(a)).filterIsInstance<TextView>().joinToString("|") { it.text.toString() }
-    private fun key(a: Activity, code: Int) { a.onKeyDown(code, KeyEvent(0, code)); ShadowLooper.idleMainLooper() }
+    private fun key(a: Activity, code: Int) { a.onKeyDown(code, KeyEvent(0, code)); a.onKeyUp(code, KeyEvent(1, code)); ShadowLooper.idleMainLooper() }
     private fun pass(s: Long) = ShadowLooper.idleMainLooper(s, TimeUnit.SECONDS)
 
     private fun read(name: String) {

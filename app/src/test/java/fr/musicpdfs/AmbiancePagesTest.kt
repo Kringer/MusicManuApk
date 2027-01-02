@@ -133,7 +133,7 @@ class AmbiancePagesTest {
             .putExtra(ViewerActivity.EXTRA_TITLE, "Set").putExtra(ViewerActivity.EXTRA_KEY, "k")).setup()
         val a = c.get()
         val page = all(a.window.decorView).filterIsInstance<android.widget.ImageView>().first()
-        fun turn() { a.onKeyDown(android.view.KeyEvent.KEYCODE_PAGE_DOWN, android.view.KeyEvent(0, android.view.KeyEvent.KEYCODE_PAGE_DOWN)); ShadowLooper.idleMainLooper() }
+        fun turn() { a.onKeyDown(android.view.KeyEvent.KEYCODE_PAGE_DOWN, android.view.KeyEvent(0, android.view.KeyEvent.KEYCODE_PAGE_DOWN)); a.onKeyUp(android.view.KeyEvent.KEYCODE_PAGE_DOWN, android.view.KeyEvent(1, android.view.KeyEvent.KEYCODE_PAGE_DOWN)); ShadowLooper.idleMainLooper() }
         until("page 1") { page.drawable != null }
         assertEquals("red", Lights.Output.currentId); until("couleur gardée") { page.colorFilter == null }
         shot(a, "lecteur-ambiance")
