@@ -61,7 +61,7 @@ class AmpRigTest {
     }
     private fun view(a: ViewerActivity, name: String) = ViewerActivity::class.java.getDeclaredField(name).apply { isAccessible = true }.get(a) as View
     private fun seen(a: ViewerActivity, name: String) = view(a, name).takeIf { it.visibility == View.VISIBLE }?.let { v -> all(v).filterIsInstance<TextView>().joinToString("\n") { it.text } }
-    private fun key(a: ViewerActivity, code: Int = KeyEvent.KEYCODE_PAGE_DOWN) { a.onKeyDown(code, KeyEvent(0, code)); ShadowLooper.idleMainLooper() }
+    private fun key(a: ViewerActivity, code: Int = KeyEvent.KEYCODE_PAGE_DOWN) { a.onKeyDown(code, KeyEvent(0, code)); a.onKeyUp(code, KeyEvent(1, code)); ShadowLooper.idleMainLooper() }
 
     @Test fun numbers() {
         assertEquals(listOf("12", "12-3", "12-3", "7", null, null, null, null), listOf("12", "12-3", " 12 / 3", "007", "0", "", "abc", "1234").map { AmpRig.number(it) })

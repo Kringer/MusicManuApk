@@ -117,7 +117,7 @@ class ReviewTest {
         val c = Robolectric.buildActivity(ViewerActivity::class.java, Intent().putExtra(ViewerActivity.EXTRA_IDS, arrayOf("a")).putExtra(ViewerActivity.EXTRA_TITLE, "a")).setup()
         try {
             until("page 1") { all(c.get().window.decorView).filterIsInstance<ImageView>().any { it.drawable != null } && Lights.Output.currentId == "blue" }
-            c.get().onKeyDown(KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent(0, KeyEvent.KEYCODE_PAGE_DOWN)); ShadowLooper.idleMainLooper()
+            c.get().run { onKeyDown(KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent(0, KeyEvent.KEYCODE_PAGE_DOWN)); onKeyUp(KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent(1, KeyEvent.KEYCODE_PAGE_DOWN)) }; ShadowLooper.idleMainLooper()
             assertEquals("red", Lights.Output.currentId)
         } finally { c.pause().stop().destroy(); Lights.setEnabled(app, false) }
     }

@@ -60,7 +60,7 @@ class ReviewLightsTest {
     @Test fun samePowOnTwoPagesInARow() {
         listOf("a", "b").forEach { image(it, Lights.Config("green").apply { pages[0] = "fx_pow" }) }
         val c = reader("a", "b"); assertEquals(listOf(white, white), leds()); later(1200); assertEquals(listOf(green, green), leds())
-        c.get().onKeyDown(KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent(0, KeyEvent.KEYCODE_PAGE_DOWN)); ShadowLooper.idleMainLooper()
+        c.get().run { onKeyDown(KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent(0, KeyEvent.KEYCODE_PAGE_DOWN)); onKeyUp(KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent(1, KeyEvent.KEYCODE_PAGE_DOWN)) }; ShadowLooper.idleMainLooper()
         assertEquals(listOf(white, white), leds()); later(1200); assertEquals(listOf(green, green), leds())
         // revenir à l'écran sur la même page ne le relance pas
         c.pause().resume(); assertEquals(listOf(green, green), leds())

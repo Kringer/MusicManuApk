@@ -61,7 +61,7 @@ class PageTempoTest {
         return a
     }
     private fun badge(a: ViewerActivity) = all(a.window.decorView).filterIsInstance<TempoBadge>().single()
-    private fun key(a: ViewerActivity, code: Int) { a.onKeyDown(code, KeyEvent(0, code)); ShadowLooper.idleMainLooper() }
+    private fun key(a: ViewerActivity, code: Int) { a.onKeyDown(code, KeyEvent(0, code)); a.onKeyUp(code, KeyEvent(1, code)); ShadowLooper.idleMainLooper() }
 
     @Test fun blinksOnEveryBeatWithoutDrifting() {
         for (b in TempoStyle.Blink.values()) for (bpm in listOf(30, 110, 150, 300)) {

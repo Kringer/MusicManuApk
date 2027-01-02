@@ -29,6 +29,8 @@ class CheckActivity : Activity() {
     private var round = 0
     private var next = false
     private var prev = false
+    /** Un appui a duré assez longtemps pour lancer le flash du lecteur. */
+    private var held = false
     private var testing = false
     private var lastBattery: Intent? = null
 
@@ -117,7 +119,7 @@ class CheckActivity : Activity() {
     private val inputs = object : InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(id: Int) = showPedal()
         override fun onInputDeviceChanged(id: Int) = showPedal()
-        override fun onInputDeviceRemoved(id: Int) { next = false; prev = false; showPedal() }
+        override fun onInputDeviceRemoved(id: Int) { next = false; prev = false; held = false; showPedal() }
     }
 
     override fun onStart() {
@@ -146,13 +148,15 @@ class CheckActivity : Activity() {
         return super.onOptionsItemSelected(item)
     }
 
-    private fun showPedal() = pedal.show(PreCheck.pedal(Pedal.devices().map { it.name to Pedal.battery(it) }, next, prev))
+    private fun showPedal() = pedal.show(PreCheck.pedal(Pedal.devices().map { it.name to Pedal.battery(it) }, next, prev,
+        if (Stage.pedalFlash(this) && Lights.active(this)) held else null))
 
     /** La pédale s'essaie ici ; les boutons de volume de la tablette gardent leur rôle. */
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val n = Pedal.isNext(e.keyCode); val p = Pedal.isPrev(e.keyCode)
         if ((n || p) && (Pedal.surelyPedal(e.keyCode) || Pedal.devices().any { it.id == e.deviceId })) {
             if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) { if (n) next = true else prev = true; showPedal() }
+            if (e.action == KeyEvent.ACTION_UP && !e.isCanceled && e.eventTime - e.downTime >= Pedal.HOLD_MS && !held) { held = true; showPedal() }
             return true
         }
         return super.dispatchKeyEvent(e)
@@ -162,7 +166,7 @@ class CheckActivity : Activity() {
 
     fun run() {
         val mine = ++round
-        next = false; prev = false
+        next = false; prev = false; held = false
         val sl = Store.setlist(setlistId)
         setName.text = sl?.name ?: "Aucune setlist"
         listOf(lights, tv, files).forEach { it.show(null) }

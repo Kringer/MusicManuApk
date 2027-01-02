@@ -31,7 +31,7 @@ class NextTitleTest {
     private fun field(n: String) = ViewerActivity::class.java.getDeclaredField(n).apply { isAccessible = true }
     private fun view(a: ViewerActivity, n: String) = field(n).get(a) as View
     private fun next(a: ViewerActivity) = (view(a, "nextInfo") as TextView).takeIf { it.visibility == View.VISIBLE }?.text?.toString()
-    private fun key(a: ViewerActivity, code: Int) { a.onKeyDown(code, KeyEvent(0, code)); ShadowLooper.idleMainLooper() }
+    private fun key(a: ViewerActivity, code: Int) { a.onKeyDown(code, KeyEvent(0, code)); a.onKeyUp(code, KeyEvent(1, code)); ShadowLooper.idleMainLooper() }
     private fun box(a: ViewerActivity, n: String) = Rect().also { assertTrue(n, view(a, n).isShown); view(a, n).getGlobalVisibleRect(it) }
     private fun shot(a: ViewerActivity, name: String) {
         val dir = System.getenv("SHOTS") ?: return

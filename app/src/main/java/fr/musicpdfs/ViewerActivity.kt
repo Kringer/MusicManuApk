@@ -37,6 +37,7 @@ import android.widget.SeekBar
  *                 ou appui sur la moitié droite de l'écran.
  * Page précédente : pédale (Page Up, flèche gauche/haut, piste précédente, volume +)
  *                 ou appui sur la moitié gauche de l'écran.
+ * Pédale maintenue : un flash tant que le pied reste posé, sans tourner la page ([PedalHold]).
  */
 class ViewerActivity : Activity() {
     private class PageRef(val song: Int, val page: Int)
@@ -174,12 +175,19 @@ class ViewerActivity : Activity() {
     private var touchLocked = false
     /** Appareils (pédale, boutons de volume…) qui ont tourné une page pendant cette lecture. */
     private val pedalDevices = HashSet<Int>()
+    private var holdDevice = -1
+    /** L'effet que tient le pied. */
+    private var pedalFx: String? = null
+    private val pedalHold = PedalHold(main, { isNext -> if (isNext) next() else previous() },
+        { LightsFx.pedalFlash(this).let { pedalFx = it.id; fireFx(it, held = true) } },
+        { pedalFx?.let { LightsFx.release(this, it) }; pedalFx = null; paintFxBar() })
     private val unlockByHold = Runnable { unlockTouch("🔓 Tactile déverrouillé") }
     private var holdUnlocked = false
     private val inputListener = object : android.hardware.input.InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) {}
         override fun onInputDeviceChanged(deviceId: Int) {}
         override fun onInputDeviceRemoved(deviceId: Int) {
+            if (deviceId == holdDevice) pedalHold.cancel()
             if (pedalDevices.remove(deviceId) && touchLocked) unlockTouch("🔓 Pédale déconnectée : tactile déverrouillé")
         }
     }
@@ -393,7 +401,7 @@ class ViewerActivity : Activity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) immersive()
+        if (hasFocus) immersive() else pedalHold.cancel()
     }
 
     @Suppress("DEPRECATION")
@@ -878,7 +886,11 @@ class ViewerActivity : Activity() {
         // Pendant la répétition à blanc : la pédale arrête le défilement
         if (rehearsing) { if (event.repeatCount == 0) stopRehearsal("Répétition arrêtée"); return true }
         // Pédale maintenue appuyée : on ne tourne qu'une seule page
-        if (event.repeatCount == 0) { if (isNext) next() else previous() }
+        if (event.repeatCount == 0) {
+            holdDevice = event.deviceId
+            // sans lumières, rien à lancer : la page tourne dès l'appui
+            pedalHold.down(keyCode, isNext, canHold = Stage.pedalFlash(this) && Lights.active(this))
+        }
         return true
     }
 
@@ -1100,9 +1112,11 @@ class ViewerActivity : Activity() {
         dlg.show()
     }
 
-    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
-        if ((isNextKey(keyCode) || isPrevKey(keyCode)) && (!navOpen() || isPedalOnly(keyCode))) true
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        pedalHold.up(event)
+        return if ((isNextKey(keyCode) || isPrevKey(keyCode)) && (!navOpen() || isPedalOnly(keyCode))) true
         else super.onKeyUp(keyCode, event)
+    }
 
     // ---------- Menu de navigation (appui long) ----------
 
@@ -1403,7 +1417,7 @@ class ViewerActivity : Activity() {
         buildDots()
     }
 
-    override fun onPause() { super.onPause(); left = Lights.Output.currentId?.let { it to Lights.Output.startedAt } }
+    override fun onPause() { super.onPause(); pedalHold.cancel(); left = Lights.Output.currentId?.let { it to Lights.Output.startedAt } }
 
     override fun onStop() {
         super.onStop()
@@ -1830,13 +1844,15 @@ class ViewerActivity : Activity() {
 
     /** Un effet ([LightsFx]) : il passe par-dessus ce qui joue, sans rien changer à la lumière de la page. */
     private fun fireFx(id: String, held: Boolean = false) {
-        val e = LightsFx.get(this, id)
-        if (e == null || !Lights.active(this)) { if (e == null) flashInfo("Cet effet a été supprimé."); return }
+        fireFx(LightsFx.get(this, id) ?: run { flashInfo("Cet effet a été supprimé."); return }, held)
+    }
+    private fun fireFx(e: LightsFx.Effect, held: Boolean) {
+        if (!Lights.active(this)) return
         LightsFx.fire(this, e, held = held)?.let { after ->
             fxActive = null; fxBefore = null; fxUnder = null; lightManual = true
             Lights.play(this, after)
         }
-        if (!e.brief) flashInfo("⚡ " + e.name + if (stays(id)) "  (réappui pour enlever)" else " : enlevé")
+        if (!e.brief) flashInfo("⚡ " + e.name + if (stays(e.id)) "  (réappui pour enlever)" else " : enlevé")
         paintFxBar(); highlightDots()
     }
 

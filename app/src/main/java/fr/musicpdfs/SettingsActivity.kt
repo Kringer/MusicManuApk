@@ -38,6 +38,7 @@ class SettingsActivity : Activity() {
         check("En paysage : 2 pages côte à côte", Stage.twoPages(this)) { Stage.setTwoPages(this, it) }
         check("Afficher le titre suivant en haut à droite pendant la lecture", Stage.showNext(this)) { Stage.setShowNext(this, it) }
         check("Temps restant du set pendant la lecture (si les titres ont une durée)", Stage.showTime(this)) { Stage.setShowTime(this, it) }
+        check("Pédale : rester appuyé lance un flash de lumière tant que le pied reste posé (appui court : tourner la page)", Stage.pedalFlash(this)) { Stage.setPedalFlash(this, it) }
         check("Mode concert : luminosité au maximum pendant la lecture", Stage.maxBrightness(this)) { Stage.setMaxBrightness(this, it) }
         if (Stage.dndSupported()) content.addView(switchRow("Mode concert : « Ne pas déranger » pendant la lecture (rétabli en sortant)",
             Stage.dnd(this) && Stage.dndAllowed(this)) { b, c ->
