@@ -33,6 +33,7 @@ class LightsActivity : Activity() {
     private lateinit var boxInfo: LinearLayout
     private lateinit var sceneList: LinearLayout
     private lateinit var seqList: LinearLayout
+    private lateinit var fxList: LinearLayout
     private lateinit var scenarioList: LinearLayout
     private lateinit var defaultText: TextView
     private lateinit var tabs: TabRow
@@ -62,10 +63,11 @@ class LightsActivity : Activity() {
                 { if (it == 0) "aucun" else String.format(java.util.Locale.FRANCE, "%.2f", it / 4.0).removeSuffix("0") + " s" }) { Lights.setFadeMs(context, it * 250) }
         })
 
-        // trois listes, une à la fois
+        // quatre listes, une à la fois
         sceneList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scenarioList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         seqList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fxList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         fun page(list: View, about: String, label: String, new: () -> Unit, models: (() -> Unit)? = null) = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(subText().apply { text = about; textSize = 13f; setPadding(dp(4), 0, dp(4), 0) })
@@ -82,6 +84,10 @@ class LightsActivity : Activity() {
             page(seqList, "Des ambiances l'une après l'autre.", if (isPhone) "Enchaînement" else "Nouvel enchaînement", { editSequence(null) }) {
                 val n = LightsPack.addSequences(this); refreshLooks()
                 toast(if (n > 0) "$n enchaînements ajoutés." else "Tous les modèles sont déjà là.")
+            },
+            page(fxList, "Par-dessus la lumière qui joue : éclat, flash, une moitié.", "Nouvel effet".takeIf { !isPhone } ?: "Effet", { LightsFx.edit(this, null) { refreshLooks() } }) {
+                val n = LightsFx.addDefaults(this); refreshLooks()
+                toast(if (n > 0) "$n effet" + (if (n > 1) "s ajoutés." else " ajouté.") else "Tous les modèles sont déjà là.")
             })
         gap(FolderTabs(this, Lights.TABS, lists), 14)
 
@@ -197,7 +203,8 @@ class LightsActivity : Activity() {
         3 -> showHelp("Télécommande", listOf(
             "Un bouton par lumière : un appui l'allume, un autre revient à ce qui jouait avant. Le bouton allumé est entouré de blanc.",
             "« Plein écran » : à confier à quelqu'un pendant le concert. L'écran reste allumé, et 🔒 empêche d'en sortir par erreur (appui long pour déverrouiller).",
-            "« Modifier » : touchez un bouton pour changer sa lumière, son nom et son texte, ou l'enlever. « Ranger » : par couleur (au départ), par ordre alphabétique, ou dans votre ordre (appui long puis glisser). « Ajouter » en crée un avec n'importe quelle ambiance, scénario ou enchaînement.",
+            "« Modifier » : touchez un bouton pour changer sa lumière, son nom et son texte, ou l'enlever. « Ranger » : par couleur (au départ), par ordre alphabétique, ou dans votre ordre (appui long puis glisser). « Ajouter » en crée un avec n'importe quelle ambiance, scénario, enchaînement ou effet.",
+            "Les flashs, « Pow ! » et les moitiés sont des effets (onglet DMX › Effets) : réglez-y leur durée, elle change aussi ici et dans le lecteur.",
             "« Tant qu'on appuie » : la lumière s'arrête quand on lève le doigt, pratique pour un flash. « Gros éclat » : plein feu d'un coup, puis la lumière se diffuse vers les bords et laisse revenir celle d'avant.",
             "Tout, Gauche, Droite (au-dessus des boutons) : où joue le prochain bouton touché. L'autre moitié garde sa lumière ; « Tout » puis une lumière reprend toute la scène.",
             "« Couper la gauche » et « Couper la droite » restent actifs jusqu'au prochain appui, même si vous changez de lumière.",
@@ -214,7 +221,8 @@ class LightsActivity : Activity() {
             "Ambiance : touchez le nom pour la modifier, la couleur (▶) pour l'envoyer tout de suite aux lumières. Elles sont rangées par couleur proche ; celles avec effets sont à la fin.",
             "Scénario : une ambiance par appareil, par exemple le PAR de gauche en rouge et la barre en bleu qui clignote.",
             "Enchaînement : des ambiances l'une après l'autre, chacune pendant sa durée, avec un fondu ou non, en boucle ou non.",
-            "Scénarios et enchaînements se choisissent comme une ambiance.",
+            "Effet : il passe par-dessus la lumière qui joue, puis la rend. Gros éclat (durée réglable), flash, moitié de scène coupée, gauche puis droite… Sur une page, il part quand vous y arrivez et les pages suivantes gardent la lumière d'avant. En bouton dans le lecteur (« Effets »), un flash dure tant que le doigt appuie.",
+            "Scénarios, enchaînements et effets se choisissent comme une ambiance. Dans un scénario, un éclat part une fois au début et un flash continue.",
             "« Remettre les modèles » rajoute les scénarios et enchaînements tout prêts que vous avez supprimés, et adapte ces scénarios si vous avez changé d'appareils. Les vôtres ne changent pas.",
             "Fondu : la lumière passe en douceur d'une ambiance à l'autre. Les boutons d'effet et ⬛ Noir restent instantanés. « 🌘 Fondu au noir » baisse tout en 1 ou 2 s, quel que soit ce réglage.",
             "Pastilles : ronds de couleur dans le lecteur, un appui lance l'ambiance jusqu'à la prochaine page qui en change. Cochez la case devant chaque ambiance, scénario ou enchaînement à y montrer ; la case du haut les coche ou décoche tous.",
@@ -294,7 +302,7 @@ class LightsActivity : Activity() {
             onSelection = { workshopInfo() }
             sceneOf = { workshopScene() }
             playing = { workshopLook() }
-            lookName = { id -> if (id == Lights.AUTO_ID) "Auto" else wsNames.getOrPut(id) { Lights.sceneLabel(context, id).removePrefix("🎛 ").removePrefix("🔁 ") } }
+            lookName = { id -> if (id == Lights.AUTO_ID) "Auto" else wsNames.getOrPut(id) { Lights.sceneLabel(context, id).removePrefix("🎛 ").removePrefix("🔁 ").removePrefix("⚡ ") } }
             lookTint = { id -> Lights.TABS[lookKind(id)].tint }
             onMoved = { Lights.saveDevices(this@LightsActivity, wsDevices) }
         }
@@ -570,8 +578,8 @@ class LightsActivity : Activity() {
     /** Une lumière enregistrée pour les LED choisies seulement. */
     private fun workshopLooks(): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        val names = listOf("Ambiance", "Scénario", "Enchaînement")
-        addView(evenRow(Lights.TABS.mapIndexed { i, t -> iconButton(names[i], t.icon, t.tint, vertical = true) { workshopPick(i) } }, if (isPhone) 58 else 66, 6))
+        val names = listOf("Ambiance", "Scénario", "Enchaînement", "Effet")
+        addView(evenRow(Lights.TABS.mapIndexed { i, t -> iconButton(names[i], t.icon, t.tint, vertical = true) { workshopPick(i) }.apply { if (isPhone && i == 2) text.text = "Enchaîn." } }, if (isPhone) 58 else 66, 6))
         addView(iconButton("Retirer des LED choisies", R.drawable.ic_undo) {
             if (ws.selected.none { ws.looks[it] != null }) toast("Choisissez d'abord des LED qui jouent une ambiance, un scénario ou un enchaînement.")
             else { ws.selected.forEach { ws.looks[it] = null }; workshopInfo(); workshopLive() }
@@ -583,7 +591,7 @@ class LightsActivity : Activity() {
     private val wsNames = HashMap<String, String>()
     private fun lookOf(id: String): Lights.Look? { if (id !in wsLooks) wsLooks[id] = Lights.look(this, id); return wsLooks[id] }
     /** Rang dans [Lights.TABS] : ambiance, scénario ou enchaînement. */
-    private fun lookKind(id: String) = when (lookOf(id)) { is Lights.ScenarioLook -> 1; is Lights.SequenceLook -> 2; else -> 0 }
+    private fun lookKind(id: String) = when (lookOf(id)) { is Lights.ScenarioLook -> 1; is Lights.SequenceLook -> 2; is LightsFx.FxLook -> 3; else -> 0 }
 
     /** Le dessin de la LED [g] prend la couleur, l'effet et la vitesse de l'ambiance qu'elle joue, pour les retoucher. */
     private fun redraw(g: Int) {
@@ -604,11 +612,12 @@ class LightsActivity : Activity() {
             0 -> Lights.byColor(Lights.scenes(this)).map { (t, l) -> t to l.map { Triple(it.id, it.name, sceneSub(it)) } }
             1 -> listOf("Chaque appareil prend le rôle qu'il a dans le scénario" to Lights.scenarios(this).map { t ->
                 Triple(t.id, t.name, devs.joinToString(" • ") { d -> "${d.name} : ${roleIn(t, d)}" }) })
+            3 -> listOf("" to LightsFx.list(this).map { Triple(it.id, it.name, LightsFx.about(this, it)) })
             else -> listOf("" to Lights.sequences(this).map { q -> Triple(q.id, q.name, q.steps.joinToString(" › ") { Lights.sceneLabel(this, it.scene) }) })
         }.map { (t, l) -> t to l.filter { wsCanPlay(it.first) } }.filter { it.second.isNotEmpty() }
         if (groups.isEmpty()) { toast(if (kind == 1) "Aucun scénario pour l'instant (onglet DMX)." else "Rien à choisir pour l'instant (onglet DMX)."); return }
         val where = devs.singleOrNull()?.name ?: "${devs.size} appareils"
-        lookDialog("${listOf("Ambiance", "Scénario", "Enchaînement")[kind]} : $where", groups, ws.selected.map { ws.looks[it] }.distinct().singleOrNull()) { id ->
+        lookDialog("${listOf("Ambiance", "Scénario", "Enchaînement", "Effet")[kind]} : $where", groups, ws.selected.map { ws.looks[it] }.distinct().singleOrNull()) { id ->
             for (g in ws.selected) ws.looks[g] = id
             if (lookOf(id)?.listens == true) askMic()
             workshopInfo(); workshopLive()
@@ -1055,12 +1064,15 @@ class LightsActivity : Activity() {
         sendIcon.background = roundRect(withAlpha(c, 38), withAlpha(c, 90), 22)
         sendIcon.setImageDrawable(icon(R.drawable.ic_wifi, c))
         // la ligne de l'ambiance qui joue est encadrée de rouge
-        for (l in listOf(sceneList, scenarioList, seqList)) for (it in looksIn(l)) it.run { isActivated = on && it.tag != null && it.tag == cur }
+        for (l in listOf(sceneList, scenarioList, seqList, fxList)) for (it in looksIn(l)) it.run { isActivated = on && it.tag != null && it.tag == cur }
     }
 
     private fun tryScene(id: String) {
         if (!Lights.enabled(this)) { toast("Activez d'abord l'envoi aux lumières (onglet DMX, en haut)."); return }
-        Lights.play(this, id); showStatus()
+        val fx = LightsFx.get(this, id)
+        if (fx != null) LightsFx.fire(this, fx)?.let { Lights.play(this, it) }
+        else { Lights.Output.setLayers(this, emptyList()); Lights.play(this, id) }
+        showStatus()
     }
 
     // ---------- Boîtier ----------
@@ -1209,7 +1221,7 @@ class LightsActivity : Activity() {
     }
 
     /** En haut de chaque liste : combien sont cochées, et une case pour toutes. */
-    private val dotHeads = arrayOfNulls<Pair<CheckBox, TextView>>(3)
+    private val dotHeads = arrayOfNulls<Pair<CheckBox, TextView>>(Lights.TABS.size)
     private fun dotHead(list: LinearLayout, tab: Int) {
         val all = CheckBox(this).apply { contentDescription = "Tout cocher ou tout décocher"; isClickable = false; isFocusable = false }
         val count = subText().apply { textSize = 13f }
@@ -1270,7 +1282,23 @@ class LightsActivity : Activity() {
         setOnMenuItemClickListener { items[it.itemId].second(); true }
     }.show()
 
-    private fun refreshLooks() { refreshScenes(); refreshScenarios(); refreshSequences(); refreshDefault() }
+    private fun refreshLooks() { refreshScenes(); refreshScenarios(); refreshSequences(); refreshFx(); refreshDefault() }
+
+    private fun refreshFx() {
+        fxList.removeAllViews()
+        val all = LightsFx.list(this)
+        if (all.isNotEmpty()) dotHead(fxList, 3)
+        for (e in all) {
+            fun edit() = LightsFx.edit(this, e) { refreshLooks() }
+            lookRow(fxList, e.id, e.name, LightsFx.about(this, e), dotBox(3, e.id, e.name, e.dot) { e.dot = it }, { edit() }) { v ->
+                rowMenu(v, "Modifier" to { edit() },
+                    "Dupliquer" to { LightsFx.edit(this, e.copy(LightsFx.PREFIX + System.currentTimeMillis().toString(36)).also { it.name += " (2)" }) { refreshLooks() } },
+                    "Supprimer" to { LightsFx.delete(this, e) { refreshLooks() } })
+            }
+        }
+        if (all.isEmpty()) empty(fxList, "Aucun effet. Un effet passe par-dessus la lumière qui joue, puis s'en va : un gros éclat, un flash, une moitié coupée.")
+        showStatus()
+    }
 
     /** Lignes d'une liste ; pour les ambiances, les cases de chaque rangée. */
     private fun looksIn(l: LinearLayout): List<View> = (0 until l.childCount).map { l.getChildAt(it) }
@@ -1369,7 +1397,7 @@ class LightsActivity : Activity() {
     }
 
     private fun chooseDefault() {
-        Lights.chooseScene(this, "Ambiance par défaut des titres", Lights.defaultScene(this), null) {
+        Lights.chooseScene(this, "Ambiance par défaut des titres", Lights.defaultScene(this), null, fx = false) {
             Lights.setDefaultScene(this, it); refreshDefault()
         }
     }
@@ -1714,7 +1742,7 @@ class LightsActivity : Activity() {
                 val top = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                     // la couleur et le nom ouvrent le choix ; un enchaînement ne peut pas en contenir un autre
-                    setOnClickListener { Lights.chooseScene(this@LightsActivity, "Étape ${i + 1}", st.scene, null, step = true) { id -> st.scene = id; buildSteps() } }
+                    setOnClickListener { Lights.chooseScene(this@LightsActivity, "Étape ${i + 1}", st.scene, null, step = true) { id -> st.scene = id; LightsFx.get(this@LightsActivity, id)?.takeIf { it.brief }?.let { st.sec = it.ms / 1000f; st.laps = 0 }; buildSteps() } }
                     addView(View(context).apply { background = Lights.swatch(context, st.scene) }, LinearLayout.LayoutParams(dp(28), dp(28)))
                     addView(TextView(context).apply {
                         text = "${i + 1}. ${Lights.sceneLabel(context, st.scene)}"

@@ -1401,6 +1401,7 @@ class ViewerActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        Remote.releaseAll(this) // un flash tenu ne reste pas allumé
         if (StageDemo.on) stopDemo(hold = true)
         projector.stop()
         tvVisible = false
@@ -1599,6 +1600,8 @@ class ViewerActivity : Activity() {
      */
     private var tempoSong: String? = null
     private var lightPage = -1
+    /** Lumière de la page sans son effet bref : si c'est toujours la même, une pastille touchée reste. */
+    private var lightUnder: String? = null
 
     private fun refreshLights() {
         if (!Lights.active(this) || pages.isEmpty() || current >= pages.size) return
@@ -1612,12 +1615,16 @@ class ViewerActivity : Activity() {
         // on vient de tourner vers une page d'ambiance : sa lumière part toujours, même après une pastille
         val arrived = current != lightPage && isAmbiance(ref)
         lightPage = current
-        if (lightManual && id == lightAuto && !arrived) return
+        val brief = LightsFx.isBrief(this, id)
+        val under = if (brief) Lights.sceneIdFor(this, cfg, ref.page, brief = false) else id
+        val same = id == lightAuto || (!brief && under == lightUnder && LightsFx.isBrief(this, lightAuto))
+        lightUnder = under
+        if (lightManual && same && !arrived) { lightAuto = id; return }
         lightManual = false
         lightAuto = id
         // un effet est appliqué par-dessus : la lumière prévue avance dessous, elle reviendra au relâchement
         if (fxActive != null) { if (id != Lights.KEEP) fxBefore = id; return }
-        Lights.play(this, id)
+        Lights.playFor(this, cfg, ref.page)
         highlightDots()
     }
 
@@ -1698,8 +1705,9 @@ class ViewerActivity : Activity() {
         // « 🤖 Auto » : laisser la main aux barres qui ont leur mode musique (toutes, ou une par une)
         add(AUTO_TAG, "🤖 Auto") { chooseAuto() }
         for (id in Lights.fxButtons(this, setlistId).filter { !Lights.isDark(it) })
-            add(id, "⚡ " + Lights.sceneLabel(this, id).removePrefix("🔁 ").removePrefix("🎛 ")) { toggleFx(id) }
-                .setOnLongClickListener { chooseFxButtons(); true }
+            add(id, "⚡ " + Lights.sceneLabel(this, id).removePrefix("🔁 ").removePrefix("🎛 ").removePrefix("⚡ ")) { if (LightsFx.isFx(id)) fireFx(id) else toggleFx(id) }.apply {
+                if (LightsFx.get(context, id)?.mode == LightsFx.HOLD) setOnTouchListener(holdFx(id)) else setOnLongClickListener { chooseFxButtons(); true }
+            }
         // « ⬛ Noir » toujours là : tout éteindre d'un appui, réappui pour rallumer comme avant
         blackButton.visibility = View.VISIBLE; fadeButton.visibility = View.VISIBLE
         fxBar.visibility = View.VISIBLE
@@ -1715,15 +1723,17 @@ class ViewerActivity : Activity() {
         setOnClickListener { click() }
     }
 
+    private fun fxBg(on: Boolean) = roundRect(if (on) RED else 0xCC1A1A1A.toInt(), if (on) Color.WHITE else 0xFF777777.toInt(), 20, if (on) 3 else 1)
+
     private fun paintFxBar() {
-        fun bg(on: Boolean) = roundRect(if (on) RED else 0xCC1A1A1A.toInt(), if (on) Color.WHITE else 0xFF777777.toInt(), 20, if (on) 3 else 1)
+        fun bg(on: Boolean) = fxBg(on)
         // celui qui a éteint devient « Rallumer » ; l'autre reste (« Noir » coupe net un fondu en cours)
         val cut = fxActive == Lights.OFF; val faded = isBlack && !cut
         blackButton.text = if (cut) "💡 Rallumer" else "⬛ Noir"; blackButton.background = bg(cut)
         fadeButton.text = if (faded) "💡 Rallumer" else "🌘 Fondu"; fadeButton.background = bg(faded)
         for (i in 0 until fxBar.childCount) {
             val v = fxBar.getChildAt(i)
-            val on = if (v.tag == AUTO_TAG) !isBlack && (Lights.autoAll || Lights.autoDevices.isNotEmpty()) else v.tag == fxActive
+            val on = if (v.tag == AUTO_TAG) !isBlack && (Lights.autoAll || Lights.autoDevices.isNotEmpty()) else v.tag == fxActive || stays(v.tag as? String)
             v.background = bg(on)
         }
     }
@@ -1787,7 +1797,11 @@ class ViewerActivity : Activity() {
             val back = under ?: fxBefore
             fxActive = under
             if (under == null) fxBefore = null
-            if (back != null) Lights.play(this, back, instant = true, since = blackFrom?.takeIf { Lights.isDark(id) && it.first == back }?.second)
+            val since = blackFrom?.takeIf { Lights.isDark(id) && it.first == back }?.second
+            // effet de la page : avec la lumière qu'il a dessous
+            val cfg = pages.getOrNull(current)?.takeIf { LightsFx.isFx(back) && back == lightAuto }?.let { r -> lightConfig(r.song) }
+            if (cfg != null) Lights.playFor(this, cfg, pages[current].page, instant = true, since = since)
+            else if (back != null) Lights.play(this, back, instant = true, since = since)
             flashInfo("💡 Retour : " + (back?.let { Lights.sceneLabel(this, it) } ?: "lumière d'avant"))
         } else {
             if (fxActive == null) fxBefore = Lights.Output.currentId ?: lightAuto
@@ -1802,9 +1816,35 @@ class ViewerActivity : Activity() {
         highlightDots()
     }
 
+    /** Un effet posé sur une partie de la scène, et qui reste : son bouton est allumé. */
+    private fun stays(id: String?) = LightsFx.isFx(id) && Lights.Output.layers.any { it.key == LightsFx.layerKey(id!!) && !it.passing } && LightsFx.isOn(id!!)
+
+    /** Un effet ([LightsFx]) : il passe par-dessus ce qui joue, sans rien changer à la lumière de la page. */
+    private fun fireFx(id: String, held: Boolean = false) {
+        val e = LightsFx.get(this, id)
+        if (e == null || !Lights.active(this)) { if (e == null) flashInfo("Cet effet a été supprimé."); return }
+        LightsFx.fire(this, e, held = held)?.let { after ->
+            fxActive = null; fxBefore = null; fxUnder = null; lightManual = true
+            Lights.play(this, after)
+        }
+        if (!e.brief) flashInfo("⚡ " + e.name + if (stays(id)) "  (réappui pour enlever)" else " : enlevé")
+        paintFxBar(); highlightDots()
+    }
+
+    /** Flash : il dure tant que le doigt appuie. */
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private fun holdFx(id: String) = View.OnTouchListener { v, ev ->
+        when (ev.actionMasked) {
+            // les boutons ne doivent pas défiler sous le doigt : le flash s'arrêterait
+            android.view.MotionEvent.ACTION_DOWN -> { v.parent?.requestDisallowInterceptTouchEvent(true); fireFx(id, held = true); v.background = fxBg(true) }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> { LightsFx.release(this, id); paintFxBar() }
+        }
+        true
+    }
+
     /** Choisir les boutons d'effet (pour cette setlist, ou pour la lecture depuis la bibliothèque). */
     private fun chooseFxButtons() {
-        val items = Lights.scenes(this).map { it.id to it.name } + Lights.scenarios(this).map { it.id to "🎛 " + it.name } +
+        val items = LightsFx.list(this).map { it.id to "⚡ " + it.name } + Lights.scenes(this).map { it.id to it.name } + Lights.scenarios(this).map { it.id to "🎛 " + it.name } +
             Lights.sequences(this).map { it.id to "🔁 " + it.name }
         val cur = Lights.fxButtons(this, setlistId).filter { !Lights.isDark(it) } // « Noir » a son bouton à lui
         val checked = BooleanArray(items.size) { items[it].first in cur }
@@ -1835,7 +1875,7 @@ class ViewerActivity : Activity() {
         val here = cfg.pages[ref.page]
         when {
             here != null -> {
-                lightMark.text = "💡 " + Lights.sceneLabel(this, here) + " à partir d'ici" + if (lightProgram) "  ✕" else ""
+                lightMark.text = "💡 " + Lights.sceneLabel(this, here) + (if (LightsFx.isBrief(this, here)) " en arrivant ici" else " à partir d'ici") + if (lightProgram) "  ✕" else ""
                 lightMark.background = roundRect(0xCC000000.toInt(), if (lightProgram) RED else 0xFF777777.toInt(), 14, if (lightProgram) 2 else 1)
                 lightMark.visibility = View.VISIBLE
             }
@@ -1875,7 +1915,7 @@ class ViewerActivity : Activity() {
         lightAuto = null
         refreshLights()
         refreshLightMark()
-        flashInfo("💡 " + Lights.sceneLabel(this, id) + " enregistrée à partir de la page ${ref.page + 1}")
+        flashInfo("💡 " + Lights.sceneLabel(this, id) + (if (LightsFx.isBrief(this, id)) " : en arrivant sur la page ${ref.page + 1}" else " enregistrée à partir de la page ${ref.page + 1}"))
     }
 
     /** Enlève le changement de lumière de la page en cours (elle reprend celle d'avant). */
@@ -1906,6 +1946,7 @@ class ViewerActivity : Activity() {
         if (lightProgram) { setPageLight(id); return }
         // « Éteint » : comme « ⬛ Noir », pour pouvoir rallumer
         if (id == Lights.OFF) { toggleFx(id); return }
+        if (LightsFx.isFx(id)) { fireFx(id); return }
         if (fxActive != null) { fxActive = null; fxBefore = null; fxUnder = null; paintFxBar() }
         lightManual = true
         // enchaînement déjà en cours : un appui le relance du début (au moment où l'on commence à jouer)
@@ -1926,10 +1967,10 @@ class ViewerActivity : Activity() {
         addView(TextView(context).apply {
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE); textSize = 14f
-            text = if (Lights.isSequence(context, id)) "🔁" else if (Lights.isScenario(context, id)) "🎛" else ""
+            text = if (Lights.isSequence(context, id)) "🔁" else if (Lights.isScenario(context, id)) "🎛" else if (LightsFx.isFx(id)) "⚡" else ""
         }, LinearLayout.LayoutParams(size, size))
         addView(TextView(context).apply {
-            text = Lights.sceneLabel(context, id).removePrefix("🔁 ").removePrefix("🎛 ")
+            text = Lights.sceneLabel(context, id).removePrefix("🔁 ").removePrefix("🎛 ").removePrefix("⚡ ")
             setTextColor(Color.WHITE); textSize = if (isPhone) 10f else 12f
             gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(0, dp(2), 0, 0)
@@ -1987,7 +2028,8 @@ class ViewerActivity : Activity() {
         val where = "cochez la case devant son nom, dans l'écran Lumières."
         val pages = listOf(dotsPage(tabs[0], "Aucune ambiance ici. Pour en ajouter : $where", maxH),
             dotsPage(tabs[1], "Aucun scénario ici. Pour en ajouter : $where", maxH),
-            dotsPage(tabs[2], "Aucun enchaînement ici. Pour en ajouter : $where", maxH))
+            dotsPage(tabs[2], "Aucun enchaînement ici. Pour en ajouter : $where", maxH),
+            dotsPage(tabs[3], "Aucun effet ici. Pour en ajouter : $where", maxH))
         // première ouverture : l'onglet de la lumière en cours
         if (dotsTab < 0) dotsTab = tabs.indexOfFirst { t -> t.any { Lights.Output.currentId in it.second } }.coerceAtLeast(0)
         dotsPanel.addView(FolderTabs(this, Lights.TABS, pages) { dotsTab = it }.apply { select(dotsTab) },
@@ -2020,7 +2062,7 @@ class ViewerActivity : Activity() {
         dotsOff?.primary = Lights.isDark(cur)
         for (item in dots) {
             val id = item.tag as String
-            val on = id == cur
+            val on = id == cur || stays(id)
             item.getChildAt(0).background = Lights.swatch(this, id, 30, if (on) Color.WHITE else 0xFF777777.toInt(), if (on) 4 else 1)
             (item.getChildAt(1) as TextView).apply {
                 setTypeface(null, if (on) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
