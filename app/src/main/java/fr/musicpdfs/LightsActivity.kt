@@ -99,17 +99,20 @@ class LightsActivity : Activity() {
             addView(defaultText, LinearLayout.LayoutParams(-1, -2))
         }, 18)
 
-        // trois onglets : DMX (réglages), Statut (page web du boîtier, ex. ESP32 en http://192.168.4.1) et Atelier
+        // onglets : DMX (réglages), Statut (page web du boîtier, ex. ESP32 en http://192.168.4.1), Atelier et Télécommande
         dmxPage = ScrollView(this).apply { addView(content) }
         statusPage = buildStatusPage()
         workshopPage = buildWorkshopPage()
+        remotePage = buildRemotePage()
         val pages = android.widget.FrameLayout(this).apply {
             addView(dmxPage, android.widget.FrameLayout.LayoutParams(-1, -1))
             addView(statusPage, android.widget.FrameLayout.LayoutParams(-1, -1))
             addView(workshopPage, android.widget.FrameLayout.LayoutParams(-1, -1))
+            addView(remotePage, android.widget.FrameLayout.LayoutParams(-1, -1))
         }
         tabs = TabRow(this, listOf(TabItem("DMX", R.drawable.ic_sliders), TabItem(if (isPhone) "Statut" else "Statut du boîtier", R.drawable.ic_wifi, 0xFF4FC3F7.toInt()),
-            TabItem("Atelier", R.drawable.ic_palette, 0xFFFFC46B.toInt()))) { showTab(it) }
+            TabItem("Atelier", R.drawable.ic_palette, 0xFFFFC46B.toInt()),
+            TabItem("Télécommande", R.drawable.ic_grid, 0xFF4ADE80.toInt())), stacked = isPhone) { showTab(it) }
         setContentView(BottomNav.under(this, LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(tabs, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(10), dp(8), dp(10), dp(6)) })
@@ -191,6 +194,15 @@ class LightsActivity : Activity() {
             "↶ et ↷ en haut : annuler et rétablir.",
             "Le dessin en cours est gardé même si vous fermez l'application.",
             "« Éteindre (noir) » coupe les lumières sans effacer votre dessin."))
+        3 -> showHelp("Télécommande", listOf(
+            "Un bouton par lumière : un appui l'allume, un autre revient à ce qui jouait avant. Le bouton allumé est entouré de blanc.",
+            "« Plein écran » : à confier à quelqu'un pendant le concert. L'écran reste allumé, et 🔒 empêche d'en sortir par erreur (appui long pour déverrouiller).",
+            "« Modifier » : touchez un bouton pour changer sa lumière, son nom et son texte, ou l'enlever. Appui long puis glisser pour le déplacer. « Ajouter » en crée un avec n'importe quelle ambiance, scénario ou enchaînement.",
+            "« Tant qu'on appuie » : la lumière s'arrête quand on lève le doigt, pratique pour un flash.",
+            "🎤 : la lumière suit le son, par le micro de cet appareil.",
+            "« Noir » et « Fondu » éteignent tout ; un nouvel appui rallume comme avant.",
+            "Un seul appareil à la fois doit envoyer aux lumières : deux qui envoient ensemble se contredisent.",
+            "Dans le lecteur : appui long › « 💡 Lumières » › « Télécommande »."))
         1 -> showHelp("Statut du boîtier", listOf("La page du boîtier lui-même, lue sur son adresse.", "La tablette doit être sur le même Wi-Fi que lui. ↻ recharge la page."))
         else -> showHelp("Lumières", listOf(
             "La tablette envoie les ambiances en Wi-Fi (protocole Art-Net) à un boîtier « Art-Net vers DMX », relié par câble DMX aux projecteurs LED. La tablette et le boîtier doivent être sur le même Wi-Fi.",
@@ -210,9 +222,10 @@ class LightsActivity : Activity() {
         super.onResume(); main.post(refreshStatus)
         // retour de l'éditeur visuel : appareils et scénarios ont pu changer
         if (started) { LightsPack.installOnce(this); refreshBox(); refreshLooks(); if (tab == 1) bindWifi(); if (tab == 2) workshopReload() }
+        if (tab == 3) remote?.start()
         started = true; resumed = true; wsListen()
     }
-    override fun onPause() { super.onPause(); resumed = false; wsListen(); main.removeCallbacks(refreshStatus); unbindWifi(); keepDraft() }
+    override fun onPause() { super.onPause(); resumed = false; remote?.stop(); wsListen(); main.removeCallbacks(refreshStatus); unbindWifi(); keepDraft() }
 
     // ---------- Onglet « Atelier » : dessiner la lumière LED par LED sur le matériel ----------
 
@@ -905,17 +918,44 @@ class LightsActivity : Activity() {
         })
     }
 
+    // ---------- Onglet « Télécommande » ----------
+
+    private lateinit var remotePage: LinearLayout
+    /** Créée à la première ouverture de l'onglet : c'est là que les boutons tout prêts sont composés. */
+    private var remote: RemoteView? = null
+    private var remoteEdit: IconButton? = null
+
+    private fun buildRemotePage() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE; setPadding(dp(10), 0, dp(10), 0) }
+
+    private fun showRemote(on: Boolean) {
+        remotePage.visibility = if (on) View.VISIBLE else View.GONE
+        if (!on) { remote?.stop(); return }
+        if (remote == null) {
+            val r = RemoteView(this); remote = r
+            val edit = iconButton("Modifier", R.drawable.ic_pencil) {
+                r.setEditing(!r.editing); remoteEdit?.run { primary = r.editing; text.text = if (r.editing) "Terminer" else "Modifier" }
+            }
+            remoteEdit = edit
+            remotePage.addView(evenRow(listOf(edit, iconButton("Plein écran", R.drawable.ic_open_out, 0xFF4ADE80.toInt()) {
+                startActivity(android.content.Intent(this, RemoteActivity::class.java)) }), 46))
+            remotePage.addView(r, LinearLayout.LayoutParams(-1, 0, 1f))
+            refreshLooks() // les lumières des boutons ont pu s'ajouter aux listes
+        }
+        remote?.start()
+    }
+
     private fun showTab(i: Int) {
         tab = i
         dmxPage.visibility = if (i == 0) View.VISIBLE else View.GONE
         statusPage.visibility = if (i == 1) View.VISIBLE else View.GONE
         workshopPage.visibility = if (i == 2) View.VISIBLE else View.GONE
+        showRemote(i == 3)
         wsListen()
         if (i == 1) loadStatus(false) else unbindWifi()
         if (i == 2) { workshopReload(); wsMaster.progress = Lights.master(this) }
         if (i == 0) masterBar.progress = Lights.master(this)
         // quatre icônes en haut dans l'atelier : sur un téléphone, il reste juste la place d'un nom court
-        if (isPhone) { title = if (i == 2) "Atelier" else "Lumières"; actionBar?.setDisplayShowHomeEnabled(i != 2) }
+        if (isPhone) { title = if (i == 2) "Atelier" else if (i == 3) "Télécommande" else "Lumières"; actionBar?.setDisplayShowHomeEnabled(i != 2) }
         invalidateOptionsMenu() // « Enregistrer » n'existe que dans l'atelier
     }
 
@@ -1471,7 +1511,7 @@ class LightsActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 77) wsListen()
-        if (requestCode == 77 && grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) Lights.Output.reconfigure(this)
+        if ((requestCode == 77 || requestCode == RemoteView.MIC) && grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) Lights.Output.reconfigure(this)
     }
 
     private fun editPattern(s: Lights.Scene, onChange: () -> Unit) {

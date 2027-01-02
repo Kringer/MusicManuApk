@@ -2074,6 +2074,7 @@ class ViewerActivity : Activity() {
             add("⚡  Boutons d'effet en bas (" + (if (setlistId != null) "pour cette setlist" else "lecture depuis la bibliothèque") + ")…") { chooseFxButtons() }
             add("💡  Lumières de « ${song.title} » (toutes les pages)…") { closeNav(); Lights.openEditor(this, song, setlistId) }
         }
+        add("🎛  Télécommande : des boutons à confier à quelqu'un…") { closeNav(); startActivity(Intent(this, RemoteActivity::class.java)) }
         add(if (StageDemo.on) "👁  Fermer la démo des lumières" else "👁  Démo : voir les projecteurs sur la page, même sans boîtier") { closeNav(); setDemo(!StageDemo.on) }
         add("⏹  Éteindre les lumières maintenant") { if (!isBlack) toggleFx(Lights.OFF) }
         add("🌘  Durée du bouton « Fondu » au noir : " + Lights.FADE_OUTS[Lights.fadeOut(this)]!! / 1000 + " s…") { chooseFadeOut() }
