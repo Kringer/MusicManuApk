@@ -115,14 +115,14 @@ class LightsEditorActivity : Activity() {
         Lights.chooseScene(this, "Ambiance du titre", cfg.song ?: DEFAULT,
             DEFAULT to "Ambiance par défaut (${Lights.sceneLabel(this, Lights.defaultScene(this)).lowercase()})") { id ->
             cfg.song = if (id == DEFAULT) null else id
-            save(); refreshAll(); Lights.play(this, Lights.sceneIdFor(this, cfg, 0))
+            save(); refreshAll(); Lights.playFor(this, cfg, 0)
         }
     }
 
     private fun choosePage(page: Int) {
         Lights.chooseScene(this, "Ambiance à partir de la page ${page + 1}", cfg.pages[page] ?: SAME, SAME to "Comme la page d'avant") { id ->
             if (id == SAME) cfg.pages.remove(page) else cfg.pages[page] = id
-            save(); refreshAll(); Lights.play(this, Lights.sceneIdFor(this, cfg, page))
+            save(); refreshAll(); Lights.playFor(this, cfg, page)
         }
     }
 
@@ -148,7 +148,11 @@ class LightsEditorActivity : Activity() {
                     actionButton("💡 Ambiance à partir d'ici…") { choosePage(p) },
                     actionButton("▶ Essayer") {
                         if (!Lights.enabled(this@LightsEditorActivity)) toast("L'envoi aux lumières est désactivé (⚙ Lumières).")
-                        else Lights.play(this@LightsEditorActivity, Lights.sceneIdFor(this@LightsEditorActivity, cfg, p))
+                        else {
+                            // déjà en cours : « Essayer » relance l'effet
+                            val again = LightsFx.isFx(Lights.Output.currentId) && Lights.Output.currentId == Lights.sceneIdFor(this@LightsEditorActivity, cfg, p)
+                            Lights.playFor(this@LightsEditorActivity, cfg, p); if (again) Lights.Output.restart()
+                        }
                     }
                 ))
             }
@@ -190,7 +194,7 @@ class LightsEditorActivity : Activity() {
         infos.forEachIndexed { p, info ->
             val id = Lights.sceneIdFor(this, cfg, p)
             info.text = Lights.sceneLabel(this, id) + when {
-                cfg.pages.containsKey(p) -> "  •  à partir d'ici"
+                cfg.pages.containsKey(p) -> if (LightsFx.isBrief(this, id)) "  •  en arrivant ici" else "  •  à partir d'ici"
                 cfg.pages.keys.any { it < p } -> "  •  comme la page d'avant"
                 else -> "  •  ambiance du titre"
             }

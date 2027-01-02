@@ -42,28 +42,34 @@ object LightsZone {
     /** Gauche et droite existent-elles pour ce montage ? */
     fun canSplit(rig: Lights.Rig) = units(rig, LEFT).isNotEmpty() && units(rig, RIGHT).isNotEmpty()
 
-    /** Éclat : plein feu, puis la lumière s'en va du milieu vers les bords. Durée totale en secondes. */
-    const val BURST = 0.95
-    private fun burst(t: Double, far: Double): Double { val m = (1 - (t - 0.1 - 0.25 * far) / 0.6).coerceIn(0.0, 1.0); return m * m }
+    /** Éclat : plein feu, puis la lumière s'en va du milieu vers les bords. [t] de 0 à 1 : avancement dans sa durée. */
+    const val BURST_MS = 1000
+    private fun burst(t: Double, far: Double): Double { val m = (1 - (t - 0.1 - 0.27 * far) / 0.63).coerceIn(0.0, 1.0); return m * m }
 
-    /** Une lumière posée par-dessus celle qui joue, sur une zone. [key] : qui l'a posée. [burst] : un éclat, qui s'en va tout seul. */
-    class Layer(val key: String, val look: Lights.Look, val zone: String, val start: Long, val burst: Boolean = false) {
-        fun with(l: Lights.Look) = Layer(key, l, zone, start, burst)
-        val animated get() = burst || zone == SWAP || look.animated
-        fun over(now: Long) = burst && now - start > BURST * 1000
+    /** Une lumière posée par-dessus celle qui joue, sur une zone. [key] : qui l'a posée. [burst] : un éclat. [ms] : s'en va tout seul (0 : reste). [held] : tenue par un doigt. */
+    class Layer(val key: String, val look: Lights.Look, val zone: String, val start: Long, val burst: Boolean = false,
+                val ms: Int = if (burst) BURST_MS else 0, val held: Boolean = false) {
+        fun with(l: Lights.Look) = Layer(key, l, zone, start, burst, ms, held)
+        val animated get() = ms > 0 || zone == SWAP || look.animated
+        /** Ne restera pas : ce n'est pas un réglage de la scène. */
+        val passing get() = ms > 0 || held
+        fun over(now: Long) = ms > 0 && now - start > ms
     }
 
-    /** Écrit [layer] dans [out], [t] secondes après son début ; les autres projecteurs ne changent pas. */
-    fun draw(out: Map<Int, ByteArray>, layer: Layer, t: Double, rig: Lights.Rig, master: Int) {
-        if (layer.zone == SWAP) {
+    fun draw(out: Map<Int, ByteArray>, layer: Layer, t: Double, rig: Lights.Rig, master: Int) = draw(out, layer.look, layer.zone, if (layer.burst) layer.ms else 0, t, rig, master)
+
+    /** Écrit [look] sur [zone] dans [out], [t] secondes après son début ; les autres projecteurs ne changent pas. [burstMs] : durée de l'éclat (0 : ce n'en est pas un). */
+    fun draw(out: Map<Int, ByteArray>, look: Lights.Look, zone: String, burstMs: Int, t: Double, rig: Lights.Rig, master: Int) {
+        val p0 = if (burstMs > 0) t * 1000 / burstMs else 0.0; val at = if (burstMs > 0) places(rig) else emptyMap()
+        fun part(p: Lights.Patch, k: Int) = if (burstMs > 0) burst(p0, far(at, p, k)) else 1.0
+        if (zone == SWAP) {
             val beat = Lights.beats
             val right = (if (beat >= 0) beat.toLong() else (t * 2).toLong()) % 2 == 1L
             put(out, Lights.darkLook, t, rig, units(rig, ALL), master) { _, _ -> 1.0 }
-            put(out, layer.look, t, rig, units(rig, if (right) RIGHT else LEFT), master) { _, _ -> 1.0 }
+            put(out, look, t, rig, units(rig, if (right) RIGHT else LEFT), master, ::part)
             return
         }
-        val at = if (layer.burst) places(rig) else emptyMap()
-        put(out, layer.look, t, rig, units(rig, layer.zone), master) { p, k -> if (layer.burst) burst(t, far(at, p, k)) else 1.0 }
+        put(out, look, t, rig, units(rig, zone), master, ::part)
     }
 
     private fun put(out: Map<Int, ByteArray>, look: Lights.Look, t: Double, rig: Lights.Rig, units: Map<Lights.Patch, List<Int>>, master: Int, part: (Lights.Patch, Int) -> Double) {
@@ -89,5 +95,23 @@ object LightsZone {
     fun label(ctx: android.content.Context, zone: String): String = when (zone) {
         ALL -> "Toute la scène"; LEFT -> "Moitié gauche"; RIGHT -> "Moitié droite"; SWAP -> "Gauche puis droite, tout seul"
         else -> zone.removePrefix(DEVICES).split(',').let { ids -> Lights.devices(ctx).filter { it.id in ids }.joinToString(", ") { it.name.ifEmpty { "appareil sans nom" } } }.ifEmpty { "Appareil absent" }
+    }
+
+    /** Choix de l'endroit : toute la scène, une moitié, l'une puis l'autre, ou des appareils. */
+    fun pick(a: android.app.Activity, title: String, cur: String, then: (String) -> Unit) {
+        val zones = listOf(ALL) + if (canSplit(Lights.rig(a))) listOf(LEFT, RIGHT, SWAP) else emptyList()
+        val at = zones.indexOf(cur).let { if (it < 0) zones.size else it }
+        android.app.AlertDialog.Builder(a).setTitle(title)
+            .setSingleChoiceItems((zones.map { label(a, it) } + "Certains appareils…").toTypedArray(), at) { d, w ->
+                d.dismiss()
+                if (w < zones.size) then(zones[w]) else {
+                    val devs = Lights.devices(a); val on = cur.removePrefix(DEVICES).split(',')
+                    val checked = BooleanArray(devs.size) { devs[it].id in on }
+                    android.app.AlertDialog.Builder(a).setTitle("Quels appareils ?")
+                        .setMultiChoiceItems(devs.map { it.name.ifEmpty { "Appareil sans nom" } }.toTypedArray(), checked) { _, i, c -> checked[i] = c }
+                        .setPositiveButton("OK") { _, _ -> devs.filterIndexed { i, _ -> checked[i] }.takeIf { it.isNotEmpty() }?.let { l -> then(DEVICES + l.joinToString(",") { it.id }) } }
+                        .setNegativeButton("Annuler", null).show()
+                }
+            }.setNegativeButton("Annuler", null).show()
     }
 }

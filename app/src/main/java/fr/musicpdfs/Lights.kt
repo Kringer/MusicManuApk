@@ -518,7 +518,7 @@ object Lights {
     /** [seen] : ce qu'on est déjà en train d'ouvrir ; un scénario qui se contiendrait lui-même est sauté. */
     fun resolve(ctx: Context, sc: Scenario, seen: Set<String> = emptySet()): ScenarioLook {
         val looks = HashMap<String, Look?>()
-        for (sid in sc.parts.values.toSet()) if (sid != sc.id && sid !in seen) looks[sid] = look(ctx, sid, seen + sc.id)
+        for (sid in sc.parts.values.toSet()) if (sid != sc.id && sid !in seen) looks[sid] = look(ctx, sid, seen + sc.id).let { if (it is LightsFx.FxLook) it.inScenario(sc.base) else it }
         val m = HashMap<String, Look>()
         val noAuto = devices(ctx).filter { !it.hasAuto }.map { it.id }.toSet()
         for ((d, sid) in sc.parts) {
@@ -531,10 +531,10 @@ object Lights {
 
     /** [id] est-il [target], ou l'utilise-t-il (étape, partie d'un scénario), de proche en proche ? */
     fun uses(ctx: Context, id: String, target: String): Boolean {
-        val tabs = scenarios(ctx).associateBy { it.id }; val seqs = sequences(ctx).associateBy { it.id }
+        val tabs = scenarios(ctx).associateBy { it.id }; val seqs = sequences(ctx).associateBy { it.id }; val fx = LightsFx.list(ctx).associateBy { it.id }
         val seen = HashSet<String>()
         fun go(x: String): Boolean = x == target || (seen.add(x) &&
-            ((tabs[x]?.parts?.values.orEmpty()).any { go(it) } || (seqs[x]?.steps.orEmpty()).any { go(it.scene) }))
+            ((tabs[x]?.parts?.values.orEmpty()).any { go(it) } || (seqs[x]?.steps.orEmpty()).any { go(it.scene) } || fx[x]?.let { go(it.look) || go(it.after) } == true))
         return go(id)
     }
 
@@ -611,11 +611,12 @@ object Lights {
         val fades = ArrayList<Double>()
         var endAt = false
         for (st in q.steps) {
-            val l: Look = (if (isDark(st.scene)) darkScene(st.scene) else if (st.scene == AUTO_ID) AutoLook.over(ok.lastOrNull()?.first, ok.lastOrNull()?.second ?: 0.0) else all.firstOrNull { it.id == st.scene } ?: tabs.firstOrNull { it.id == st.scene && it.id !in seen }?.let { resolve(ctx, it, seen + q.id) })
+            val before = ok.lastOrNull()
+            val l: Look = (if (LightsFx.isFx(st.scene)) (LightsFx.look(ctx, st.scene, seen + q.id) as? LightsFx.FxLook)?.on(before?.first, before?.second ?: 0.0) else if (isDark(st.scene)) darkScene(st.scene) else if (st.scene == AUTO_ID) AutoLook.over(ok.lastOrNull()?.first, ok.lastOrNull()?.second ?: 0.0) else all.firstOrNull { it.id == st.scene } ?: tabs.firstOrNull { it.id == st.scene && it.id !in seen }?.let { resolve(ctx, it, seen + q.id) })
                 ?: continue
             val dur = stepSeconds(st, l, units)
             ok.add(l to dur)
-            fades.add(when { st.fadeIn < 0 -> FADE_OUTS[st.scene]?.let { it / 1000.0 } ?: (q.fade / 10.0); st.fadeIn >= FADE_WHOLE -> dur; else -> st.fadeIn / 10.0 })
+            fades.add(when { l is LightsFx.FxLook && l.brief && st.fadeIn < 0 -> 0.0; st.fadeIn < 0 -> FADE_OUTS[st.scene]?.let { it / 1000.0 } ?: (q.fade / 10.0); st.fadeIn >= FADE_WHOLE -> dur; else -> st.fadeIn / 10.0 })
             // « jusqu'à la fin » : on s'arrête sur elle
             if (st.end) { endAt = true; break }
         }
@@ -664,13 +665,14 @@ object Lights {
         null, KEEP -> null
         OFF, in FADE_OUTS -> darkScene(id)
         AUTO_ID -> AutoLook(null)
-        else -> scenes(ctx).firstOrNull { it.id == id } ?: sequences(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it, seen) }
+        else -> if (LightsFx.isFx(id)) LightsFx.look(ctx, id, seen) else scenes(ctx).firstOrNull { it.id == id } ?: sequences(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it, seen) }
             ?: scenarios(ctx).firstOrNull { it.id == id }?.let { resolve(ctx, it, seen) }
     }
 
-    /** Les trois sortes de lumières, en onglets : écran des lumières et menu du lecteur. */
+    /** Les sortes de lumières, en onglets : écran des lumières et menu du lecteur. */
     val TABS = listOf(TabItem("Ambiances", R.drawable.ic_bulb_line, 0xFFFFC46B.toInt()), TabItem("Scénarios", R.drawable.ic_scenario, 0xFFC084FC.toInt()),
-        TabItem("Enchaînements", R.drawable.ic_sequence, 0xFF2DD4BF.toInt()))
+        TabItem("Enchaînements", R.drawable.ic_sequence, 0xFF2DD4BF.toInt()),
+        TabItem("Effets", R.drawable.ic_flash, 0xFFFACC15.toInt()))
 
     // ---------- Pastilles dans le lecteur ----------
 
@@ -684,21 +686,23 @@ object Lights {
 
     /**
      * Les pastilles du lecteur (celles qui sont cochées), rangées comme dans l'écran des lumières. Un élément par onglet :
-     * ambiances (par couleur, puis avec effets), scénarios, enchaînements. Dans chaque onglet : titre du groupe (vide s'il n'y en a qu'un) et ses pastilles.
+     * ambiances (par couleur, puis avec effets), scénarios, enchaînements, effets. Dans chaque onglet : titre du groupe (vide s'il n'y en a qu'un) et ses pastilles.
      */
     fun dotTabs(ctx: Context): List<List<Pair<String, List<String>>>> = listOf(
         byColor(scenes(ctx).filter { it.dot }).map { (t, l) -> t to l.map { it.id } },
         listOf("" to scenarios(ctx).filter { it.dot }.map { it.id }).filter { it.second.isNotEmpty() },
-        listOf("" to sequences(ctx).filter { it.dot }.map { it.id }).filter { it.second.isNotEmpty() })
+        listOf("" to sequences(ctx).filter { it.dot }.map { it.id }).filter { it.second.isNotEmpty() },
+        listOf("" to LightsFx.list(ctx).filter { it.dot }.map { it.id }).filter { it.second.isNotEmpty() })
 
     /** Pour l'onglet [tab] (ordre de [TABS]) : chaque lumière est-elle dans le lecteur ? */
-    fun dotStates(ctx: Context, tab: Int): List<Boolean> = when (tab) { 0 -> scenes(ctx).map { it.dot }; 1 -> scenarios(ctx).map { it.dot }; else -> sequences(ctx).map { it.dot } }
+    fun dotStates(ctx: Context, tab: Int): List<Boolean> = when (tab) { 0 -> scenes(ctx).map { it.dot }; 1 -> scenarios(ctx).map { it.dot }; 2 -> sequences(ctx).map { it.dot }; else -> LightsFx.list(ctx).map { it.dot } }
 
     /** Met [id] (null : toutes celles de l'onglet [tab]) dans le lecteur, ou l'en retire. */
     fun setDots(ctx: Context, tab: Int, on: Boolean, id: String? = null) = when (tab) {
         0 -> saveScenes(ctx, scenes(ctx).onEach { if (id == null || it.id == id) it.dot = on })
         1 -> saveScenarios(ctx, scenarios(ctx).onEach { if (id == null || it.id == id) it.dot = on })
-        else -> saveSequences(ctx, sequences(ctx).onEach { if (id == null || it.id == id) it.dot = on })
+        2 -> saveSequences(ctx, sequences(ctx).onEach { if (id == null || it.id == id) it.dot = on })
+        else -> LightsFx.save(ctx, LightsFx.list(ctx).onEach { if (id == null || it.id == id) it.dot = on })
     }
 
     /** Rond ou carré de couleur qui représente [id] (dégradé des étapes pour un enchaînement). */
@@ -724,6 +728,7 @@ object Lights {
         /** Couleur d'une partie : celle de l'ambiance, ou la première d'un enchaînement ou d'un scénario ([depth] : pas de boucle sans fin). */
         fun colorOfPart(sid: String?, depth: Int = 0): Int {
             if (sid == null || depth > 4) return black
+            LightsFx.get(ctx, sid)?.let { return colorOfPart(it.look, depth + 1) }
             all.firstOrNull { it.id == sid }?.let { return it.color }
             val inside = seqs.firstOrNull { it.id == sid }?.steps?.map { it.scene } ?: tabs.firstOrNull { it.id == sid }?.parts?.values.orEmpty()
             return inside.firstNotNullOfOrNull { x -> colorOfPart(x, depth + 1).takeIf { it != black } } ?: black
@@ -744,11 +749,11 @@ object Lights {
             in FADE_OUTS -> intArrayOf(0xFFBBBBBB.toInt(), android.graphics.Color.BLACK)
             OFF -> intArrayOf(android.graphics.Color.BLACK, android.graphics.Color.BLACK)
             AUTO_ID -> intArrayOf(0xFF8C00FF.toInt(), 0xFF00DCFF.toInt())
-            else -> all.firstOrNull { it.id == id }?.let { colorsOf(it) }
+            else -> if (LightsFx.isFx(id)) LightsFx.get(ctx, id)?.let { e -> if (LightsFx.isFx(e.look)) null else swatchColors(ctx, e.look) ?: builtinScene(e.look)?.let { colorsOf(it) } } else all.firstOrNull { it.id == id }?.let { colorsOf(it) }
                 ?: tabs.firstOrNull { it.id == id }?.let { pair(tabColors(it)) }
                 ?: sequences(ctx).firstOrNull { it.id == id }?.let { q ->
                     pair(q.steps.mapNotNull { st ->
-                        if (isDark(st.scene)) android.graphics.Color.BLACK else if (st.scene == AUTO_ID) 0xFF8C00FF.toInt() else all.firstOrNull { it.id == st.scene }?.color
+                        if (LightsFx.isFx(st.scene)) colorOfPart(st.scene) else if (isDark(st.scene)) android.graphics.Color.BLACK else if (st.scene == AUTO_ID) 0xFF8C00FF.toInt() else all.firstOrNull { it.id == st.scene }?.color
                             ?: tabs.firstOrNull { it.id == st.scene }?.let { tabColors(it).firstOrNull { c -> c != android.graphics.Color.BLACK } ?: android.graphics.Color.BLACK }
                     }.toIntArray())
                 }
@@ -773,10 +778,13 @@ object Lights {
         Scene("chase", "Chenillard rouge", 255, 0, 0, effect = FX_CHASE, speed = 6, dot = false),
     )
 
+    internal fun builtinScene(id: String): Scene? = defaultScenes().firstOrNull { it.id == id }
+
     /** Listes fournies avec l'app, en vigueur tant que l'utilisateur ne les a pas modifiées (import d'une sauvegarde). */
     fun defaultLooks(): Map<String, String> = mapOf(
         SettingsMerge.SCENES to JSONArray().apply { defaultScenes().forEach { put(it.toJson()) } }.toString(),
-        SettingsMerge.SEQS to JSONArray().apply { defaultSequences().forEach { put(it.toJson()) } }.toString())
+        SettingsMerge.SEQS to JSONArray().apply { defaultSequences().forEach { put(it.toJson()) } }.toString(),
+        LightsFx.KEY to JSONArray().apply { LightsFx.defaults().forEach { put(it.toJson()) } }.toString())
 
     private val offScene = Scene(OFF, "Éteint (noir)", 0, 0, 0, dim = 0)
     internal val darkLook: Look get() = offScene
@@ -880,7 +888,7 @@ object Lights {
     fun sceneLabel(ctx: Context, id: String?): String = when (id) {
         null, KEEP -> "Ne rien changer"
         OFF -> offScene.name
-        else -> scene(ctx, id)?.name ?: sequences(ctx).firstOrNull { it.id == id }?.let { "🔁 " + it.name }
+        else -> if (LightsFx.isFx(id)) LightsFx.get(ctx, id)?.let { "⚡ " + it.name } ?: "Effet supprimé" else scene(ctx, id)?.name ?: sequences(ctx).firstOrNull { it.id == id }?.let { "🔁 " + it.name }
             ?: scenarios(ctx).firstOrNull { it.id == id }?.let { "🎛 " + it.name } ?: "Ambiance supprimée"
     }
 
@@ -1027,10 +1035,36 @@ object Lights {
             .show()
     }
 
-    /** Ambiance de la page [page] : la dernière page ≤ [page] qui en a choisi une, sinon celle du titre, sinon celle par défaut. */
-    fun sceneIdFor(ctx: Context, c: Config, page: Int): String {
-        val from = c.pages.keys.filter { it <= page }.maxOrNull()
-        return from?.let { c.pages[it] } ?: c.song ?: defaultScene(ctx)
+    /** Lumières choisies jusqu'à la page [page], la plus proche d'abord (page où elle commence, identifiant) : pages, titre, réglage par défaut. */
+    private fun chosen(ctx: Context, c: Config, page: Int): List<Pair<Int, String>> =
+        c.pages.filterKeys { it <= page }.toSortedMap(reverseOrder()).map { it.key to it.value } + listOfNotNull(c.song?.let { 0 to it }, 0 to defaultScene(ctx))
+
+    /**
+     * Ambiance de la page [page] : la dernière page ≤ [page] qui en a choisi une, sinon celle du titre, sinon celle par défaut.
+     * Un effet bref (éclat, flash) ne vaut que pour sa page : ensuite, c'est la lumière d'avant.
+     */
+    fun sceneIdFor(ctx: Context, c: Config, page: Int, /** Compte aussi l'effet bref de cette page-là. */ brief: Boolean = true): String =
+        chosen(ctx, c, page).firstOrNull { (from, id) -> (brief && from == page) || !LightsFx.isBrief(ctx, id) }?.second ?: KEEP
+
+    /** Ce que joue la page [page] : un effet est posé sur la lumière que les pages d'avant ont choisie, même en arrivant directement ici. */
+    fun lookFor(ctx: Context, c: Config, page: Int): Look? {
+        val all = chosen(ctx, c, page)
+        val first = all.indexOfFirst { (from, id) -> from == page || !LightsFx.isBrief(ctx, id) }
+        if (first < 0 || all[first].second == KEEP) return null
+        fun under(i: Int): Look? {
+            val id = all.getOrNull(i)?.second ?: return null
+            val l = look(ctx, id) ?: return under(i + 1)
+            if (l !is LightsFx.FxLook || (l.fx.after.isNotEmpty() && !l.brief)) return l
+            if (l.brief) return l.base ?: under(i + 1)
+            return l.on(under(i + 1), 0.0)
+        }
+        val l = look(ctx, all[first].second)
+        return if (l is LightsFx.FxLook && l.fx.after.isEmpty()) l.on(under(first + 1), 0.0) else l
+    }
+
+    /** Envoie la lumière de la page [page] ([lookFor]). */
+    fun playFor(ctx: Context, c: Config, page: Int, instant: Boolean = false, since: Long? = null) {
+        if (active(ctx)) Output.play(ctx, lookFor(ctx, c, page) ?: return, instant, since)
     }
 
     /** [setlistId] : ouvert depuis une setlist (les changements ne valent que pour elle). */
@@ -1044,7 +1078,7 @@ object Lights {
      * « Éteint », puis les ambiances.
      */
     fun chooseScene(a: android.app.Activity, title: String, current: String?, extra: Pair<String, String>?,
-                    scenesOnly: Boolean = false, step: Boolean = false, /** Propose « Ne rien changer ». */ keep: Boolean = true, onPicked: (String) -> Unit) {
+                    scenesOnly: Boolean = false, step: Boolean = false, /** Propose « Ne rien changer ». */ keep: Boolean = true, /** Propose les effets. */ fx: Boolean = true, onPicked: (String) -> Unit) {
         fun column() = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
         val list = column().apply { setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8)) }
         val scroll = android.widget.ScrollView(a).apply { addView(list) }
@@ -1078,16 +1112,22 @@ object Lights {
             looks.addView(a.subText().apply { text = "$group (${l.size})"; setPadding(a.dp(4), a.dp(8), 0, a.dp(6)) })
             for (s in l) row(looks, s.id, s.name, s)
         }
-        if (scenesOnly) list.addView(looks) else {
+        val effects = if (fx) LightsFx.list(a) else emptyList()
+        if (scenesOnly) {
+            if (effects.isNotEmpty()) looks.addView(a.subText().apply { text = "Effets (${effects.size})"; setPadding(a.dp(4), a.dp(8), 0, a.dp(6)) })
+            for (e in effects) row(looks, e.id, "⚡ " + e.name)
+            list.addView(looks)
+        } else {
             fun page(items: List<Pair<String, String>>, none: String) = column().apply {
                 for ((id, name) in items) row(this, id, name)
                 if (items.isEmpty()) addView(a.subText().apply { text = none; setPadding(a.dp(4), a.dp(8), 0, a.dp(8)) })
             }
             val tabs = scenarios(a); val seqs = sequences(a)
-            val pages = listOfNotNull(looks, page(tabs.map { it.id to it.name }, "Aucun scénario pour l'instant."),
-                if (step) null else page(seqs.map { it.id to it.name }, "Aucun enchaînement pour l'instant."))
-            list.addView(FolderTabs(a, TABS.take(pages.size), pages).apply {
-                select(if (tabs.any { it.id == current }) 1 else if (!step && seqs.any { it.id == current }) 2 else 0)
+            val pages = listOfNotNull(TABS[0] to looks, TABS[1] to page(tabs.map { it.id to it.name }, "Aucun scénario pour l'instant."),
+                if (step) null else TABS[2] to page(seqs.map { it.id to it.name }, "Aucun enchaînement pour l'instant."),
+                if (fx) TABS[3] to page(effects.map { it.id to it.name }, "Aucun effet pour l'instant.") else null)
+            list.addView(FolderTabs(a, pages.map { it.first }, pages.map { it.second }).apply {
+                select(if (tabs.any { it.id == current }) 1 else if (!step && seqs.any { it.id == current }) 2 else if (effects.any { it.id == current }) pages.size - 1 else 0)
             }, android.widget.LinearLayout.LayoutParams(-1, -2).apply { topMargin = a.dp(6) })
         }
         dialog.show()
@@ -1408,22 +1448,34 @@ object Lights {
             readSettings(ctx)
             if (scene == null && since == null) under = null // l'envoi était arrêté : rien à continuer
             val auto = look.id == AUTO_ID
-            val s = if (auto) AutoLook.over(under, 0.0) else look
-            val from = if (auto && under != null) underStart else since
+            val now = SystemClock.elapsedRealtime()
+            // retour à un effet de la page après un bouton ou un noir : il reprend où il en était, il ne repart pas
+            val held = (under as? LightsFx.FxLook)?.takeIf { look is LightsFx.FxLook && it.id == look.id && instant && (since == null || since == underStart) }
+            val s = if (auto) AutoLook.over(under, 0.0) else held ?: if (look is LightsFx.FxLook) look.on(under, (now - underStart) / 1000.0) else look
+            val from = if ((auto && under != null) || held != null) underStart else since
             val sig = s.signature()
             val old = scene
             val changed = sceneSig != sig
+            // l'effet s'en va, et ce qui jouait dessous était déjà la bonne lumière : elle continue ; un éclat en cours finit
+            if (changed && !auto && old is LightsFx.FxLook && old.base?.signature() == sig) {
+                if (old.brief && !old.over((now - start) / 1000.0))
+                    layers = layers + LightsZone.Layer(LightsFx.layerKey(old.id), old.inner, old.fx.zone, start, old.fx.mode == LightsFx.BURST, old.fx.ms)
+                scene = old.base; start -= (old.offset * 1000).toLong(); sceneSig = sig; prev = null
+                if (!instant) { under = scene; underStart = start }
+                ensureThread(); handler?.removeCallbacks(tick); handler?.post(tick)
+                return
+            }
             // même ambiance : l'effet continue sans recommencer (pas d'à-coup en tournant les pages)
             // une autre (pas une simple retouche de la même) : fondu depuis l'ancienne, si réglé
             // fondu au noir : toujours dans sa durée à lui
             val out = FADE_OUTS[s.id]
-            val len = out ?: if (instant) 0 else fadeMs
+            val len = out ?: if (instant || (s is LightsFx.FxLook && s.brief)) 0 else fadeMs
             if (changed && old != null && len > 0 && old.id != s.id) {
                 // déjà en train de s'éteindre : on finit ce fondu au lieu de couper
                 if (prev == null || !isDark(old.id) || !isDark(s.id)) { prev = old; prevStart = start; fadeStart = SystemClock.elapsedRealtime(); fadeLen = len }
             } else if ((instant && out == null) || (changed && old?.id != s.id)) prev = null // même si l'ambiance est déjà la bonne : un fondu en cours s'arrête net
             // copie : l'ambiance en cours de modification peut encore changer
-            scene = if (s is Scene) s.copy() else s
+            if (changed || s !is LightsFx.FxLook) scene = if (s is Scene) s.copy() else s
             if (changed) start = from ?: SystemClock.elapsedRealtime()
             sceneSig = sig
             if (!auto && !instant) { under = scene; underStart = start }
@@ -1459,16 +1511,26 @@ object Lights {
             handler?.removeCallbacks(tick); handler?.post(tick)
         }
 
+        /** La même lumière, avec ses réglages d'aujourd'hui. */
+        private fun again(ctx: Context, l: Look): Look {
+            val n = Lights.look(ctx, l.id) ?: return l
+            return if (l is LightsFx.FxLook && n is LightsFx.FxLook) LightsFx.FxLook(n.fx, n.inner, if (n.fx.after.isNotEmpty()) n.base else l.base?.let { again(ctx, it) }, l.offset) else n
+        }
+
         /** Réglages ou ambiances modifiés : on renvoie l'ambiance en cours avec les nouvelles valeurs. */
         @Synchronized fun reconfigure(ctx: Context) {
             readSettings(ctx)
             val cur = scene ?: return
             if (!Lights.active(ctx)) { stop(); return }
             val was = under
-            if (was != null) under = if (was === cur) null else Lights.look(ctx, was.id) ?: was
-            scene = if (cur is AutoLook) AutoLook.over(under, 0.0) else Lights.look(ctx, cur.id) ?: cur
+            if (was != null) under = if (was === cur) null else again(ctx, was)
+            scene = if (cur is AutoLook) AutoLook.over(under, 0.0) else again(ctx, cur)
+            if (scene is LightsFx.FxLook) sceneSig = scene!!.signature() // le même effet : une page tournée ne le relance pas
             if (was === cur) under = scene
-            layers = layers.mapNotNull { l -> Lights.look(ctx, l.look.id)?.let { l.with(it) } }
+            layers = layers.mapNotNull { l ->
+                val fx = l.key.substringBefore('@')
+                (if (LightsFx.isFx(fx)) LightsFx.get(ctx, fx)?.let { LightsFx.inner(ctx, it) } else Lights.look(ctx, l.look.id))?.let { l.with(it) }
+            }
             handler?.removeCallbacks(tick)
             handler?.post(tick)
         }
@@ -1504,9 +1566,10 @@ object Lights {
                 val h = handler ?: return
                 dropOver(SystemClock.elapsedRealtime())
                 val on = layers
+                val l = (s as? LightsFx.FxLook)?.now((SystemClock.elapsedRealtime() - start) / 1000.0) ?: s // effet fini : rien à envoyer souvent
                 if (s.listens || on.any { it.look.listens }) appCtx?.let { Sound.start(it) } else Sound.stop()
                 send(s)
-                h.postDelayed(this, if (s.flashes || prev?.flashes == true || on.any { it.look.flashes }) FLASH_TICK else if (s.animated || prev != null || on.any { it.animated }) 33L else 1000L)
+                h.postDelayed(this, if (l.flashes || prev?.flashes == true || on.any { it.look.flashes }) FLASH_TICK else if (l.animated || prev != null || on.any { it.animated }) 33L else 1000L)
             }
         }
 

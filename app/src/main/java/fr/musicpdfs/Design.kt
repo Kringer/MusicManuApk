@@ -403,7 +403,7 @@ class FolderTabs(ctx: Context, private val items: List<TabItem>, pages: List<Vie
         items.forEachIndexed { i, t ->
             val c = TextView(ctx).apply {
                 text = t.label; contentDescription = t.label; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (ctx.isPhone) 13f else 16f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, if (ctx.isPhone) (if (items.size > 3) 11.5f else 13f) else 16f)
                 isClickable = true; isFocusable = true; setPadding(ctx.dp(3), ctx.dp(7), ctx.dp(3), ctx.dp(5)); compoundDrawablePadding = ctx.dp(2)
                 setOnClickListener { select(i); onSelect(i) }
             }

@@ -60,7 +60,7 @@ class RemoteTest {
         val keys = Remote.keys(app)
         assertEquals(22, keys.size); assertEquals(22, keys.map { it.does }.toSet().size)
         assertTrue(keys.all { Lights.look(app, it.look) != null && it.note.isNotEmpty() })
-        assertEquals(listOf("Flash", "Flash gauche", "Flash droite"), keys.filter { it.hold }.map { it.label })
+        assertEquals(listOf("Flash", "Flash gauche", "Flash droite"), keys.filter { LightsFx.get(app, it.look)?.mode == LightsFx.HOLD }.map { it.label })
         assertEquals(keys, Remote.keys(app)) // relue, pas refaite
         // une seule lumière : pas de scénario, donc pas leurs boutons
         rig(); Lights.saveDevices(app, listOf(dev("seul", 1, 0.5f)))
@@ -185,6 +185,16 @@ class RemoteTest {
         Remote.save(app, listOf(Remote.Key("green", "Le mien")))
         assertEquals(listOf("Le mien", "Pow !", "Flash gauche", "Flash droite", "Couper la gauche", "Couper la droite", "Ping-pong"), Remote.keys(app).map { it.label })
         Remote.save(app, Remote.keys(app).take(1)); assertEquals(1, Remote.keys(app).size)
+    }
+
+    /** Télécommande de la v12.1 : ses boutons deviennent les effets qu'on retrouve partout ; les autres gardent leurs réglages. */
+    @Test fun oldButtonsBecomeEffects() {
+        app.getSharedPreferences("settings", 0).edit().putBoolean("dmx_remote_zones", true).commit()
+        Remote.save(app, listOf(Remote.Key("white", "Boum", "à moi", burst = true), Remote.Key("flash", "Flash droite", hold = true, zone = LightsZone.RIGHT),
+            Remote.Key(Lights.OFF, "Couper", zone = LightsZone.LEFT), Remote.Key("blue", "Bleu à gauche", zone = LightsZone.LEFT), Remote.Key("red", "Rouge")))
+        val k = Remote.keys(app)
+        assertEquals(listOf("fx_pow", "fx_flash_r", "fx_cut_l", "blue", "red"), k.map { it.look })
+        assertEquals("Boum" to "à moi", k[0].let { it.label to it.note }); assertEquals(LightsZone.LEFT, k[3].zone); assertEquals(k, Remote.keys(app))
     }
 
     @Test fun sortedByColor() {

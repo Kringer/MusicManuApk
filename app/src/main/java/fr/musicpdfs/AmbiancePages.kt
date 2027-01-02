@@ -53,6 +53,7 @@ object AmbiancePages {
         if (id == null || id == Lights.KEEP || depth > 4) return null
         if (Lights.isDark(id)) return Color.BLACK
         if (id == Lights.AUTO_ID) return 0xFF8C00FF.toInt()
+        LightsFx.get(ctx, id)?.let { return colorOf(ctx, it.after.ifEmpty { it.look }, depth + 1) }
         Lights.scene(ctx, id)?.let { s -> return s.pattern.firstOrNull { it and 0xFFFFFF != 0 }?.let { it or 0xFF000000.toInt() } ?: s.color }
         val parts = Lights.sequences(ctx).firstOrNull { it.id == id }?.steps?.map { it.scene }
             ?: Lights.scenarios(ctx).firstOrNull { it.id == id }?.let { t -> t.base?.pattern?.firstOrNull { it and 0xFFFFFF != 0 }?.let { return it or 0xFF000000.toInt() }; t.parts.values }

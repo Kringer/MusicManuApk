@@ -17,7 +17,7 @@ object SettingsMerge {
     const val TABS = "dmx_tabs"
     const val SEQS = "dmx_seqs"
     /** Listes auxquelles les titres renvoient par identifiant. */
-    val LOOKS = listOf(SCENES, TABS, SEQS)
+    val LOOKS = listOf(SCENES, TABS, SEQS, LightsFx.KEY)
     private const val PROFILES = "dmx_profiles"
     private const val DEVICES = "dmx_devices"
     /** Le boîtier et les appareils branchés. */
@@ -121,7 +121,7 @@ object SettingsMerge {
     /** Éléments fournis avec l'app que les réglages [s] utilisent, alors que leur liste n'y a jamais été modifiée. */
     private fun defaultsUsed(key: String, s: Map<String, Any>, defaults: Map<String, String>): List<JSONObject> {
         val need = closure(s.filterKeys { isSongKey(it) || it == "dmx_default" || it == Remote.KEY }.values.map { it.toString() } +
-            listOfNotNull(s[TABS]?.toString(), s[SEQS]?.toString()), s, defaults)
+            listOfNotNull(s[TABS]?.toString(), s[SEQS]?.toString(), s[LightsFx.KEY]?.toString()), s, defaults)
         return list(defaults[key]).filter { it.optString("id") in need }
     }
 

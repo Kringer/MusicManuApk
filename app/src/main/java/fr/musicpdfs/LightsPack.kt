@@ -188,6 +188,9 @@ object LightsPack {
         return provide(ctx, refs.map { find(it, tabs, seqs, have) })
     }
 
+    /** Couleur fournie avec l'app qui a le même contenu que l'ambiance [id] (elle a pu changer d'identifiant). */
+    fun original(ctx: Context, id: String): String? = Lights.scenes(ctx).firstOrNull { it.id == id }?.let { s -> LightsFx.defaults().map { it.look }.firstOrNull { d -> Lights.builtinScene(d)?.let { look(it) == look(s) } == true } }
+
     /** Ajoute les ambiances citées qui manquent encore. */
     fun provide(ctx: Context, ids: List<String?>): List<String?> { ensureScenes(ctx, ids.filterNotNull().toSet()); return ids }
 
