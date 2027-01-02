@@ -120,7 +120,7 @@ object SettingsMerge {
 
     /** Éléments fournis avec l'app que les réglages [s] utilisent, alors que leur liste n'y a jamais été modifiée. */
     private fun defaultsUsed(key: String, s: Map<String, Any>, defaults: Map<String, String>): List<JSONObject> {
-        val need = closure(s.filterKeys { isSongKey(it) || it == "dmx_default" }.values.map { it.toString() } +
+        val need = closure(s.filterKeys { isSongKey(it) || it == "dmx_default" || it == Remote.KEY }.values.map { it.toString() } +
             listOfNotNull(s[TABS]?.toString(), s[SEQS]?.toString()), s, defaults)
         return list(defaults[key]).filter { it.optString("id") in need }
     }

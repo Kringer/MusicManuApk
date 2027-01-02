@@ -26,7 +26,7 @@ class LightsPackTest {
         assertEquals(before, Lights.scenes(app).take(before.size).map { it.signature() })
         assertEquals(seqs, Lights.sequences(app).take(seqs.size).map { it.toJson().toString() })
         assertEquals("Le mien", Lights.scenarios(app)[0].name)
-        assertEquals(1 + 12, Lights.scenarios(app).size); assertEquals(seqs.size + 13, Lights.sequences(app).size)
+        assertEquals(1 + 18, Lights.scenarios(app).size); assertEquals(seqs.size + 19, Lights.sequences(app).size)
         // pas d'ambiance en double, tout ce qui est cité existe
         val scenes = Lights.scenes(app); val ids = scenes.map { it.id }.toSet() + Lights.OFF
         assertEquals(scenes.size, scenes.map { it.name }.toSet().size)
@@ -34,7 +34,31 @@ class LightsPackTest {
         // supprimés : ils ne reviennent pas tout seuls, le bouton les remet
         Lights.saveScenarios(app, emptyList()); Lights.saveSequences(app, emptyList()); LightsPack.installOnce(app)
         assertTrue(Lights.scenarios(app).isEmpty() && Lights.sequences(app).isEmpty())
-        assertEquals(12, LightsPack.addScenarios(app)); assertEquals(13, LightsPack.addSequences(app)); assertEquals(0, LightsPack.addScenarios(app))
+        assertEquals(18, LightsPack.addScenarios(app)); assertEquals(19, LightsPack.addSequences(app)); assertEquals(0, LightsPack.addScenarios(app))
+    }
+
+    /** Mise à jour : seuls les nouveaux modèles arrivent ; un ancien supprimé ne revient pas. */
+    @Test fun updateBringsOnlyTheNewOnes() {
+        Lights.saveDevices(app, three)
+        app.getSharedPreferences("settings", 0).edit().putBoolean("dmx_pack_seqs", true).putBoolean("dmx_pack_tabs", true).commit()
+        Lights.saveSequences(app, emptyList()); LightsPack.installOnce(app)
+        assertEquals(6, Lights.sequences(app).size); assertEquals(6, Lights.scenarios(app).size)
+        assertEquals(5, Lights.sequences(app).count { Lights.resolve(app, it).listens }); assertEquals(5, Lights.scenarios(app).count { Lights.resolve(app, it).listens })
+        Lights.saveSequences(app, emptyList()); LightsPack.installOnce(app); assertTrue(Lights.sequences(app).isEmpty())
+    }
+
+    /** VU-mètre : plus le son est fort, plus il y a de LED allumées. */
+    @Test fun meterRisesWithTheSound() {
+        LightsPack.installOnce(app); LightsPack.ids(app, listOf("s:vu"))
+        val vu = Lights.scene(app, "pk_vu")!!
+        val rig = Lights.buildRig(listOf(dev("bar", 6, 0.5f)), 0)
+        fun lit(hit: Double): Int {
+            val f = Sound::class.java.getDeclaredField("levels").apply { isAccessible = true }
+            f.set(Sound, Sound.next(FloatArray((Sound.MAX_GATE + 1) * Sound.MAX_FALL), hit, 0.02)); Sound.available = true
+            val b = vu.frame(0.0, rig, 100)[0]!!
+            return (0 until 6).count { k -> (0..2).any { b[k * 3 + it].toInt() != 0 } }
+        }
+        try { assertEquals(listOf(0, 2, 4, 6), listOf(0.0, 0.25, 0.55, 1.0).map { lit(it) }) } finally { Sound.available = false; lit(0.0); Sound.available = false }
     }
 
     @Test fun scenariosFollowTheRig() {
@@ -46,7 +70,7 @@ class LightsPackTest {
         rock.parts["par"] = "blue"; Lights.saveScenarios(app, Lights.scenarios(app).map { if (it.id == rock.id) rock else it })
         assertEquals(0, LightsPack.addScenarios(app)) // modifié à la main : gardé
         Lights.saveDevices(app, listOf(dev("solo", 6, 0.5f, Lights.KIND_BAR)))
-        assertEquals(12, LightsPack.addScenarios(app)); assertEquals(12, Lights.scenarios(app).size)
+        assertEquals(18, LightsPack.addScenarios(app)); assertEquals(18, Lights.scenarios(app).size)
         val again = Lights.scenarios(app).first { it.id == rock.id }
         assertEquals(listOf("red", "red", "white", "white", "red", "red"), (0 until 6).map { again.parts[Lights.segKey("solo", it)] })
     }

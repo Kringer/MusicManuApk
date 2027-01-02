@@ -37,7 +37,7 @@ class WorkshopToolsTest {
 
     /** Branchés dans un autre ordre que leur place : LED 0 à droite, 1 à 4 au milieu, 5 à gauche. */
     @Before fun rig() {
-        app.getSharedPreferences("settings", 0).edit().clear().putBoolean("dmx_pack_seqs", true).putBoolean("dmx_pack_tabs", true).commit()
+        app.getSharedPreferences("settings", 0).edit().clear().putBoolean("dmx_pack_seqs", true).putBoolean("dmx_pack_tabs", true).putBoolean("dmx_pack2_seqs", true).putBoolean("dmx_pack2_tabs", true).commit()
         app.getSharedPreferences("atelier", 0).edit().clear().commit()
         Lights.saveDevices(app, listOf(dev("Droite", 1, 0.9f), dev("Barre", 4, 0.5f), dev("Gauche", 1, 0.1f, 0.55f)))
         Lights.saveScenes(app, listOf(Lights.Scene("vert", "Vert", 0, 255, 0)))

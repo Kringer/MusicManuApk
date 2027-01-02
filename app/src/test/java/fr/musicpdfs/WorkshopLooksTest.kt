@@ -37,7 +37,7 @@ class WorkshopLooksTest {
 
     /** LED 1 : Par ; LED 2 à 5 : Barre (canaux 4 à 17 : intensité, 4 × RVB, strobo) ; LED 6 : Lettre. */
     @Before fun rig() {
-        app.getSharedPreferences("settings", 0).edit().clear().putBoolean("dmx_pack_seqs", true).putBoolean("dmx_pack_tabs", true).commit()
+        app.getSharedPreferences("settings", 0).edit().clear().putBoolean("dmx_pack_seqs", true).putBoolean("dmx_pack_tabs", true).putBoolean("dmx_pack2_seqs", true).putBoolean("dmx_pack2_tabs", true).commit()
         Lights.saveDevices(app, listOf(dev("Par", 1, 0.1f), dev("Barre", 4, 0.5f, "dim", "strobe"), dev("Lettre", 1, 0.9f)))
         Lights.saveScenes(app, listOf(scene("rouge", 0xFF0000), scene("vert", 0x00FF00), scene("bleu", 0x0000FF)))
         Lights.saveSequences(app, listOf(Lights.Sequence("alterne", "Alterne", steps = mutableListOf(Lights.Step("rouge", 2f), Lights.Step("bleu", 2f)))))

@@ -469,7 +469,7 @@ enum class Module(val icon: Int, val accent: Int, val light: Int) {
             is BandsActivity -> BANDS to true
             is BandEditActivity -> BANDS to false
             is LightsActivity -> LIGHTS to true
-            is RigEditorActivity, is LightsEditorActivity, is SetLightsActivity -> LIGHTS to false
+            is RigEditorActivity, is LightsEditorActivity, is SetLightsActivity, is RemoteActivity -> LIGHTS to false
             is TvActivity -> TV to true
             is ProjectionEditorActivity -> TV to false
             is StatsActivity -> STATS to true

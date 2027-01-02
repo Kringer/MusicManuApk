@@ -321,6 +321,14 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   plus la bibliothèque. (v11.5) Retirer le titre les oublie : remis dans la setlist, il reprend celles de la bibliothèque (`Store.addToSetlist`,
   `removeFromSetlist`). « Lumières du set » les signale par « ✎ propres à ce set » ; appui long sur le titre dans la setlist ›
   « ↺ Reprendre les lumières de la bibliothèque » pour y revenir sans le retirer.
+- **🎛 Télécommande** (v12.0, `Remote.kt`, `RemoteActivity.kt`) : 4e onglet de l'écran Lumières, et « Télécommande » dans le menu lumières du lecteur.
+  Une grille de boutons, chacun avec une ambiance, un scénario ou un enchaînement, un nom et un texte. Un appui allume, un autre revient à ce qui
+  jouait avant ; ou « tant qu'on appuie » (flash). ⬛ Noir, 🌘 Fondu et intensité toujours en bas. « Modifier » : changer, ajouter, enlever, déplacer
+  (appui long) ; « Modèle » : remettre ou compléter la télécommande proposée (16 boutons, `Remote.proposed`). « Plein écran » : l'écran reste
+  allumé, 🔒 empêche d'en sortir (appui long). Ouverte depuis le lecteur, les paroles du public restent affichées ; au retour, la page reprend sa
+  lumière. Clé `dmx_remote`, dans les sauvegardes avec les réglages. Un seul appareil à la fois doit envoyer aux lumières.
+- (v12.0) **Nouveaux modèles, surtout au son** (`LightsPack.kt`) : 6 scénarios, 6 enchaînements et les ambiances qu'ils utilisent, dont VU-mètres (chaque LED
+  a son seuil), coups de batterie et vagues. Ajoutés une seule fois, sans ramener les anciens modèles supprimés (`dmx_pack2_*`).
 - **👁 Démo lumières** (v11.4, `StageDemo.kt`) : appui long dans le lecteur › « 👁 Démo lumières ». Les projecteurs du montage (rangés de gauche à
   droite comme dans « Appareils ») s'affichent et jouent en temps réel ce que le boîtier reçoit ou recevrait : couleurs, effets, scénarios,
   enchaînements, fondus, Noir, intensité générale. Marche sans boîtier, et avec l'envoi désactivé (rien ne part, pastilles et boutons restent

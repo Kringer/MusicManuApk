@@ -702,7 +702,15 @@ object Lights {
     }
 
     /** Rond ou carré de couleur qui représente [id] (dégradé des étapes pour un enchaînement). */
-    fun swatch(ctx: Context, id: String?, radiusDp: Int = 8, ring: Int = 0xFF777777.toInt(), ringDp: Int = 1): android.graphics.drawable.Drawable {
+    fun swatch(ctx: Context, id: String?, radiusDp: Int = 8, ring: Int = 0xFF777777.toInt(), ringDp: Int = 1): android.graphics.drawable.Drawable =
+        android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+            swatchColors(ctx, id) ?: intArrayOf(0, 0)).apply {
+            cornerRadius = ctx.dpf(radiusDp.toFloat())
+            setStroke(ctx.dp(ringDp), ring)
+        }
+
+    /** Les couleurs de [swatch] (au moins deux), ou null si [id] ne change rien ou n'existe plus. */
+    fun swatchColors(ctx: Context, id: String?): IntArray? {
         val all = scenes(ctx)
         fun colorsOf(s: Scene): IntArray = if (s.effect == FX_RAINBOW)
             intArrayOf(android.graphics.Color.RED, android.graphics.Color.GREEN, android.graphics.Color.BLUE, android.graphics.Color.MAGENTA)
@@ -731,7 +739,7 @@ object Lights {
                     ?: if (pat.isEmpty()) black else pat[(at + k) % pat.size] or 0xFF000000.toInt() }
             }.toIntArray()
         }
-        val colors: IntArray? = when (id) {
+        return when (id) {
             null, KEEP -> null
             in FADE_OUTS -> intArrayOf(0xFFBBBBBB.toInt(), android.graphics.Color.BLACK)
             OFF -> intArrayOf(android.graphics.Color.BLACK, android.graphics.Color.BLACK)
@@ -744,11 +752,6 @@ object Lights {
                             ?: tabs.firstOrNull { it.id == st.scene }?.let { tabColors(it).firstOrNull { c -> c != android.graphics.Color.BLACK } ?: android.graphics.Color.BLACK }
                     }.toIntArray())
                 }
-        }
-        return android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
-            colors ?: intArrayOf(0, 0)).apply {
-            cornerRadius = ctx.dpf(radiusDp.toFloat())
-            setStroke(ctx.dp(ringDp), ring)
         }
     }
 
@@ -1040,7 +1043,7 @@ object Lights {
      * « Éteint », puis les ambiances.
      */
     fun chooseScene(a: android.app.Activity, title: String, current: String?, extra: Pair<String, String>?,
-                    scenesOnly: Boolean = false, step: Boolean = false, onPicked: (String) -> Unit) {
+                    scenesOnly: Boolean = false, step: Boolean = false, /** Propose « Ne rien changer ». */ keep: Boolean = true, onPicked: (String) -> Unit) {
         fun column() = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.VERTICAL }
         val list = column().apply { setPadding(a.dp(12), a.dp(8), a.dp(12), a.dp(8)) }
         val scroll = android.widget.ScrollView(a).apply { addView(list) }
@@ -1063,7 +1066,7 @@ object Lights {
 
         // toujours visibles : les choix sans couleur
         extra?.let { row(list, it.first, it.second) }
-        if (!scenesOnly && !step) row(list, KEEP, "Ne rien changer (garder l'ambiance précédente)")
+        if (keep && !scenesOnly && !step) row(list, KEEP, "Ne rien changer (garder l'ambiance précédente)")
         row(list, OFF, offScene.name)
         if (!scenesOnly) for (f in fadeScenes) row(list, f.id, f.name)
         row(list, AUTO_ID, autoScene.name)
