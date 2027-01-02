@@ -336,6 +336,9 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   droite. Sur un titre, une page (un effet bref part en y arrivant, les pages suivantes gardent la lumière d'avant : `Lights.lookFor`), une étape
   d'enchaînement, un appareil de scénario, un bouton du lecteur (flash : tant que le doigt appuie) ou de la télécommande (`dmx_remote_effects`).
   (v12.2) Pendant « Noir » ou « Fondu », le bouton qui reviendra au rallumage garde son contour, en pointillé.
+  (v12.3) Un effet bref repart à chaque page qui le demande, même si la page d'avant a le même, et part avec sa page si on la supprime
+  (`AmbiancePages.remapLights`). Après « ne rien changer » ou « 🤖 Auto », il rend bien la lumière d'avant. Un bouton de la télécommande rend l'effet
+  de la page avec la lumière qu'il avait dessous. De retour au lecteur, la pastille choisie avant la télécommande ou les réglages revient.
 - (v12.0) **Nouveaux modèles, surtout au son** (`LightsPack.kt`) : 6 scénarios, 6 enchaînements et les ambiances qu'ils utilisent, dont VU-mètres (chaque LED
   a son seuil), coups de batterie et vagues. Ajoutés une seule fois, sans ramener les anciens modèles supprimés (`dmx_pack2_*`).
 - **👁 Démo lumières** (v11.4, `StageDemo.kt`) : appui long dans le lecteur › « 👁 Démo lumières ». Les projecteurs du montage (rangés de gauche à
@@ -454,7 +457,7 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   Après l'export, le fichier est relu et comparé à l'application (« Sauvegarde créée et vérifiée »).
 - « Restaurer » : sur un autre appareil, « Tout remplacer » (identique à la sauvegarde)
   ou « Fusionner » (ajoute ; les éléments de même identifiant sont mis à jour).
-  Fusion des réglages (`SettingsMerge.kt`) : ambiances, scénarios, enchaînements et configurations sont réunis ; le montage
+  Fusion des réglages (`SettingsMerge.kt`) : ambiances, scénarios, enchaînements, effets, configurations et boutons de télécommande sont réunis ; le montage
   (boîtier et appareils) reçu devient actif et celui d'avant est gardé dans les configurations enregistrées.
   Bibliothèque exportée seule : les lumières et la projection des titres partent avec (`song_settings` dans `data.json`).
   Le texte des PDF pour la recherche est relu automatiquement après l'import.

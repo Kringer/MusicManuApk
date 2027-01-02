@@ -114,6 +114,17 @@ object AmbiancePages {
     }
 
     /**
+     * [remap] pour les lumières. Un effet bref ([brief] : éclat, flash) n'appartient qu'à sa page : il part avec elle, et la lumière
+     * d'une page supprimée saute par-dessus lui pour reprendre à la page d'après.
+     */
+    fun remapLights(old: Map<Int, String>, order: List<Int?>, drop: Set<Int>, brief: (String) -> Boolean): Map<Int, String> {
+        val (short, long) = old.entries.partition { brief(it.value) }.let { (a, b) -> a.associate { it.key to it.value } to b.associate { it.key to it.value } }
+        val out = remap(long, order, true, drop); val flash = remap(short, order, false)
+        for (p in flash.keys.sorted()) out.remove(p)?.let { v -> if (p + 1 < order.size && p + 1 !in out) out[p + 1] = v }
+        return out + flash
+    }
+
+    /**
      * Les pages de [song] viennent d'être réécrites dans [target] (le même, ou sa copie). [pages] : document et rang d'où vient
      * chaque page (null : hors bibliothèque ; deux fois le même rang à la suite : une page coupée en deux). Lumières, images, textes et tempo suivent leurs pages ; une page d'ambiance ajoutée apporte sa lumière.
      */
@@ -131,7 +142,7 @@ object AmbiancePages {
             }
         }
         fun lights(c: Lights.Config): Lights.Config = Lights.Config(c.song).apply {
-            this.pages.putAll(remap(c.pages, starts, true, mine)); this.pages.putAll(added)
+            this.pages.putAll(remapLights(c.pages, starts, mine) { LightsFx.isBrief(ctx, it) }); this.pages.putAll(added)
         }
         // tout lire avant d'écrire : une version de setlist part des réglages de l'original
         val base = Lights.configFor(ctx, song)

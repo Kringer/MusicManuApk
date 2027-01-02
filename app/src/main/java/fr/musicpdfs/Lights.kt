@@ -1052,7 +1052,10 @@ object Lights {
         val first = all.indexOfFirst { (from, id) -> from == page || !LightsFx.isBrief(ctx, id) }
         if (first < 0 || all[first].second == KEEP) return null
         fun under(i: Int): Look? {
-            val id = all.getOrNull(i)?.second ?: return null
+            val (from, id) = all.getOrNull(i) ?: return null
+            // « ne rien changer » dès le début du titre : la lumière du titre d'avant, pas celle par défaut
+            if (id == KEEP) return if (from == 0) null else under(i + 1)
+            if (id == AUTO_ID) return AutoLook.over(under(i + 1), 0.0)
             val l = look(ctx, id) ?: return under(i + 1)
             if (l !is LightsFx.FxLook || (l.fx.after.isNotEmpty() && !l.brief)) return l
             if (l.brief) return l.base ?: under(i + 1)
@@ -1062,9 +1065,9 @@ object Lights {
         return if (l is LightsFx.FxLook && l.fx.after.isEmpty()) l.on(under(first + 1), 0.0) else l
     }
 
-    /** Envoie la lumière de la page [page] ([lookFor]). */
-    fun playFor(ctx: Context, c: Config, page: Int, instant: Boolean = false, since: Long? = null) {
-        if (active(ctx)) Output.play(ctx, lookFor(ctx, c, page) ?: return, instant, since)
+    /** Envoie la lumière de la page [page] ([lookFor]). [again] : on vient d'y arriver, son effet bref part même si c'est celui de la page d'avant. */
+    fun playFor(ctx: Context, c: Config, page: Int, instant: Boolean = false, since: Long? = null, again: Boolean = false) {
+        if (active(ctx)) Output.play(ctx, lookFor(ctx, c, page) ?: return, instant, since, again)
     }
 
     /** [setlistId] : ouvert depuis une setlist (les changements ne valent que pour elle). */
@@ -1431,6 +1434,7 @@ object Lights {
         /** Nom de l'ambiance en cours (null si rien n'a été envoyé). */
         val currentName: String? get() = scene?.name
         val currentId: String? get() = scene?.id
+        val current: Look? get() = scene
 
         // fondu : l'ambiance d'avant s'efface pendant que la nouvelle arrive
         @Volatile private var prev: Look? = null
@@ -1444,7 +1448,7 @@ object Lights {
         private var under: Look? = null
         private var underStart = 0L
 
-        @Synchronized fun play(ctx: Context, look: Look, instant: Boolean = false, since: Long? = null) {
+        @Synchronized fun play(ctx: Context, look: Look, instant: Boolean = false, since: Long? = null, again: Boolean = false) {
             readSettings(ctx)
             if (scene == null && since == null) under = null // l'envoi était arrêté : rien à continuer
             val auto = look.id == AUTO_ID
@@ -1455,7 +1459,7 @@ object Lights {
             val from = if ((auto && under != null) || held != null) underStart else since
             val sig = s.signature()
             val old = scene
-            val changed = sceneSig != sig
+            val changed = sceneSig != sig || (again && s is LightsFx.FxLook && s.brief)
             // l'effet s'en va, et ce qui jouait dessous était déjà la bonne lumière : elle continue ; un éclat en cours finit
             if (changed && !auto && old is LightsFx.FxLook && old.base?.signature() == sig) {
                 if (old.brief && !old.over((now - start) / 1000.0))

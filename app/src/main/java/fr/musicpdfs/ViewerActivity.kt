@@ -440,6 +440,8 @@ class ViewerActivity : Activity() {
         val lit = Lights.active(this)
         fun changes(i: Int): Boolean {
             val c = if (lit) lightConfig(pages[i].song) else null
+            // un effet bref repart à chaque page qui le demande, même si c'est le même
+            if (c != null && LightsFx.isBrief(this, c.pages[pages[i].page])) return true
             return c != null && pages[i].page in c.pages && Lights.sceneIdFor(this, c, pages[i].page) != Lights.sceneIdFor(this, c, pages[i].page - 1)
         }
         val now = AmbiancePages.spreadStarts(pages.mapIndexed { i, r -> i == 0 || pages[i - 1].song != r.song || changes(i) }, pages.map { isAmbiance(it) })
@@ -1396,8 +1398,12 @@ class ViewerActivity : Activity() {
         refreshLights()
         // une ambiance essayée dans un autre écran ne rallume pas pendant le noir (ni ne remplace l'effet en cours)
         fxActive?.let { Lights.play(this, it, instant = true) }
+        // pastille choisie avant de passer par la télécommande ou les réglages : c'est elle qui revient (pas leur noir, qu'on ne saurait rallumer d'ici)
+        if (lightManual && fxActive == null) left?.let { (id, since) -> if (Lights.Output.currentId != id) Lights.play(this, id, instant = true, since = since) }
         buildDots()
     }
+
+    override fun onPause() { super.onPause(); left = Lights.Output.currentId?.let { it to Lights.Output.startedAt } }
 
     override fun onStop() {
         super.onStop()
@@ -1599,6 +1605,8 @@ class ViewerActivity : Activity() {
      * Après un appui sur une pastille, rien n'est renvoyé tant que l'ambiance prévue reste la même.
      */
     private var tempoSong: String? = null
+    /** Ce qui jouait (et depuis quand) en quittant l'écran. */
+    private var left: Pair<String, Long>? = null
     private var lightPage = -1
     /** Lumière de la page sans son effet bref : si c'est toujours la même, une pastille touchée reste. */
     private var lightUnder: String? = null
@@ -1613,18 +1621,19 @@ class ViewerActivity : Activity() {
         }
         val id = Lights.sceneIdFor(this, cfg, ref.page)
         // on vient de tourner vers une page d'ambiance : sa lumière part toujours, même après une pastille
-        val arrived = current != lightPage && isAmbiance(ref)
+        val turned = current != lightPage
+        val arrived = turned && isAmbiance(ref)
         lightPage = current
         val brief = LightsFx.isBrief(this, id)
         val under = if (brief) Lights.sceneIdFor(this, cfg, ref.page, brief = false) else id
-        val same = id == lightAuto || (!brief && under == lightUnder && LightsFx.isBrief(this, lightAuto))
+        val same = (id == lightAuto && !(brief && turned)) || (!brief && under == lightUnder && LightsFx.isBrief(this, lightAuto))
         lightUnder = under
         if (lightManual && same && !arrived) { lightAuto = id; return }
         lightManual = false
         lightAuto = id
         // un effet est appliqué par-dessus : la lumière prévue avance dessous, elle reviendra au relâchement
         if (fxActive != null) { if (id != Lights.KEEP) fxBefore = id; return }
-        Lights.playFor(this, cfg, ref.page)
+        Lights.playFor(this, cfg, ref.page, again = turned)
         highlightDots()
     }
 

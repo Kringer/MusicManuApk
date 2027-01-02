@@ -133,11 +133,12 @@ class SettingsActivity : Activity() {
         setContentView(BottomNav.under(this, scroll, BottomNav.MORE))
         if (intent.getBooleanExtra(EXTRA_BACKUP, false)) {
             title = "Sauvegarde"
-            scroll.post { scroll.scrollTo(0, (backupSection.parent as View).top) }
+            scroll.post { scroll.scrollTo(0, backupSection.top) }
         }
         refreshTags()
         refreshChoices()
         preview()
+        if (savedInstanceState == null && intent.getBooleanExtra(EXTRA_RESTORE, false)) pickRestore()
     }
 
     override fun onNavigateUp(): Boolean { finish(); return true }
@@ -281,10 +282,15 @@ class SettingsActivity : Activity() {
     private fun doRestore(uri: android.net.Uri) {
         val progress = android.app.ProgressDialog(this).apply { setMessage("Lecture de la sauvegarde…"); setCancelable(false); show() }
         Thread {
-            val content = try { Backup.unpack(this, uri) } catch (e: Throwable) { null }
+            var why = "Ce fichier n'est pas une sauvegarde MusicManu, ou il est abîmé."
+            val content = try { Backup.unpack(this, uri) } catch (e: Throwable) {
+                File(cacheDir, "restore").deleteRecursively() // rend la place prise par le début du fichier
+                if (e.toString().contains("ENOSPC")) why = "Il n'y a pas assez de place libre sur cet appareil pour ouvrir la sauvegarde. Libérez de la place, puis recommencez."
+                null
+            }
             runOnUiThread {
                 progress.dismiss()
-                if (content == null) { toast("Ce fichier n'est pas une sauvegarde MusicManu lisible."); return@runOnUiThread }
+                if (content == null) { AlertDialog.Builder(this).setMessage(why).setPositiveButton("OK", null).show(); return@runOnUiThread }
                 if (uri.scheme == "file") uri.path?.let { File(it).delete() } // reçu en Bluetooth : décompressé, plus utile
                 val parts = content.parts
                 val lost = content.missingDocs
@@ -299,7 +305,7 @@ class SettingsActivity : Activity() {
                 val empty = Store.songs.isEmpty() && Store.setlists.isEmpty() && Store.tags.isEmpty() && Store.contacts.isEmpty() &&
                     Store.contactEvents.isEmpty() && Store.bands.isEmpty()
                 val b = AlertDialog.Builder(this).setTitle("Importer la sauvegarde ?")
-                if (parts != Backup.ALL) {
+                if (!content.whole) {
                     // export partiel : seules ces parties sont touchées, le reste de l'application ne change pas
                     val names = parts.joinToString(", ") { Backup.partLabel(it).substringAfter(" ") }
                     b.setTitle("Importer : $names ?")
@@ -312,7 +318,7 @@ class SettingsActivity : Activity() {
                     b.setMessage("Contenu :\n$summary")
                         .setPositiveButton("Importer") { _, _ -> applyRestore(content, true) }
                 } else {
-                    b.setMessage("Contenu :\n$summary\n\n• Tout remplacer : l'application devient identique à la sauvegarde (le contenu actuel est effacé).\n• Fusionner : ajoute la sauvegarde au contenu actuel (les éléments identiques sont mis à jour). Vos ambiances, scénarios et enchaînements restent.")
+                    b.setMessage("Contenu :\n$summary\n\n• Tout remplacer : l'application devient identique à la sauvegarde (le contenu actuel est effacé).\n• Fusionner : ajoute la sauvegarde au contenu actuel (les éléments identiques sont mis à jour). Vos ambiances, scénarios, enchaînements et boutons de télécommande restent.")
                         .setPositiveButton("Tout remplacer") { _, _ ->
                             confirm("Effacer tout le contenu actuel et le remplacer par la sauvegarde ?", "Tout remplacer") { applyRestore(content, true) }
                         }
@@ -338,7 +344,7 @@ class SettingsActivity : Activity() {
                 val problems = if (error != null) listOf(error) else Backup.checkImported(this, expected, replace)
                 val msg = if (problems.isEmpty())
                     "✅ Sauvegarde importée et vérifiée : ${Store.librarySongs().size} document(s), ${Store.setlists.size} setlist(s), ${Store.tags.size} tag(s), ${Store.contacts.size} contact(s), ${Store.bands.size} groupe(s)." +
-                        if (replace && content.parts == Backup.ALL) "\nL'application est identique à la sauvegarde." else ""
+                        if (replace && content.whole) "\nL'application est identique à la sauvegarde." else ""
                 else "⚠️ Import terminé avec des différences :\n• " + problems.take(10).joinToString("\n• ")
                 val rig = savedRig?.let { "\n\n💡 Le boîtier et les appareils reçus remplacent les vôtres, qui restent disponibles dans Lumières › configurations enregistrées : « $it »." } ?: ""
                 AlertDialog.Builder(this).setMessage(msg + rig).setPositiveButton("OK") { _, _ -> recreate() }.setCancelable(false).show()
@@ -385,6 +391,8 @@ class SettingsActivity : Activity() {
     companion object {
         private const val REQ_IMAGE = 3
         const val EXTRA_BACKUP = "backup"
+        /** Ouvre tout de suite le choix de la sauvegarde à restaurer. */
+        const val EXTRA_RESTORE = "restore"
         private const val REQ_EXPORT = 6
         private const val REQ_RESTORE = 7
     }
