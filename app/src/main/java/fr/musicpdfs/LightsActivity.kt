@@ -197,8 +197,12 @@ class LightsActivity : Activity() {
         3 -> showHelp("Télécommande", listOf(
             "Un bouton par lumière : un appui l'allume, un autre revient à ce qui jouait avant. Le bouton allumé est entouré de blanc.",
             "« Plein écran » : à confier à quelqu'un pendant le concert. L'écran reste allumé, et 🔒 empêche d'en sortir par erreur (appui long pour déverrouiller).",
-            "« Modifier » : touchez un bouton pour changer sa lumière, son nom et son texte, ou l'enlever. Appui long puis glisser pour le déplacer. « Ajouter » en crée un avec n'importe quelle ambiance, scénario ou enchaînement.",
-            "« Tant qu'on appuie » : la lumière s'arrête quand on lève le doigt, pratique pour un flash.",
+            "« Modifier » : touchez un bouton pour changer sa lumière, son nom et son texte, ou l'enlever. « Ranger » : par couleur (au départ), par ordre alphabétique, ou dans votre ordre (appui long puis glisser). « Ajouter » en crée un avec n'importe quelle ambiance, scénario ou enchaînement.",
+            "« Tant qu'on appuie » : la lumière s'arrête quand on lève le doigt, pratique pour un flash. « Gros éclat » : plein feu d'un coup, puis la lumière se diffuse vers les bords et laisse revenir celle d'avant.",
+            "Tout, Gauche, Droite (au-dessus des boutons) : où joue le prochain bouton touché. L'autre moitié garde sa lumière ; « Tout » puis une lumière reprend toute la scène.",
+            "« Couper la gauche » et « Couper la droite » restent actifs jusqu'au prochain appui, même si vous changez de lumière.",
+            "Dans « Modifier », chaque bouton a aussi son endroit : une moitié, certains appareils, ou la gauche puis la droite tout seul (au tempo du titre s'il en a un). Gauche et droite suivent la place des appareils dans Éclairage › Appareils ; un projecteur seul au milieu n'est d'aucun côté.",
+            "Plus il y a de boutons, plus ils rétrécissent pour tous tenir à l'écran. Si le texte n'a plus la place, un appui long sur le bouton le montre.",
             "🎤 : la lumière suit le son, par le micro de cet appareil.",
             "« Noir » et « Fondu » éteignent tout ; un nouvel appui rallume comme avant.",
             "Un seul appareil à la fois doit envoyer aux lumières : deux qui envoient ensemble se contredisent.",
@@ -929,7 +933,7 @@ class LightsActivity : Activity() {
 
     private fun showRemote(on: Boolean) {
         remotePage.visibility = if (on) View.VISIBLE else View.GONE
-        if (!on) { remote?.stop(); return }
+        if (!on) { remote?.run { stop(); Lights.Output.setLayers(context, emptyList()) }; return }
         if (remote == null) {
             val r = RemoteView(this); remote = r
             val edit = iconButton("Modifier", R.drawable.ic_pencil) {

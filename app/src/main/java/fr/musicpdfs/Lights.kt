@@ -779,6 +779,7 @@ object Lights {
         SettingsMerge.SEQS to JSONArray().apply { defaultSequences().forEach { put(it.toJson()) } }.toString())
 
     private val offScene = Scene(OFF, "Éteint (noir)", 0, 0, 0, dim = 0)
+    internal val darkLook: Look get() = offScene
     private val fadeScenes = FADE_OUTS.map { (id, ms) -> Scene(id, "🌘 Fondu au noir (${ms / 1000} s)", 0, 0, 0, dim = 0) }
     private fun darkScene(id: String) = fadeScenes.firstOrNull { it.id == id } ?: offScene
     /** Lumière toute prête : les appareils à mode musique jouent seuls, les autres continuent ce qu'ils jouaient (voir [AutoLook]). */
@@ -1431,6 +1432,25 @@ object Lights {
             handler?.post(tick)
         }
 
+        /** Lumières posées par-dessus, sur une partie des projecteurs (télécommande), de la première à la dernière. Remplacée d'un bloc. */
+        @Volatile var layers: List<LightsZone.Layer> = emptyList(); private set
+        /** Un noir demandé après elles les couvre ; une lumière posée pendant le noir se voit. */
+        private fun covers(l: LightsZone.Layer, look: Look?, since: Long) = look == null || !isDark(look.id) || l.start >= since
+        val layersShown: Boolean get() = layers.any { covers(it, scene, start) }
+
+        /** Change les lumières posées par-dessus. Si rien ne jouait : sur fond éteint. */
+        @Synchronized fun setLayers(ctx: Context, list: List<LightsZone.Layer>) {
+            if (list.isEmpty() && layers.isEmpty()) return
+            if (scene == null) { if (list.isEmpty()) { layers = list; return }; play(ctx, darkLook, instant = true) }
+            layers = list
+            handler?.removeCallbacks(tick); handler?.post(tick)
+        }
+        @Synchronized private fun dropOver(now: Long) { if (layers.any { it.over(now) }) layers = layers.filter { !it.over(now) } }
+
+        private fun addLayers(out: Map<Int, ByteArray>, look: Look, since: Long, now: Long, rig: Rig) {
+            for (l in layers) if (covers(l, look, since)) LightsZone.draw(out, l, maxOf(0L, now - l.start) / 1000.0, rig, master)
+        }
+
         /** Repart du début (enchaînement relancé au moment où l'on commence à jouer). */
         @Synchronized fun restart() {
             if (scene == null) return
@@ -1448,13 +1468,14 @@ object Lights {
             if (was != null) under = if (was === cur) null else Lights.look(ctx, was.id) ?: was
             scene = if (cur is AutoLook) AutoLook.over(under, 0.0) else Lights.look(ctx, cur.id) ?: cur
             if (was === cur) under = scene
+            layers = layers.mapNotNull { l -> Lights.look(ctx, l.look.id)?.let { l.with(it) } }
             handler?.removeCallbacks(tick)
             handler?.post(tick)
         }
 
         /** Arrête l'envoi (les lumières gardent la dernière valeur reçue). */
         @Synchronized fun stop() {
-            scene = null; sceneSig = null; prev = null
+            scene = null; sceneSig = null; prev = null; layers = emptyList()
             Sound.stop()
             handler?.removeCallbacksAndMessages(null)
             val t = thread; val h = handler
@@ -1481,9 +1502,11 @@ object Lights {
             override fun run() {
                 val s = scene ?: return
                 val h = handler ?: return
-                if (s.listens) appCtx?.let { Sound.start(it) } else Sound.stop()
+                dropOver(SystemClock.elapsedRealtime())
+                val on = layers
+                if (s.listens || on.any { it.look.listens }) appCtx?.let { Sound.start(it) } else Sound.stop()
                 send(s)
-                h.postDelayed(this, if (s.flashes || prev?.flashes == true) FLASH_TICK else if (s.animated || prev != null) 33L else 1000L)
+                h.postDelayed(this, if (s.flashes || prev?.flashes == true || on.any { it.look.flashes }) FLASH_TICK else if (s.animated || prev != null || on.any { it.animated }) 33L else 1000L)
             }
         }
 
@@ -1496,12 +1519,13 @@ object Lights {
                 val b = bpm
                 beats = if (b > 0) maxOf(0L, now - beatOrigin) / 60000.0 * b else -1.0
                 val frames = s.frame(t, rig, master)
+                addLayers(frames, s, start, now, rig)
                 prev?.let { pl ->
                     val m = if (fadeLen <= 0) 1.0 else (now - fadeStart).toDouble() / fadeLen
                     if (m >= 1.0) prev = null
                     else {
                         noAuto = isDark(s.id)
-                        val pf = try { pl.frame((now - prevStart) / 1000.0, rig, master) } finally { noAuto = false }
+                        val pf = try { pl.frame((now - prevStart) / 1000.0, rig, master).also { addLayers(it, pl, prevStart, now, rig) } } finally { noAuto = false }
                         rig.fade(pf, frames, m)
                     }
                 }

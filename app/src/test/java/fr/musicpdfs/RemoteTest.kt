@@ -58,13 +58,13 @@ class RemoteTest {
 
     @Test fun everyProposedButtonPlays() {
         val keys = Remote.keys(app)
-        assertEquals(16, keys.size); assertEquals(16, keys.map { it.look }.toSet().size)
+        assertEquals(22, keys.size); assertEquals(22, keys.map { it.does }.toSet().size)
         assertTrue(keys.all { Lights.look(app, it.look) != null && it.note.isNotEmpty() })
-        assertEquals(listOf("Flash"), keys.filter { it.hold }.map { it.label })
+        assertEquals(listOf("Flash", "Flash gauche", "Flash droite"), keys.filter { it.hold }.map { it.label })
         assertEquals(keys, Remote.keys(app)) // relue, pas refaite
         // une seule lumière : pas de scénario, donc pas leurs boutons
         rig(); Lights.saveDevices(app, listOf(dev("seul", 1, 0.5f)))
-        assertEquals(13, Remote.proposed(app).size)
+        assertEquals(14, Remote.proposed(app).size)
     }
 
     @Test fun pressAgainGoesBackToWhatPlayedBefore() {
@@ -81,8 +81,8 @@ class RemoteTest {
     @Test fun heldFlashStopsWithTheFinger() {
         val rouge = key("Rouge"); val flash = key("Flash")
         Lights.play(app, "green"); Remote.press(app, rouge)
-        Remote.hold(app, flash); assertEquals(flash.look, playing)
-        Remote.release(app, flash); assertEquals(rouge.look, playing)
+        Remote.hold(app, flash); assertTrue(Remote.isLit(flash)); assertEquals(rouge.look, playing)
+        Remote.release(app, flash); assertFalse(Remote.isLit(flash)); assertEquals(rouge.look, playing)
         Remote.press(app, rouge); assertEquals("green", playing) // le flash n'a pas fait oublier ce qui jouait avant
         Remote.release(app, flash); assertEquals("green", playing)
     }
@@ -107,17 +107,96 @@ class RemoteTest {
         assertEquals(inc[Remote.KEY], r[Remote.KEY]); assertTrue(r[SettingsMerge.SCENES].toString().contains("\"green\""))
     }
 
+    // ---------- une partie de la scène ----------
+
+    /** Couleur de chaque LED, telle qu'envoyée : PAR de gauche, 6 LED de la barre, PAR de droite. */
+    private fun leds(): List<Int> {
+        var got: Lights.Output.Shown? = null; val latch = java.util.concurrent.CountDownLatch(1)
+        Lights.Output.watcher = { got = it; latch.countDown() }
+        try { Lights.Output.refresh(); ShadowLooper.idleMainLooper(); org.robolectric.Shadows.shadowOf(looper()).idle(); assertTrue(latch.await(2, TimeUnit.SECONDS)) } finally { Lights.Output.watcher = null }
+        val f = got!!.frames[0]!!; return (0 until 8).map { i -> (0..2).fold(0) { a, c -> a * 256 + (f[i * 3 + c].toInt() and 0xFF) } }
+    }
+    private fun looper(): android.os.Looper { val f = Lights.Output::class.java.getDeclaredField("thread"); f.isAccessible = true; return (f.get(Lights.Output) as android.os.HandlerThread).looper }
+    private fun later(ms: Long) { SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + ms) }
+    private val red = 0xFF0000; private val green = 0x00FF1E; private val white = 0xFFFFFF
+    private fun row(l: Int, r: Int) = List(4) { l } + List(4) { r }
+
+    @Test fun halvesPlayAlone() {
+        Lights.play(app, "green"); assertEquals(row(green, green), leds())
+        val cutLeft = key("Couper la gauche"); val rouge = key("Rouge")
+        Remote.press(app, cutLeft); assertEquals(row(0, green), leds()); assertTrue(Remote.isLit(cutLeft))
+        Remote.press(app, rouge); assertEquals("la coupure reste", row(0, red), leds())
+        Remote.press(app, cutLeft); assertEquals(row(red, red), leds())
+        // le rouge à droite seulement, par-dessus le vert ; puis « Tout » reprend toute la scène
+        Remote.press(app, rouge); assertEquals(row(green, green), leds())
+        Remote.press(app, rouge.copy(zone = LightsZone.RIGHT)); assertEquals(row(green, red), leds())
+        Remote.press(app, key("Blanc chaud")); assertFalse(red in leds())
+        // un appareil choisi
+        Lights.play(app, "green"); Remote.press(app, rouge.copy(zone = "d:g")); assertEquals(listOf(red) + List(7) { green }, leds())
+        // Noir couvre tout, puis rend tout
+        later(5); Remote.dark(app, Lights.OFF); assertEquals(row(0, 0), leds())
+        Remote.dark(app, Lights.OFF); assertEquals(listOf(red) + List(7) { green }, leds())
+    }
+
+    @Test fun halfDuringTheBlack() {
+        Lights.play(app, "green"); Remote.dark(app, Lights.OFF); later(50)
+        val left = key("Rouge").copy(zone = LightsZone.LEFT)
+        Remote.press(app, left); assertEquals(row(red, 0), leds()); assertFalse(Remote.canRelight)
+        later(50); Remote.dark(app, Lights.OFF); assertEquals(row(0, 0), leds()); assertTrue(Remote.canRelight)
+        Remote.dark(app, Lights.OFF); assertEquals(row(green, green), leds())
+    }
+
+    @Test fun pingPongSwapsByItself() {
+        Lights.play(app, "green"); val k = key("Ping-pong"); Remote.press(app, k)
+        assertEquals(row(red, 0), leds()); later(600); assertEquals(row(0, red), leds()); later(500); assertEquals(row(red, 0), leds())
+        Remote.press(app, k); assertEquals(row(green, green), leds())
+    }
+
+    @Test fun burstSpreadsThenLeaves() {
+        Lights.play(app, "green"); Remote.press(app, key("Pow !"))
+        assertEquals(row(white, white), leds())
+        later(350); val mid = leds()
+        fun blue(i: Int) = mid[i] and 0xFF
+        assertTrue("$mid", blue(3) in 31..254 && blue(0) > blue(3) && blue(7) > blue(4)) // les bords s'éteignent après le milieu
+        later(700); assertEquals(row(green, green), leds()); assertTrue(Lights.Output.layers.isEmpty())
+    }
+
+    @Test fun halvesFollowTheRig() {
+        fun z(zone: String, vararg d: Lights.Device) = LightsZone.units(Lights.buildRig(d.toList(), 0), zone).map { it.key.device.id to it.value }
+        assertEquals(listOf("g" to listOf(0), "m" to listOf(0, 1)), z(LightsZone.LEFT, dev("g", 1, 0.3f), dev("m", 5, 0.5f), dev("d", 1, 0.7f)))
+        assertEquals(listOf("s" to listOf(3, 4, 5)), z(LightsZone.RIGHT, dev("s", 6, 0.2f)))
+        assertEquals(listOf("a" to listOf(0)), z(LightsZone.LEFT, dev("a", 1, 0.5f), dev("b", 1, 0.5f))) // jamais placés
+        assertTrue(z(LightsZone.LEFT, dev("seul", 1, 0.5f)).isEmpty())
+    }
+
+    /** Télécommande déjà composée en v12.0 : les nouveaux boutons arrivent à la fin, une seule fois. */
+    @Test fun olderRemoteGetsTheNewButtonsOnce() {
+        Remote.save(app, listOf(Remote.Key("green", "Le mien")))
+        assertEquals(listOf("Le mien", "Pow !", "Flash gauche", "Flash droite", "Couper la gauche", "Couper la droite", "Ping-pong"), Remote.keys(app).map { it.label })
+        Remote.save(app, Remote.keys(app).take(1)); assertEquals(1, Remote.keys(app).size)
+    }
+
+    @Test fun sortedByColor() {
+        val l = Remote.sorted(app, Remote.keys(app)).map { it.label }
+        fun at(x: String) = l.indexOf(x)
+        assertTrue("les blancs d'abord", at("Flash") < at("Rouge")); assertTrue(at("Rouge") < at("Ambre") && at("Ambre") < at("Bleu") && at("Bleu") < at("Violet"))
+        assertEquals("le noir à la fin", setOf("Couper la gauche", "Couper la droite"), l.takeLast(2).toSet())
+        val blues = listOf("Bleu", "Solo", "Ballade").map { at(it) }; assertEquals("les bleus ensemble", 2, blues.max() - blues.min())
+        Remote.setOrder(app, Remote.BY_NAME); assertEquals(listOf("Ambre", "Ballade", "Batterie"), Remote.sorted(app, Remote.keys(app)).take(3).map { it.label })
+    }
+
     private fun fullScreen(name: String) {
         val a = Robolectric.buildActivity(RemoteActivity::class.java).setup(); settle(); val act = a.get()
         act.tap("Rouge"); assertEquals(key("Rouge").look, playing); assertTrue(act.find("Rouge").isSelected)
-        act.shot(name)
+        act.tap("Droite"); act.tap("Bleu"); act.shot(name); act.tap("Tout"); act.tap("Rouge") // le rouge reprend toute la scène
+        assertTrue(Lights.Output.layers.isEmpty()); assertEquals(key("Rouge").look, playing)
         // doigt posé, puis l'écran s'en va : le flash ne reste pas bloqué
-        val grid = all(act.window.decorView).filterIsInstance<DragGridView>().single()
-        grid.setSelection(Remote.keys(app).indexOf(key("Flash"))); settle() // sur un téléphone, il est plus bas
+        // tous les boutons tiennent à l'écran, sans défiler
+        Remote.keys(app).forEach { act.find(it.label) }
         val t = SystemClock.uptimeMillis()
-        act.find("Flash").dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 5f, 5f, 0)); settle()
-        assertEquals(key("Flash").look, playing)
-        a.pause(); assertEquals(key("Rouge").look, playing); a.resume()
+        act.find("Flash. ").dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, 5f, 5f, 0)); settle()
+        assertTrue(Remote.isLit(key("Flash")))
+        a.pause(); assertFalse(Remote.isLit(key("Flash"))); assertEquals(key("Rouge").look, playing); a.resume()
         act.tap("Verrouiller"); act.onBackPressed(); assertFalse(act.isFinishing)
         act.find("Appui long").performLongClick(); act.onBackPressed(); assertTrue(act.isFinishing)
         a.pause().stop().destroy()
@@ -140,17 +219,18 @@ class RemoteTest {
             while (v != null && !v.isClickable) v = v.parent as? View // une ligne de liste : c'est elle qu'on touche
             v!!.performClick(); settle()
         }
-        click(1) // Ambre
+        fun at(l: String) = Remote.sorted(app, Remote.keys(app)).indexOfFirst { it.label == l }
+        click(at("Ambre"))
         val fields = all(dlg().window!!.decorView).filterIsInstance<EditText>()
         System.getenv("SHOTS")?.let { dir -> val v = dlg().window!!.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b))
             File(dir, "$name-fiche.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         fields[0].setText("Slow"); fields[1].setText("Pour les slows")
         button("Enregistrer")
-        assertEquals("Slow" to "Pour les slows", Remote.keys(app)[1].let { it.label to it.note })
+        assertEquals("Slow" to "Pour les slows", key("Slow").let { it.label to it.note })
         // déplacer, puis enlever
-        grid.onMove!!(1, 0); grid.onDrop!!(); assertEquals(listOf("Slow", "Bleu"), Remote.keys(app).take(2).map { it.label })
+        grid.onMove!!(at("Slow"), 0); grid.onDrop!!(); assertEquals(Remote.BY_HAND, Remote.order(app)); assertEquals("Slow", Remote.keys(app)[0].label)
         click(0); button("Enlever")
-        assertEquals("Bleu", Remote.keys(app)[0].label); assertEquals(15, Remote.keys(app).size)
+        assertTrue(Remote.keys(app).none { it.label == "Slow" }); assertEquals(21, Remote.keys(app).size)
         // ajouter : la lumière d'abord, le nom suit
         act.tap("Ajouter"); button("Vert"); button("Enregistrer")
         assertEquals(Remote.Key("green", "Vert"), Remote.keys(app).last())

@@ -1392,6 +1392,7 @@ class ViewerActivity : Activity() {
         refreshProjection()
         lightConfigs.clear()
         rearrange()
+        Lights.Output.setLayers(this, emptyList()) // moitiés coupées ou allumées à la télécommande : la page reprend toute la scène
         refreshLights()
         // une ambiance essayée dans un autre écran ne rallume pas pendant le noir (ni ne remplace l'effet en cours)
         fxActive?.let { Lights.play(this, it, instant = true) }

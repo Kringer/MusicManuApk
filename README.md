@@ -327,6 +327,11 @@ Désactivé par défaut : sans réglage, l'app n'envoie rien.
   (appui long) ; « Modèle » : remettre ou compléter la télécommande proposée (16 boutons, `Remote.proposed`). « Plein écran » : l'écran reste
   allumé, 🔒 empêche d'en sortir (appui long). Ouverte depuis le lecteur, les paroles du public restent affichées ; au retour, la page reprend sa
   lumière. Clé `dmx_remote`, dans les sauvegardes avec les réglages. Un seul appareil à la fois doit envoyer aux lumières.
+  (v12.1, `LightsZone.kt`) **Une partie de la scène** : Tout / Gauche / Droite au-dessus des boutons, ou l'endroit propre à un bouton (moitié, appareils
+  choisis, gauche puis droite tout seul, au tempo du titre). La lumière se pose par-dessus celle qui joue (`Lights.Output.layers`), qui continue dessous.
+  Moitiés d'après la place des appareils ; une barre au milieu se partage LED par LED. « Gros éclat » : plein feu qui se diffuse vers les bords en 1 s.
+  Boutons rangés par couleur, par nom ou à la main (`dmx_remote_order`) ; ils rétrécissent pour tous tenir à l'écran.
+  6 boutons de plus, ajoutés une fois à la télécommande existante (`dmx_remote_zones`).
 - (v12.0) **Nouveaux modèles, surtout au son** (`LightsPack.kt`) : 6 scénarios, 6 enchaînements et les ambiances qu'ils utilisent, dont VU-mètres (chaque LED
   a son seuil), coups de batterie et vagues. Ajoutés une seule fois, sans ramener les anciens modèles supprimés (`dmx_pack2_*`).
 - **👁 Démo lumières** (v11.4, `StageDemo.kt`) : appui long dans le lecteur › « 👁 Démo lumières ». Les projecteurs du montage (rangés de gauche à
