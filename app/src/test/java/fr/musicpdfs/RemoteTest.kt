@@ -178,7 +178,6 @@ class RemoteTest {
 
     @Test fun sortedByColor() {
         val l = Remote.sorted(app, Remote.keys(app)).map { it.label }
-        println(l)
         fun at(x: String) = l.indexOf(x)
         assertTrue("les blancs d'abord", at("Flash") < at("Rouge")); assertTrue(at("Rouge") < at("Ambre") && at("Ambre") < at("Bleu") && at("Bleu") < at("Violet"))
         assertEquals("le noir à la fin", setOf("Couper la gauche", "Couper la droite"), l.takeLast(2).toSet())

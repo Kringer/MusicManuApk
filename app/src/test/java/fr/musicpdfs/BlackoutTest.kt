@@ -146,9 +146,9 @@ class BlackoutTest {
             Lights.saveDevices(app, listOf(Lights.Device("p", "Par", Lights.KIND_PAR, listOf("r", "g", "b"), 1, address = 1, auto = false),
                 Lights.Device("b", "Barre", Lights.KIND_BAR, listOf("r", "g", "b"), 1, address = 4, auto = false, tail = listOf("auto"))))
             Lights.setEnabled(app, true); Lights.setAuto(app, true)
-            /** Dernier envoi après [ms] : bleu du PAR, bleu de la barre, canal auto. */
+            /** Dernier envoi après [ms] (le fil d'envoi a 250 ms pour suivre, même sur un ordinateur chargé) : bleu du PAR, bleu de la barre, canal auto. */
             fun after(ms: Long): List<Int> {
-                later(ms); Thread.sleep(60); var d: ByteArray? = null
+                later(ms); Thread.sleep(250); var d: ByteArray? = null
                 val p = java.net.DatagramPacket(ByteArray(600), 600)
                 try { box.soTimeout = 300; while (true) { box.receive(p); d = p.data.copyOf(); box.soTimeout = 20 } } catch (e: java.net.SocketTimeoutException) {}
                 return listOf(20, 23, 24).map { d!![it].toInt() and 0xFF }

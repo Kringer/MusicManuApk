@@ -374,8 +374,8 @@ class RemoteView(private val a: Activity) : LinearLayout(a) {
                 @Suppress("DEPRECATION") val l = android.text.StaticLayout(t, p, w, android.text.Layout.Alignment.ALIGN_CENTER, 1f, 0f, true)
                 return l.height.takeIf { l.lineCount <= 2 }
             }
-            val sizes = (if (a.isPhone) 17 else 21).downTo(10).map { it.toFloat() }
-            val size = sizes.firstOrNull { s -> height(key.label, s, true).let { it != null && it <= room } } ?: 10f
+            val sizes = (if (a.isPhone) 17 else 21).downTo(9).map { it.toFloat() }
+            val size = sizes.firstOrNull { s -> height(key.label, s, true).let { it != null && it <= room } } ?: 9f
             addView(text(key.label, size, TEXT_COLOR, 2).apply { typeface = Typeface.DEFAULT_BOLD }, LayoutParams(-1, -2).apply { topMargin = a.dp(2) })
             room -= (height(key.label, size, true) ?: room) + a.dp(2)
             val note = if (absent) "Appareil absent" else if (gone) "Lumière supprimée" else key.note
