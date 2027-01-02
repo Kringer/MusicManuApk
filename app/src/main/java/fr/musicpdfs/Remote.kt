@@ -32,22 +32,59 @@ import org.json.JSONObject
  */
 object Remote {
     const val KEY = "dmx_remote"
+    private const val ZONES_DONE = "dmx_remote_zones"
 
-    /** Un bouton. [hold] : joue seulement tant que le doigt reste posé ; sinon un appui allume, un autre revient à ce qui jouait avant. */
-    data class Key(val look: String, val label: String, val note: String = "", val hold: Boolean = false) {
+    /**
+     * Un bouton. [hold] : joue seulement tant que le doigt reste posé. [burst] : un gros éclat qui s'en va tout seul.
+     * Sinon un appui allume, un autre revient à ce qui jouait avant. [zone] : sur quels projecteurs ([LightsZone]) ; les autres ne changent pas.
+     */
+    data class Key(val look: String, val label: String, val note: String = "", val hold: Boolean = false, val burst: Boolean = false, val zone: String = LightsZone.ALL) {
         fun toJson(): JSONObject = JSONObject().put("look", look).put("label", label).put("note", note).put("hold", hold)
+            .apply { if (burst) put("burst", true); if (zone.isNotEmpty()) put("zone", zone) }
+        /** Ce que fait le bouton, sans son nom. */
+        internal val does get() = "$look@$zone" + if (hold) "!" else if (burst) "*" else ""
     }
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     fun keys(ctx: Context): List<Key> {
-        val raw = prefs(ctx).getString(KEY, null) ?: return proposed(ctx).also { save(ctx, it) }
-        return try {
+        val raw = prefs(ctx).getString(KEY, null) ?: return proposed(ctx).also { save(ctx, it); prefs(ctx).edit().putBoolean(ZONES_DONE, true).apply() }
+        val mine = try {
             val a = JSONArray(raw)
-            (0 until a.length()).map { a.getJSONObject(it) }.map { Key(it.optString("look"), it.optString("label"), it.optString("note"), it.optBoolean("hold")) }
+            (0 until a.length()).map { a.getJSONObject(it) }.map { Key(it.optString("look"), it.optString("label"), it.optString("note"), it.optBoolean("hold"), it.optBoolean("burst"), it.optString("zone")) }
         } catch (e: org.json.JSONException) { emptyList() }
+        // télécommande de la v12.0 : les boutons de la v12.1 s'ajoutent à la fin, une seule fois
+        if (prefs(ctx).getBoolean(ZONES_DONE, false)) return mine
+        prefs(ctx).edit().putBoolean(ZONES_DONE, true).apply()
+        return (mine + proposed(ctx).filter { p -> (p.zone.isNotEmpty() || p.burst) && mine.none { it.does == p.does } }).also { save(ctx, it) }
     }
     fun save(ctx: Context, keys: List<Key>) = prefs(ctx).edit().putString(KEY, JSONArray().apply { keys.forEach { put(it.toJson()) } }.toString()).apply()
+
+    // ---------- ordre des boutons ----------
+
+    const val BY_COLOR = "color"; const val BY_NAME = "name"; const val BY_HAND = "hand"
+    val ORDERS = listOf(BY_COLOR, BY_NAME, BY_HAND)
+    fun order(ctx: Context): String = prefs(ctx).getString("dmx_remote_order", null)?.takeIf { it in ORDERS } ?: BY_COLOR
+    fun setOrder(ctx: Context, o: String) = prefs(ctx).edit().putString("dmx_remote_order", o).apply()
+
+    /** Range [keys] selon le réglage ; les nouveaux boutons prennent donc leur place tout seuls. */
+    fun sorted(ctx: Context, keys: List<Key>): List<Key> = when (order(ctx)) {
+        BY_COLOR -> keys.sortedBy { rank(Lights.swatchColors(ctx, it.look)) }
+        BY_NAME -> java.text.Collator.getInstance(java.util.Locale.FRANCE).let { c -> keys.sortedWith { x, y -> c.compare(x.label, y.label) } }
+        else -> keys
+    }
+
+    /** Place d'une lumière : les blancs, puis l'arc-en-ciel du rouge au rose, les multicolores, et le noir à la fin. Plusieurs teintes voisines comptent pour leur moyenne. */
+    internal fun rank(colors: IntArray?): Double {
+        val lit = colors.orEmpty().filter { it and 0xFFFFFF != 0 }
+        if (lit.isEmpty()) return 2000.0
+        val hues = lit.map { c -> FloatArray(3).also { Color.colorToHSV(c, it) } }.filter { it[1] >= 0.4f }.map { Math.toRadians(it[0].toDouble()) }
+        if (hues.isEmpty()) return 0.0
+        val x = hues.sumOf { Math.cos(it) } / hues.size; val y = hues.sumOf { Math.sin(it) } / hues.size
+        if (Math.hypot(x, y) < 0.5) return 1000.0
+        return 1 + (Math.toDegrees(Math.atan2(y, x)) + 360 + 15) % 360
+    }
+    private fun IntArray?.orEmpty() = this ?: IntArray(0)
 
     /** La télécommande toute prête (lumières de [LightsPack]), du plus calme au plus fort. Ce qui a été supprimé, ou ne va pas avec les appareils, n'y est pas. */
     fun proposed(ctx: Context): List<Key> {
@@ -67,22 +104,36 @@ object Remote {
             Key("t:snd_drums", "Batterie", "Suit le son : éclat blanc à chaque gros coup"),
             Key("q:snd_calm", "Vagues au son", "Suit le son en douceur, pour les ballades"),
             Key("s:flash", "Flash", "Gardez le doigt appuyé", hold = true),
+            Key("s:white", "Pow !", "Gros éclat blanc qui se diffuse et retombe", burst = true),
+            Key("s:flash", "Flash gauche", "Gardez le doigt appuyé", hold = true, zone = LightsZone.LEFT),
+            Key("s:flash", "Flash droite", "Gardez le doigt appuyé", hold = true, zone = LightsZone.RIGHT),
+            Key(Lights.OFF, "Couper la gauche", "Il ne reste que la droite", zone = LightsZone.LEFT),
+            Key(Lights.OFF, "Couper la droite", "Il ne reste que la gauche", zone = LightsZone.RIGHT),
+            Key("s:red", "Ping-pong", "Rouge à gauche, puis à droite, tout seul", zone = LightsZone.SWAP),
             Key("q:finale", "Grand final", "Fin du concert, puis salut en blanc chaud"))
-        return LightsPack.ids(ctx, all.map { it.look }).zip(all).mapNotNull { (id, k) -> id?.let { k.copy(look = it) } }
+        val split = LightsZone.canSplit(Lights.rig(ctx))
+        val ids = all.map { it.look }.filter { it != Lights.OFF }.let { refs -> refs.zip(LightsPack.ids(ctx, refs)).toMap() }
+        return all.filter { split || it.zone.isEmpty() }.mapNotNull { k -> if (k.look == Lights.OFF) k else ids[k.look]?.let { k.copy(look = it) } }
     }
 
     // ---------- Jouer ----------
     // Un bouton est allumé quand sa lumière est celle qui joue, d'où qu'elle vienne : rien à tenir à jour si elle change ailleurs.
 
     private var last: String? = null
-    /** Ce qui jouait (et depuis quand) avant les boutons, avant le noir, avant un bouton tenu. */
+    /** Ce qui jouait (et depuis quand) avant les boutons, avant le noir. */
     private var before: Pair<String, Long>? = null
     private var black: Pair<String, Long>? = null
-    private var held: Pair<String, Long>? = null
-    private val fingers = ArrayList<String>()
 
     private fun now() = Lights.Output.currentId?.let { it to Lights.Output.startedAt }
-    fun isLit(k: Key) = Lights.Output.currentId == k.look
+    /** Sur une partie des projecteurs, tenu ou en éclat : posé par-dessus ce qui joue, qui continue dessous. */
+    private fun layered(k: Key) = k.hold || k.burst || k.zone != LightsZone.ALL
+    fun isLit(k: Key) = if (layered(k)) Lights.Output.layers.any { it.key == k.does } && Lights.Output.layersShown else Lights.Output.currentId == k.look
+    private fun put(ctx: Context, k: Key, keep: (LightsZone.Layer) -> Boolean) {
+        val l = Lights.look(ctx, k.look) ?: return
+        Lights.Output.setLayers(ctx, Lights.Output.layers.filter(keep) + LightsZone.Layer(k.does, l, k.zone, android.os.SystemClock.elapsedRealtime(), k.burst))
+    }
+    private fun take(ctx: Context, keep: (LightsZone.Layer) -> Boolean) = Lights.Output.setLayers(ctx, Lights.Output.layers.filter(keep))
+    private fun passing(l: LightsZone.Layer) = l.burst || l.key.endsWith("!")
     val isDark get() = Lights.isDark(Lights.Output.currentId)
 
     private fun back(ctx: Context, to: Pair<String, Long>?, instant: Boolean) {
@@ -94,6 +145,17 @@ object Remote {
 
     fun press(ctx: Context, k: Key) {
         if (!Lights.active(ctx) || Lights.look(ctx, k.look) == null) return
+        if (k.burst) { put(ctx, k) { it.key != k.does }; return }
+        if (k.zone != LightsZone.ALL) {
+            // une seule lumière par endroit ; « gauche puis droite » prend toute la scène
+            if (isLit(k)) take(ctx) { it.key != k.does }
+            else put(ctx, k) { passing(it) || (k.zone != LightsZone.SWAP && it.zone != k.zone && it.zone != LightsZone.SWAP) }
+            return
+        }
+        // toute la scène : les lumières posées sur une partie s'en vont, mais ce qui est coupé le reste
+        val n = Lights.Output.layers.size
+        take(ctx) { passing(it) || (it.look.id == Lights.OFF && it.zone != LightsZone.SWAP) }
+        if (isLit(k) && Lights.Output.layers.size < n) return // elle jouait encore à côté : elle reprend toute la place
         if (isLit(k)) { back(ctx, before, false); before = null; return }
         // d'un bouton à l'autre, on rendra toujours ce qui jouait avant le premier
         val cur = if (isDark && !Lights.isDark(k.look)) black else now()
@@ -105,40 +167,43 @@ object Remote {
 
     fun hold(ctx: Context, k: Key) {
         if (!Lights.active(ctx) || Lights.look(ctx, k.look) == null) return
-        if (fingers.isEmpty()) held = now()
-        fingers.add(k.look)
-        Lights.play(ctx, k.look, instant = true)
+        put(ctx, k) { it.key != k.does }
     }
 
-    fun release(ctx: Context, k: Key) {
-        if (!fingers.remove(k.look)) return
-        // un autre doigt tient encore un bouton
-        fingers.lastOrNull()?.let { Lights.play(ctx, it, instant = true); return }
-        val to = held; held = null; val l = last
-        back(ctx, to, true); last = l
-    }
+    fun release(ctx: Context, k: Key) = take(ctx) { it.key != k.does }
+
+    fun releaseAll(ctx: Context) = take(ctx) { !it.key.endsWith("!") }
 
     /** « Noir » ([id] = OFF) ou « Fondu » ; réappui : tout revient comme avant. */
     fun dark(ctx: Context, id: String) {
         if (!Lights.active(ctx)) return
+        // du noir, mais une moitié rallumée par-dessus : tout éteindre pour de bon
+        if (isDark && Lights.Output.layersShown) { Lights.Output.setLayers(ctx, emptyList()); return }
         if (isDark) { val b = black ?: return; black = null; val l = last; back(ctx, b, true); last = l; return }
         black = now() ?: return Lights.play(ctx, id, instant = true)
         Lights.play(ctx, id, instant = true)
     }
-    val canRelight get() = isDark && black != null
+    val canRelight get() = isDark && black != null && !Lights.Output.layersShown
 
     /** Pour les tests : comme au démarrage de l'app. */
-    internal fun reset() { last = null; before = null; black = null; held = null; fingers.clear() }
+    internal fun reset() { last = null; before = null; black = null; }
 }
 
 /** La grille de boutons et la barre du bas (noir, fondu, intensité) : onglet « Télécommande » et plein écran [RemoteActivity]. */
 class RemoteView(private val a: Activity) : LinearLayout(a) {
     private val grid = DragGridView(a)
-    private var keys = Remote.keys(a).toMutableList()
+    private var keys = Remote.sorted(a, Remote.keys(a)).toMutableList()
     private val info = a.subText().apply { textSize = 13f; gravity = Gravity.CENTER; setPadding(a.dp(8), a.dp(4), a.dp(8), a.dp(4)) }
     private val blackBtn = a.iconButton("Noir", R.drawable.ic_moon) { act { Remote.dark(a, Lights.OFF) } }
     private val fadeBtn = a.iconButton("Fondu", R.drawable.ic_fade, 0xFFC4A7FF.toInt()) { act { Remote.dark(a, Lights.fadeOut(a)) } }
     private val master = SeekBar(a)
+    /** Où joue le prochain bouton touché : toute la scène, ou une moitié (pour les boutons qui n'ont pas leur propre endroit). */
+    private var side = LightsZone.ALL
+    private val sides = listOf(Triple(LightsZone.ALL, "Tout", R.drawable.ic_sun), Triple(LightsZone.LEFT, "Gauche", R.drawable.ic_previous), Triple(LightsZone.RIGHT, "Droite", R.drawable.ic_next))
+        .map { (z, name, res) -> z to a.iconButton(name, res) { side = z; paint() } }
+    private val sideRow = a.evenRow(sides.map { it.second }, 42, 6)
+    /** Le bouton tel qu'il joue avec la moitié choisie. */
+    private fun sided(k: Remote.Key) = if (k.zone == LightsZone.ALL) k.copy(zone = side) else k
     private val bar: LinearLayout
     private val tools: LinearLayout
     private val main = Handler(Looper.getMainLooper())
@@ -150,7 +215,7 @@ class RemoteView(private val a: Activity) : LinearLayout(a) {
         override fun getItemId(i: Int) = i.toLong()
         override fun getView(i: Int, old: View?, parent: ViewGroup): View = keys.getOrNull(i).let { k ->
             (if (k == null) plus() else Tile(k).apply { if (i == grid.dragPosition) alpha = 0.5f }).apply {
-                layoutParams = android.widget.AbsListView.LayoutParams(-1, maxOf(rowHeight, a.dp(88)))
+                layoutParams = android.widget.AbsListView.LayoutParams(-1, maxOf(rowHeight, a.dp(48)))
             }
         }
     }
@@ -171,9 +236,11 @@ class RemoteView(private val a: Activity) : LinearLayout(a) {
             setOnItemClickListener { _, _, i, _ -> if (editing) if (i < keys.size) edit(i) else edit(-1) }
             setOnItemLongClickListener { _, _, i, _ -> if (editing && i < keys.size) startDrag(i); true }
             onMove = { from, to -> if (to < keys.size) { keys.add(to, keys.removeAt(from)); tiles.notifyDataSetChanged() } }
-            onDrop = { Remote.save(a, keys) }
+            // déplacer un bouton, c'est choisir son ordre à soi : celui qu'on voit en devient le départ
+            onDrop = { if (Remote.order(a) != Remote.BY_HAND) { Remote.setOrder(a, Remote.BY_HAND); a.toast("Vos boutons gardent maintenant l'ordre que vous leur donnez.") }; Remote.save(a, keys) }
         }
         addView(info, LayoutParams(-1, -2))
+        addView(sideRow, LayoutParams(-1, -2))
         addView(grid, LayoutParams(-1, 0, 1f))
         bar = LinearLayout(a).apply {
             orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = a.panel(14); setPadding(a.dp(8), a.dp(8), a.dp(8), a.dp(8))
@@ -193,7 +260,8 @@ class RemoteView(private val a: Activity) : LinearLayout(a) {
         tools = LinearLayout(a).apply {
             visibility = View.GONE
             addView(a.evenRow(listOf(a.iconButton("Ajouter", R.drawable.ic_plus, primary = true) { edit(-1) },
-                a.iconButton(if (a.isPhone) "Modèle" else "Remettre le modèle", R.drawable.ic_sparkle) { restore() }), 50), LayoutParams(-1, -2))
+                a.iconButton("Ranger", R.drawable.ic_swap) { chooseOrder() },
+                a.iconButton("Modèle", R.drawable.ic_sparkle) { restore() }), 50), LayoutParams(-1, -2))
         }
         addView(tools, LayoutParams(-1, -2).apply { topMargin = a.dp(6) })
         // les rangées remplissent la hauteur ; s'il y a trop de boutons, la grille défile
@@ -202,12 +270,17 @@ class RemoteView(private val a: Activity) : LinearLayout(a) {
 
     private fun arrange() {
         if (grid.width <= 0 || grid.height <= 0) return
-        val cols = maxOf(2, grid.width / a.dp(if (a.isPhone) 150 else 185))
-        val n = tiles.count; val rows = maxOf(1, (n + cols - 1) / cols)
-        val gap = a.dp(8); val min = a.dp(if (a.isPhone) 94 else 112)
-        // trop de rangées pour l'écran : la dernière visible est coupée à moitié, on voit qu'il y a une suite
-        val h = if (rows * (min + gap) <= grid.height) ((grid.height - gap * rows) / rows).coerceAtMost(a.dp(230))
-            else maxOf(min, (grid.height / (maxOf(1, (grid.height.toFloat() / (min + gap) - 0.5f).toInt()) + 0.5f)).toInt() - gap)
+        // plus il y a de boutons, plus ils rétrécissent pour tous tenir à l'écran ; en dessous de la taille d'un doigt, la grille défile
+        val n = maxOf(1, tiles.count); val gap = a.dp(8)
+        fun rows(c: Int) = (n + c - 1) / c
+        fun w(c: Int) = (grid.width - gap * (c - 1)) / c
+        fun high(c: Int) = (grid.height - gap * (rows(c) + 1)) / rows(c)
+        val most = maxOf(2, (grid.width + gap) / (a.dp(76) + gap))
+        val cols = (2..most).maxByOrNull { minOf(w(it) / 1.5, high(it).toDouble()) }!!
+        val least = a.dp(48)
+        // elle défile : la dernière rangée visible est coupée à moitié, on voit qu'il y a une suite
+        val h = if (high(cols) >= least) minOf(high(cols), a.dp(230))
+            else maxOf(least, (grid.height / (maxOf(1, (grid.height.toFloat() / (least + gap) - 0.5f).toInt()) + 0.5f)).toInt() - gap)
         if (cols != grid.numColumns || h != rowHeight) { rowHeight = h; grid.numColumns = cols; tiles.notifyDataSetChanged() }
     }
 
@@ -219,7 +292,7 @@ class RemoteView(private val a: Activity) : LinearLayout(a) {
     }
 
     /** Lumières ou boutons modifiés ailleurs. */
-    fun reload() { keys = Remote.keys(a).toMutableList(); tiles.notifyDataSetChanged(); grid.post { arrange() }; paint() }
+    fun reload() { keys = Remote.sorted(a, Remote.keys(a)).toMutableList(); tiles.notifyDataSetChanged(); grid.post { arrange() }; paint() }
 
     // ---------- suivre ce qui joue ----------
 
@@ -227,11 +300,15 @@ class RemoteView(private val a: Activity) : LinearLayout(a) {
     fun start() { main.removeCallbacks(tick); reload(); master.progress = Lights.master(a); tick.run() }
     fun stop() { main.removeCallbacks(tick); letGo() }
     /** Aucun bouton ne reste tenu quand l'écran s'en va. */
-    private fun letGo() = keys.filter { it.hold }.forEach { Remote.release(a, it) }
+    private fun letGo() = Remote.releaseAll(a)
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); stop() }
 
     /** Les cases déjà à l'écran changent d'aspect sans être refaites : un doigt peut être posé dessus. */
     private fun paint() {
+        val split = LightsZone.canSplit(Lights.rig(a))
+        if (!split) side = LightsZone.ALL
+        sideRow.visibility = if (editing || !split) View.GONE else View.VISIBLE
+        sides.forEach { (z, b) -> b.primary = z == side }
         for (i in 0 until grid.childCount) (grid.getChildAt(i) as? Tile)?.show()
         val dark = Lights.active(a) && Remote.canRelight; val cut = dark && Lights.Output.currentId == Lights.OFF
         blackBtn.text.text = if (cut) "Rallumer" else "Noir"; blackBtn.primary = cut
@@ -241,8 +318,13 @@ class RemoteView(private val a: Activity) : LinearLayout(a) {
             editing -> "Touchez un bouton pour le modifier. Appui long puis glisser : le déplacer."
             !Lights.active(a) -> "⚠ Envoi aux lumières désactivé : touchez ici pour l'activer."
             err != null -> "⚠ Envoi impossible : la tablette est-elle sur le Wi-Fi du boîtier ?"
-            else -> "En cours : " + (Lights.Output.currentName ?: "rien")
+            else -> "En cours : " + (Lights.Output.currentName ?: "rien") + (if (Lights.Output.layersShown) Lights.Output.layers.filter { it.zone != LightsZone.ALL }
+                .joinToString("") { "  •  " + LightsZone.label(a, it.zone).lowercase() + " : " + it.look.name.lowercase() } else "")
         }
+        // téléphone couché : la place va aux boutons
+        val low = resources.configuration.screenHeightDp in 1..419
+        info.visibility = if (low && !editing && !info.text.startsWith("⚠")) View.GONE else View.VISIBLE
+        sides.forEach { (_, b) -> val h = a.dp(if (low) 36 else 42); if (b.layoutParams.height != h) { b.layoutParams.height = h; b.requestLayout() } }
         info.setOnClickListener(if (!editing && !Lights.active(a)) View.OnClickListener { Lights.setEnabled(a, true); paint() } else null)
         info.isClickable = !editing && !Lights.active(a)
     }
@@ -267,27 +349,46 @@ class RemoteView(private val a: Activity) : LinearLayout(a) {
 
     private inner class Tile(val key: Remote.Key) : LinearLayout(a) {
         private val colors = Lights.swatchColors(a, key.look)
-        private val gone = colors == null
+        private val absent = LightsZone.units(Lights.rig(a), key.zone).isEmpty()
+        private val gone = colors == null || absent
+        private var down: Remote.Key? = null
         private var lit: Boolean? = null
 
         init {
             orientation = VERTICAL; gravity = Gravity.CENTER
-            setPadding(a.dp(8), a.dp(8), a.dp(8), a.dp(8))
+            setPadding(a.dp(5), a.dp(4), a.dp(5), a.dp(4))
             contentDescription = key.label + if (key.note.isEmpty()) "" else ". " + key.note
             addView(LinearLayout(a).apply {
                 gravity = Gravity.CENTER
                 addView(View(a).apply { background = Lights.swatch(a, key.look, 6, 0x99FFFFFF.toInt()) }, LayoutParams(a.dp(44), a.dp(12)))
-                val res = if (key.hold) R.drawable.ic_flash else if (Lights.look(a, key.look)?.listens == true) R.drawable.ic_mic else if (Lights.isSequence(a, key.look)) R.drawable.ic_sequence
+                val res = if (key.hold || key.burst) R.drawable.ic_flash else if (key.zone == LightsZone.LEFT) R.drawable.ic_previous else if (key.zone == LightsZone.RIGHT) R.drawable.ic_next else if (key.zone == LightsZone.SWAP) R.drawable.ic_swap else if (Lights.look(a, key.look)?.listens == true) R.drawable.ic_mic else if (Lights.isSequence(a, key.look)) R.drawable.ic_sequence
                     else if (Lights.isScenario(a, key.look)) R.drawable.ic_scenario else 0
                 if (res != 0) addView(ImageView(a).apply { setImageDrawable(a.icon(res, 0xFFD5D9E0.toInt())) }, LayoutParams(a.dp(18), a.dp(18)).apply { leftMargin = a.dp(8) })
             }, LayoutParams(-1, -2))
-            addView(text(key.label, if (a.isPhone) 16f else 20f, TEXT_COLOR, if (key.note.isEmpty()) 2 else 1).apply { typeface = Typeface.DEFAULT_BOLD }, LayoutParams(-1, -2).apply { topMargin = a.dp(5) })
-            val note = if (gone) "Lumière supprimée" else key.note
-            if (note.isNotEmpty()) addView(text(note, if (a.isPhone) 12f else 14f, 0xFFD5D9E0.toInt(), 2), LayoutParams(-1, -2).apply { topMargin = a.dp(2) })
+            // le nom d'abord, aussi gros que la place le permet ; puis le texte, s'il en reste
+            val w = (if (grid.width > 0) (grid.width - a.dp(8) * (grid.numColumns - 1)) / maxOf(1, grid.numColumns) else a.dp(150)) - a.dp(12)
+            var room = maxOf(rowHeight, a.dp(48)) - a.dp(8 + 18 + 2)
+            fun height(t: String, size: Float, bold: Boolean): Int? {
+                val p = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, size, resources.displayMetrics); if (bold) typeface = Typeface.DEFAULT_BOLD }
+                if (t.split(' ').any { p.measureText(it) > w }) return null
+                @Suppress("DEPRECATION") val l = android.text.StaticLayout(t, p, w, android.text.Layout.Alignment.ALIGN_CENTER, 1f, 0f, true)
+                return l.height.takeIf { l.lineCount <= 2 }
+            }
+            val sizes = (if (a.isPhone) 17 else 21).downTo(10).map { it.toFloat() }
+            val size = sizes.firstOrNull { s -> height(key.label, s, true).let { it != null && it <= room } } ?: 10f
+            addView(text(key.label, size, TEXT_COLOR, 2).apply { typeface = Typeface.DEFAULT_BOLD }, LayoutParams(-1, -2).apply { topMargin = a.dp(2) })
+            room -= (height(key.label, size, true) ?: room) + a.dp(2)
+            val note = if (absent) "Appareil absent" else if (gone) "Lumière supprimée" else key.note
+            val small = (if (a.isPhone) 12 else 15).downTo(10).map { it.toFloat() }.firstOrNull { s -> height(note, s, false).let { it != null && it <= room } }
+            if (note.isNotEmpty() && small != null) addView(text(note, small, 0xFFD5D9E0.toInt(), 2), LayoutParams(-1, -2).apply { topMargin = a.dp(1) })
             if (gone) alpha = 0.45f
             if (!editing && !gone) {
                 isClickable = true; isFocusable = true
-                if (key.hold) setOnTouchListener { v, e -> touch(v, e) } else setOnClickListener { act { askMic(key.look); Remote.press(a, key) } }
+                if (key.hold) setOnTouchListener { v, e -> touch(v, e) } else {
+                    setOnClickListener { act { askMic(key.look); Remote.press(a, sided(key)) } }
+                    // bouton trop petit pour son texte : un appui long le montre
+                    if (note.isNotEmpty() && small == null) setOnLongClickListener { a.toast(key.label + " : " + note); true }
+                }
             }
             show()
         }
@@ -300,14 +401,14 @@ class RemoteView(private val a: Activity) : LinearLayout(a) {
         private fun touch(v: View, e: MotionEvent): Boolean {
             when (e.actionMasked) {
                 // la grille ne doit pas prendre le doigt pour défiler : le bouton se relâcherait
-                MotionEvent.ACTION_DOWN -> { v.parent?.requestDisallowInterceptTouchEvent(true); act { askMic(key.look); Remote.hold(a, key) } }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { Remote.release(a, key); paint() }
+                MotionEvent.ACTION_DOWN -> { v.parent?.requestDisallowInterceptTouchEvent(true); act { askMic(key.look); val k = sided(key); down = k; Remote.hold(a, k) } }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { down?.let { Remote.release(a, it) }; down = null; paint() }
             }
             return true
         }
 
         fun show() {
-            val on = !editing && Lights.active(a) && Remote.isLit(key)
+            val on = !editing && Lights.active(a) && Remote.isLit(sided(key))
             if (on == lit) return
             lit = on; isSelected = on
             val c = colors ?: intArrayOf(0xFF333333.toInt(), 0xFF333333.toInt())
@@ -321,12 +422,17 @@ class RemoteView(private val a: Activity) : LinearLayout(a) {
 
     // ---------- modifier ----------
 
-    private fun store() { Remote.save(a, keys); tiles.notifyDataSetChanged(); arrange() }
+    private fun chooseOrder() = AlertDialog.Builder(a).setTitle("Ranger les boutons")
+        .setSingleChoiceItems(arrayOf("Par couleur", "Par ordre alphabétique", "Dans mon ordre (appui long pour déplacer)"), Remote.ORDERS.indexOf(Remote.order(a))) { d, i ->
+            Remote.setOrder(a, Remote.ORDERS[i]); store(); d.dismiss()
+        }.setNegativeButton("Annuler", null).show()
+
+    private fun store() { keys = Remote.sorted(a, keys).toMutableList(); Remote.save(a, keys); tiles.notifyDataSetChanged(); arrange() }
 
     private fun restore() = AlertDialog.Builder(a).setTitle("Remettre le modèle")
         .setMessage("Remplacer vos boutons par la télécommande toute prête, ou seulement ajouter à la suite les boutons du modèle qui manquent ?")
         .setPositiveButton("Ajouter") { _, _ ->
-            val add = Remote.proposed(a).filter { p -> keys.none { it.look == p.look } }
+            val add = Remote.proposed(a).filter { p -> keys.none { it.does == p.does } }
             keys.addAll(add); store(); a.toast(if (add.isEmpty()) "Tous les boutons du modèle sont déjà là." else "${add.size} bouton" + (if (add.size > 1) "s ajoutés." else " ajouté."))
         }
         .setNegativeButton("Remplacer") { _, _ -> keys = Remote.proposed(a).toMutableList(); store() }
@@ -367,14 +473,43 @@ class RemoteView(private val a: Activity) : LinearLayout(a) {
         }, LayoutParams(-1, -2).apply { topMargin = a.dp(4) })
         label = field("Nom du bouton", k.label, 30)
         val note = field("Ce que ça fait (facultatif)", k.note, 80)
-        var hold = k.hold
-        box.addView(a.subText().apply { text = "Quand on appuie"; setPadding(0, a.dp(10), 0, a.dp(4)) })
-        box.addView(a.chips(listOf("Allume / éteint", "Tant qu'on appuie"), if (hold) 1 else 0) { hold = it == 1 })
+        /** Une ligne à toucher, qui ouvre ses choix. */
+        fun choice(title: String, value: () -> String, open: (() -> Unit) -> Unit) {
+            box.addView(a.subText().apply { text = title; setPadding(0, a.dp(8), 0, a.dp(4)) })
+            box.addView(a.titleText(15f).apply {
+                text = value(); background = a.buttonBackground(false); setPadding(a.dp(12), a.dp(11), a.dp(12), a.dp(11)); isClickable = true; isFocusable = true
+                setOnClickListener { open { text = value() } }
+            }, LayoutParams(-1, -2))
+        }
+        val modes = arrayOf("Allume, puis éteint au 2e appui", "Joue tant qu'on appuie", "Gros éclat, puis retombe")
+        var mode = if (k.hold) 1 else if (k.burst) 2 else 0
+        choice("Quand on appuie", { modes[mode] }) { done ->
+            AlertDialog.Builder(a).setTitle("Quand on appuie").setSingleChoiceItems(modes, mode) { d, w -> mode = w; done(); d.dismiss() }.setNegativeButton("Annuler", null).show()
+        }
+        var zone = k.zone
+        choice("Où", { LightsZone.label(a, zone) }) { done -> pickZone(zone) { zone = it; done() } }
         a.formDialog(if (i < 0) "Nouveau bouton" else "Modifier le bouton", box, "Enregistrer", if (i < 0) null else "Enlever", if (i < 0) null else ({ keys.removeAt(i); store() })) {
-            val n = Remote.Key(look, label.text.toString().trim().ifEmpty { name(look) }, note.text.toString().trim(), hold)
-            if (i < 0) { keys.add(n); store(); grid.post { grid.setSelection(keys.size) } } else { keys[i] = n; store() }
+            val n = Remote.Key(look, label.text.toString().trim().ifEmpty { name(look) }, note.text.toString().trim(), mode == 1, mode == 2, zone)
+            if (i < 0) { keys.add(n); store(); grid.post { grid.setSelection(keys.indexOf(n)) } } else { keys[i] = n; store() }
             true
         }
+    }
+
+    private fun pickZone(cur: String, then: (String) -> Unit) {
+        val zones = listOf(LightsZone.ALL) + if (LightsZone.canSplit(Lights.rig(a))) listOf(LightsZone.LEFT, LightsZone.RIGHT, LightsZone.SWAP) else emptyList()
+        val at = zones.indexOf(cur).let { if (it < 0) zones.size else it }
+        AlertDialog.Builder(a).setTitle("Où joue le bouton ?")
+            .setSingleChoiceItems((zones.map { LightsZone.label(a, it) } + "Certains appareils…").toTypedArray(), at) { d, w ->
+                d.dismiss()
+                if (w < zones.size) then(zones[w]) else {
+                    val devs = Lights.devices(a); val on = cur.removePrefix(LightsZone.DEVICES).split(',')
+                    val checked = BooleanArray(devs.size) { devs[it].id in on }
+                    AlertDialog.Builder(a).setTitle("Quels appareils ?")
+                        .setMultiChoiceItems(devs.map { it.name.ifEmpty { "Appareil sans nom" } }.toTypedArray(), checked) { _, i, c -> checked[i] = c }
+                        .setPositiveButton("OK") { _, _ -> devs.filterIndexed { i, _ -> checked[i] }.takeIf { it.isNotEmpty() }?.let { l -> then(LightsZone.DEVICES + l.joinToString(",") { it.id }) } }
+                        .setNegativeButton("Annuler", null).show()
+                }
+            }.setNegativeButton("Annuler", null).show()
     }
 
     companion object { const val MIC = 78 }
